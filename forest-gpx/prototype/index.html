@@ -215,7 +215,9 @@ table.jibun { width: 100%; border-collapse: collapse; font-size: 13px; }
 .jibun th { text-align: left; font-weight: 500; color: var(--ink-2); padding: 8px 4px; border-bottom: 1px solid var(--rule); }
 .jibun td { padding: 8px 4px; border-bottom: 1px solid var(--grid); vertical-align: top; }
 .jibun td:nth-child(2), .jibun th:nth-child(2) { text-align: right; }
-.jibun tr[data-flag="true"] td:first-child::after { content: " 확인 필요"; color: var(--caution); font-size: 12px; }
+.jibun .okc { color: var(--pass); font-size: 12.5px; }
+.jibun .chk { color: var(--caution); font-size: 12.5px; }
+.jibun tfoot td { border-bottom: 0; font-weight: 500; padding-top: 8px; }
 
 .file {
   display: flex; flex-direction: column; gap: 4px;
@@ -297,7 +299,7 @@ table.jibun { width: 100%; border-collapse: collapse; font-size: 13px; }
       <li><button class="step" type="button" data-state="done"><strong>경계 고르기</strong><span>레이어 사업구역, 2개 구역</span></button></li>
       <li><button class="step" type="button" data-state="done"><strong>DXF 2007 저장</strong><span>원도면과 일치</span></button></li>
       <li><button class="step" type="button" data-state="done"><strong>좌표계 판정</strong><span>EPSG:5186</span></button></li>
-      <li><button class="step" type="button" data-state="check"><strong>지적 대조</strong><span>지번 1곳 확인 필요</span></button></li>
+      <li><button class="step" type="button" data-state="check"><strong>지번 위치 대조</strong><span>설계 지번 3곳 일치, 1곳 확인</span></button></li>
       <li><button class="step" type="button" data-state="todo" aria-current="step"><strong>GPX 받기</strong><span>이름 확인 후 저장</span></button></li>
     </ol>
   </nav>
@@ -368,9 +370,9 @@ table.jibun { width: 100%; border-collapse: collapse; font-size: 13px; }
       <dl class="kv">
         <dt>DXF 버전</dt><dd class="num">AC1021</dd><dd class="ok">R2007</dd>
         <dt>구역 / 꼭짓점</dt><dd class="num">2 / 11</dd><dd class="ok">같음</dd>
-        <dt>면적</dt><dd class="num">48,215.37㎡</dd><dd class="ok">차이 0</dd>
+        <dt>사업면적</dt><dd class="num">4.82ha</dd><dd class="ok">차이 0</dd>
         <dt>최대 이격</dt><dd class="num">0.000m</dd><dd class="ok">≤ 1mm</dd>
-        <dt>도면 표기 면적</dt><dd class="num">48,215㎡</dd><dd class="ok">±0.01%</dd>
+        <dt>도면 표기 면적</dt><dd class="num">4.82ha</dd><dd class="ok">같음</dd>
       </dl>
     </section>
 
@@ -390,17 +392,18 @@ table.jibun { width: 100%; border-collapse: collapse; font-size: 13px; }
     </section>
 
     <section class="sec">
-      <div class="sec-head"><h3>지적 대조</h3><span class="verdict check">! 1곳 확인</span></div>
+      <div class="sec-head"><h3>지번 위치 대조</h3><span class="verdict check">! 1곳 확인</span></div>
       <table class="jibun">
-        <thead><tr><th>지번 (가평군 북면 목동리)</th><th>포함</th></tr></thead>
+        <thead><tr><th>지번 (가평군 북면 목동리)</th><th>사업면적</th><th>위치</th></tr></thead>
         <tbody>
-          <tr><td>산 12-3 <span class="num">임</span></td><td class="num">99.8%</td></tr>
-          <tr><td>산 14 <span class="num">임</span></td><td class="num">98.6%</td></tr>
-          <tr><td>산 17 <span class="num">임</span></td><td class="num">96.1%</td></tr>
-          <tr data-flag="true"><td>산 15-1 <span class="num">임</span></td><td class="num">0.4%</td></tr>
+          <tr><td>산 12-3</td><td class="num">1.53ha</td><td class="okc">✓ 설계 지번</td></tr>
+          <tr><td>산 14</td><td class="num">1.48ha</td><td class="okc">✓ 설계 지번</td></tr>
+          <tr><td>산 17</td><td class="num">1.80ha</td><td class="okc">✓ 설계 지번</td></tr>
+          <tr data-flag="true"><td>산 15-1</td><td class="num">0.01ha</td><td class="chk">! 설계서에 없음</td></tr>
         </tbody>
+        <tfoot><tr><td>합계</td><td class="num">4.82ha</td><td></td></tr></tfoot>
       </table>
-      <p class="also">산 15-1은 경계가 3.1m 걸쳐 있습니다. 지적불부합이면 그대로, 작도 오차면 도면에서 고친 뒤 다시 불러오세요.</p>
+      <p class="also">필지 일부만 사업하는 것은 정상이라 판정에 넣지 않습니다. 산 15-1은 설계서에 없는 지번인데 경계가 3.1m 걸쳐 있습니다. 지적불부합이면 그대로 두고, 작도 오차면 도면에서 고친 뒤 다시 불러오세요.</p>
     </section>
 
     <section class="sec">
