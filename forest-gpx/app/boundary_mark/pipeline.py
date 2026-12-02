@@ -33,6 +33,7 @@ class Job:
     use_vworld: bool = True
     waypoints: bool = False  # GPX 에 지번 위치를 웨이포인트로 넣기
     design_areas: dict | None = None  # 설계서 필지조서: 지번 → 사업면적(㎡)
+    design_tables: list | None = None  # 설계서의 필지표 후보 [{sheet, parcels: [(지번, 사업면적㎡)]}] — 경계 아래 지번으로 고름
 
 
 def _rows(rows) -> list[dict]:
@@ -89,6 +90,21 @@ def run(job: Job, drw=None) -> dict:
         rep["경고"].append(msg)
     c = U.centroid
     near = U.envelope.buffer(30)
+    draw_parcels = []
+    if job.cadastre_layers:
+        tl = list(dict.fromkeys((job.jibun_text_layers or job.cadastre_layers) + job.design_layers))
+        draw_parcels = cc.parcels_from_drawing(drw, job.cadastre_layers, tl, near)
+    if job.design_tables and draw_parcels:
+        # 설계서에 필지표가 여러 개면, 경계 아래에 실제로 놓인 지번과 가장 많이 겹치는 표를 쓴다
+        under = {r.jibun for r in cc.compare([r.geom for r in rings], draw_parcels, None) if r.jibun != "?"}
+        def fit(t):
+            js = {j for j, _a in t["parcels"]}
+            return (len(js & under) / max(len(js), 1), len(js & under))
+        best = max(job.design_tables, key=fit)
+        if fit(best)[1] > 0:
+            job.design_jibun = [j for j, _a in best["parcels"]]
+            job.design_areas = {j: a for j, a in best["parcels"]}
+            rep["설계서 필지표"] = f'{best["sheet"]} ({len(best["parcels"])}필지, 경계 아래 지번 {fit(best)[1]}개 일치)'
     design = job.design_jibun
     if design is None and job.design_layers:
         design = cc.design_jibun_from_drawing(drw, job.design_layers) or None
@@ -142,11 +158,9 @@ def run(job: Job, drw=None) -> dict:
                          + ", ".join(mixed))
 
     # 5. 지번 위치 대조
-    draw_parcels, draw_rows = [], None
+    draw_rows = None
     if job.cadastre_layers:
-        tl = list(dict.fromkeys((job.jibun_text_layers or job.cadastre_layers) + job.design_layers))
-        parcels = cc.parcels_from_drawing(drw, job.cadastre_layers, tl, near)
-        draw_parcels = parcels
+        parcels = draw_parcels
         touches: list = []
         rows = cc.compare([r.geom for r in rings], parcels, design, touches)
         draw_rows = rows

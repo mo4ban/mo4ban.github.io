@@ -263,7 +263,7 @@
 
     if ((rep['설계서 필지 대조'] || []).length) {
       h += '<section class="sec"><div class="sec-head"><h3>설계서 필지 대조</h3></div><table class="jibun"><thead><tr><th>지번</th><th>설계 / 경계</th><th>판정</th></tr></thead><tbody>' +
-        rep['설계서 필지 대조'].map((c) => '<tr><td>' + esc(c['지번']) + '</td><td class="num">' + esc(c['설계 사업면적']) + ' / ' + esc(c['경계 겹침']) + '</td><td class="' + (c['판정'] === '일치' ? 'okc">✓ ' : 'chk">! ') + esc(c['판정']) + '</td></tr>').join('') + '</tbody></table></section>';
+        (rep['설계서 필지표'] ? '<tr><td colspan="3" class="state">' + esc(rep['설계서 필지표']) + '</td></tr>' : '') + rep['설계서 필지 대조'].map((c) => '<tr><td>' + esc(c['지번']) + '</td><td class="num">' + esc(c['설계 사업면적']) + ' / ' + esc(c['경계 겹침']) + '</td><td class="' + (c['판정'] === '일치' ? 'okc">✓ ' : 'chk">! ') + esc(c['판정']) + '</td></tr>').join('') + '</tbody></table></section>';
     }
     if ((rep['경고'] || []).length) h += '<section class="sec"><div class="sec-head"><h3>확인 필요</h3></div><ul class="warns">' + rep['경고'].map((w) => '<li>' + esc(w) + '</li>').join('') + '</ul></section>';
 
@@ -299,16 +299,16 @@
   state.design = null; state.use = {}; state.award = { amount: null, rate: null, info: null }; state.presets = null; state.preset = '기본';
   const designInput = $('#designInput');
   $('#analysisBtn').addEventListener('click', openAnalysis);
-  designInput.addEventListener('change', () => { if (designInput.files[0]) uploadDesign(designInput.files[0]); });
+  designInput.addEventListener('change', () => { if (designInput.files.length) uploadDesign([...designInput.files]); });
   async function loadPresets() {
     if (state.presets) return;
     const r = await api('/api/presets');
     state.presets = r.presets; state.defaultUse = r.default;
     state.use = Object.assign({}, r.default, r.presets[state.preset] || {});
   }
-  async function uploadDesign(f) {
+  async function uploadDesign(fs) {
     try {
-      const fd = new FormData(); fd.append('file', f);
+      const fd = new FormData(); (Array.isArray(fs) ? fs : [fs]).forEach((f) => fd.append('files', f));
       const r = await api('/api/design', { method: 'POST', body: fd });
       state.design = r;
       await loadPresets();
@@ -352,12 +352,12 @@
   function renderAnalysis() {
     const box = $('#analysis');
     if (!state.design) {
-      box.innerHTML = '<div class="drop" style="position:static;min-height:320px" id="designDrop"><strong>설계서(엑셀)를 여기에 끌어다 놓으세요</strong><span>원가계산서와 필지조서가 들어 있는 .xlsx / .xls</span></div>';
+      box.innerHTML = '<div class="drop" style="position:static;min-height:320px" id="designDrop"><strong>설계서(엑셀)를 여기에 끌어다 놓으세요</strong><span>원가계산서와 필지조서가 들어 있는 .xlsx / .xls, 파일이 나뉘어 있으면 함께 놓으세요</span></div>';
       const d = $('#designDrop');
       d.addEventListener('click', () => designInput.click());
       ['dragenter', 'dragover'].forEach((ev) => d.addEventListener(ev, (e) => { e.preventDefault(); d.dataset.over = 'true'; }));
       d.addEventListener('dragleave', () => { d.dataset.over = 'false'; });
-      d.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files[0]) uploadDesign(e.dataTransfer.files[0]); });
+      d.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files.length) uploadDesign([...e.dataTransfer.files]); });
       return;
     }
     const focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.use : null;
@@ -377,7 +377,8 @@
     }
     body += '<tr class="total"><td>공급가액</td><td>총원가</td><td class="num">' + won(c.design) + '</td><td class="num">' + won(c.supply) + '</td><td></td><td class="num">' + won(c.spend) + '</td><td class="num">' + won(c.profit) + '</td></tr>' +
       '<tr><td>부가세</td><td>받아서 내는 돈이라 수익에서 뺌</td><td class="num">' + won(b.vat) + '</td><td class="num">' + won(c.vat) + '</td><td></td><td></td><td></td></tr>' +
-      '<tr class="total"><td>도급액</td><td></td><td class="num">' + won(b.contract) + '</td><td class="num">' + won(c.supply + c.vat) + '</td><td></td><td></td><td></td></tr>';
+      '<tr class="total"><td>도급액</td><td></td><td class="num">' + won(b.contract) + '</td><td class="num">' + won(c.supply + c.vat) + '</td><td></td><td></td><td></td></tr>' +
+      (b.govt ? '<tr><td>관급자재대</td><td>발주처가 직접 사서 주는 자재 (도급액·수익에서 제외)</td><td class="num">' + won(b.govt) + '</td><td></td><td></td><td></td><td></td></tr>' : '');
     let parcels = '';
     if (b.parcels.length) {
       parcels = '<h3 style="margin:24px 0 8px;font-size:15px">필지조서 (' + b.parcels.length + '필지, 경계 점검의 설계 지번으로 씀)</h3><table class="btable"><thead><tr><th>소재지</th><th>지번</th><th>지목</th><th class="num">필지면적</th><th class="num">사업면적</th></tr></thead><tbody>' +
@@ -406,7 +407,10 @@
     } else {
       const b = state.design.book;
       h += '<section class="sec"><div class="sec-head"><h3>설계서</h3></div><p class="facts"><b>' + esc(b.project || state.design.file) + '</b></p>' +
-        '<p class="facts">설계 도급액 <b class="num">' + won(b.contract) + '원</b>, 공급가액 <b class="num">' + won(b.supply) + '원</b>, 필지 ' + b.parcels.length + '개</p>' +
+        '<p class="facts">설계 도급액 <b class="num">' + won(b.contract) + '원</b>, 공급가액 <b class="num">' + won(b.supply) + '원</b>' + (b.govt ? ', 관급자재 ' + won(b.govt) + '원 (제외)' : '') + '</p>' +
+        (b.parcel_tables && b.parcel_tables.length > 1 ? '<label class="field">필지표 (도면을 열면 경계 아래 지번으로 자동 선택)<select id="tableSel">' +
+          b.parcel_tables.map((t) => '<option value="' + esc(t.sheet) + '"' + (t.sheet === b.parcel_sheet ? ' selected' : '') + '>' + esc(t.sheet.split(':').pop()) + ' (' + t.count + '필지, ' + t.work_ha + 'ha' + (t.region ? ', ' + esc(t.region) : '') + ')</option>').join('') + '</select></label>'
+          : '<p class="facts">필지 ' + b.parcels.length + '개</p>') +
         (b.notes || []).filter((n) => /다릅니다|찾지 못/.test(n)).map((n) => '<p class="also bad">' + esc(n) + '</p>').join('') +
         '<button class="ghost" type="button" id="pickDesign">다른 설계서 열기</button></section>';
       h += '<section class="sec"><div class="sec-head"><h3>낙찰 정보</h3></div>' +
@@ -430,6 +434,11 @@
     $('#closeAnalysis').addEventListener('click', closeAnalysis);
     $('#pickDesign').addEventListener('click', () => designInput.click());
     if (!state.design) return;
+    const ts = $('#tableSel');
+    if (ts) ts.addEventListener('change', async () => {
+      try { state.design = await api('/api/design/' + state.design.id + '/table', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sheet: ts.value }) });
+        renderAnalysis(); toast('필지표를 바꿨습니다: ' + ts.value.split(':').pop()); } catch (e) { toast(e.message); }
+    });
     const num = (v) => { const n = Number(String(v).replace(/[,\s원%]/g, '')); return v === '' || isNaN(n) ? null : n; };
     $('#awAmt').addEventListener('input', (e) => { state.award.amount = num(e.target.value); renderAnalysis(); updateSummary(); });
     $('#awRate').addEventListener('input', (e) => { state.award.rate = num(e.target.value); renderAnalysis(); updateSummary(); });

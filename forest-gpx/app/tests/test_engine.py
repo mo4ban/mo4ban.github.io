@@ -354,3 +354,48 @@ def test_koneps_parse(monkeypatch):
     monkeypatch.setattr(koneps, "_call", lambda base, op, params, key: sample if op.endswith("Cnstwk") else {"response": {"body": {"items": []}}})
     a = koneps.find_award("20261234567-00", key="K")
     assert a[0].amount == 7_920_000 and a[0].rate == 87.745 and a[0].winner == "○○산림" and a[0].kind == "공사"
+
+
+# ---------- 실제 설계서 양식에서 나온 경우들 ----------
+def test_designbook_real_formats(tmp_path):
+    import openpyxl
+    from boundary_mark.designbook import read_designbook
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "표지"
+    ws.append(["◈ 소 재 지 :", "강원도 철원군 동송읍 이평리 산47임 외 2필지"])
+    c = wb.create_sheet("원가계산서(일반)(제출용)")
+    c.append(["사  업  원  가  계  산"])
+    c.append(["◎ 사업명 : 2026년 하반기 시험 예방나무주사사업"])
+    c.append(["구          분", "", "", "금    액", "구성비"])
+    for row in [("순공사원가", "재료비", "직 접 재 료 비", 100_000), ("", "", "소         계", 100_000),
+                ("", "노무비", "직 접 노 무 비", 600_000), ("", "", "소         계", 600_000),
+                ("", "경비", "산업재해보상보험", 30_000), ("", "", "석면분담금", 1_000), ("", "", "임금채권부담금", 9_000),
+                ("", "", "소         계", 40_000), ("일반관리비", "", "", 60_000), ("이윤", "", "", 100_000),
+                ("총원가", "", "", 900_000), ("부가가치세", "", "", 90_000), ("도급사업비", "", "", 990_000),
+                ("관급자재대", "", "", 500_000), ("총사업비", "", "", 1_490_000)]:
+        c.append(list(row))
+    wb.save(tmp_path / "a.xlsx")
+    wb2 = openpyxl.Workbook()
+    old = wb2.active
+    old.title = "필지별내역"  # 다른 사업에서 남은 표
+    old.append(["임소반", "소재지", "", "", "", "지적면적", "대상면적"])
+    old.append(["", "읍·면", "동·리", "지번", "지목", "(㎡)", "(ha)"])
+    old.append(["1-1", "오포", "신현", "산97-1", "임", 128954, 1.8])
+    old.append(["", "", "", "551-1", "답", 2975, 0.03])
+    new = wb2.create_sheet("필지별대상지조서(출력)")
+    new.append(["", "산림소재지", "", "", "", "지적면적 (m2)", "사업물량 (ha)"])
+    new.append(["시/군", "읍면동", "리동", "지번", "지목", "", ""])
+    new.append(["", "", "", "", "", 99999, 1.5])  # 합계 줄(지번 없음)
+    new.append(["철원", "동송", "이평", "산47", "임", 14636, 0.74])
+    new.append(["", "", "이평", "산48", "", 75077, 0.65])
+    new.append(["", "", "이평", "산56", "", 15991, 0.11])
+    wb2.save(tmp_path / "b.xlsx")
+    b = read_designbook([str(tmp_path / "a.xlsx"), str(tmp_path / "b.xlsx")])
+    assert b.project == "2026년 하반기 시험 예방나무주사사업"
+    assert (b.contract, b.supply, b.vat, b.govt, b.total_project) == (990_000, 900_000, 90_000, 500_000, 1_490_000)
+    assert sum(l.amount for l in b.cost if l.kind in ("material", "labor", "expense", "overhead", "profit")) == 900_000
+    assert b.parcel_sheet.endswith("필지별대상지조서(출력)")  # 표지 소재지(이평리 산47 외 2필지)와 맞는 표
+    assert [p.jibun for p in b.parcels] == ["산47", "산48", "산56"]
+    assert abs(b.parcels[0].work_m2 - 7400) < 1e-6 and b.parcels[1].address.endswith("이평")
+    assert len(b.parcel_tables) == 2

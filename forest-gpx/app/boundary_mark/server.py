@@ -215,24 +215,52 @@ def preview(jid: str, req: PreviewReq):
 DESIGNS: dict[str, dict] = {}
 
 
+def _book_out(did: str) -> dict:
+    d = DESIGNS[did]
+    book = d["book"]
+    out = book.to_dict()
+    out["parcel_tables"] = [{"sheet": t["sheet"], "count": len(t["parcels"]), "work_ha": t["work_ha"], "region": t["region"]}
+                            for t in book.parcel_tables]
+    return {"id": did, "file": d["file"], "book": out, "jibun_list": book.jibun_list}
+
+
 @app.post("/api/design")
-async def open_design(file: UploadFile = File(...)):
+async def open_design(files: list[UploadFile] = File(...)):
+    """설계서 엑셀 하나 또는 여러 개(원가계산서·필지조서가 다른 파일에 있는 경우)를 한 설계서로."""
     from .designbook import read_designbook
-    name = Path(file.filename or "설계서.xlsx").name
-    if Path(name).suffix.lower() not in (".xlsx", ".xlsm", ".xls"):
-        raise HTTPException(400, "엑셀(.xlsx, .xls) 설계서만 읽을 수 있습니다.")
     did = uuid.uuid4().hex[:10]
     folder = HOME / "설계서" / did
     folder.mkdir(parents=True, exist_ok=True)
-    p = folder / name
-    with p.open("wb") as f:
-        shutil.copyfileobj(file.file, f)
+    paths = []
+    for file in files:
+        name = Path(file.filename or "설계서.xlsx").name
+        if Path(name).suffix.lower() not in (".xlsx", ".xlsm", ".xls"):
+            raise HTTPException(400, f"{name}: 엑셀(.xlsx, .xls) 설계서만 읽을 수 있습니다.")
+        p = folder / name
+        with p.open("wb") as f:
+            shutil.copyfileobj(file.file, f)
+        paths.append(str(p))
     try:
-        book = read_designbook(str(p))
+        book = read_designbook(paths)
     except Exception as e:
         raise HTTPException(400, f"설계서를 읽지 못했습니다: {e}")
-    DESIGNS[did] = {"book": book, "folder": folder, "file": name}
-    return {"id": did, "file": name, "book": book.to_dict(), "jibun_list": book.jibun_list}
+    DESIGNS[did] = {"book": book, "folder": folder, "file": ", ".join(Path(p).name for p in paths)}
+    return _book_out(did)
+
+
+class TableReq(BaseModel):
+    sheet: str
+
+
+@app.post("/api/design/{did}/table")
+def choose_table(did: str, req: TableReq):
+    """필지표를 직접 고른다 (도면 없이 분석할 때)."""
+    d = _design(did)
+    t = next((t for t in d["book"].parcel_tables if t["sheet"] == req.sheet), None)
+    if not t:
+        raise HTTPException(404, "그 필지표가 없습니다.")
+    d["book"].parcels, d["book"].parcel_sheet = t["parcels"], t["sheet"]
+    return _book_out(did)
 
 
 class AnalyzeReq(BaseModel):
@@ -322,6 +350,9 @@ def run_job(jid: str, req: RunReq):
         if book.jibun_list:
             job.design_jibun = book.jibun_list
             job.design_areas = {p.jibun: p.work_m2 for p in book.parcels}
+        if len(book.parcel_tables) > 1:  # 표가 여러 개면 경계 아래 지번으로 고르게 넘긴다
+            job.design_tables = [{"sheet": t["sheet"], "parcels": [(p.jibun, p.work_m2) for p in t["parcels"]]}
+                                 for t in book.parcel_tables]
     with LOCK:  # 지우기와 다시 쓰기를 한꺼번에 (같은 도면을 동시에 실행해도 파일이 엉키지 않게)
         if out.exists():  # 다시 실행하면 이전 결과를 지우고 새로 만든다
             shutil.rmtree(out)
