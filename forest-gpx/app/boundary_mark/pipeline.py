@@ -33,21 +33,27 @@ class Job:
     use_vworld: bool = True
 
 
-def run(job: Job) -> dict:
+def _rows(rows) -> list[dict]:
+    return [{"지번": r.label, "정규": r.jibun, "설계서": r.in_design, "사업면적": f"{ha_trunc(r.overlap_m2)}ha",
+             "사업면적㎡": round(r.overlap_m2, 1),
+             "필지면적": f"{ha_trunc(r.parcel_m2)}ha" if r.parcel_m2 else None, "판정": r.verdict} for r in rows]
+
+
+def run(job: Job, drw=None) -> dict:
+    """drw 를 넘기면(화면에서 이미 읽은 도면) 변환·읽기를 건너뛴다."""
     out = Path(job.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     rep: dict = {"사업명": job.project, "원본": Path(job.source).name, "경고": []}
     src = Path(job.source)
 
-    # 1. DWG → DXF
-    if src.suffix.lower() == ".dwg":
-        dxf, how = convert(src, out / "_work")
-        rep["변환"] = how
-    else:
-        dxf = src
-
-    # 2. 경계 추출
-    drw = read_drawing(str(dxf))
+    # 1. DWG → DXF, 2. 도면 읽기
+    if drw is None:
+        if src.suffix.lower() == ".dwg":
+            dxf, how = convert(src, out / "_work")
+            rep["변환"] = how
+        else:
+            dxf = src
+        drw = read_drawing(str(dxf))
     rep["도면 DXF 버전"] = drw.dxfversion
     rings, notes = select(drw, job.boundary_layers, job.max_ha)
     rep["경고"] += notes
@@ -55,6 +61,7 @@ def run(job: Job) -> dict:
         rep["결과"] = "경계를 찾지 못했습니다"
         return rep
     U = unary_union([r.geom for r in rings])
+    rep["지번표"] = {}
     rep["경계"] = {"레이어": job.boundary_layers, "구역 수": len(rings), "사업면적": f"{ha_trunc(U.area)}ha",
                  "구역": [{"면적": f"{ha_trunc(r.area)}ha", "꼭짓점": len(r.vertices), "레이어": r.layer,
                          "핸들": r.handle} for r in rings]}
@@ -97,13 +104,16 @@ def run(job: Job) -> dict:
         except Exception as e:  # 네트워크/키 오류는 보고만 하고 계속
             vw_err = str(e)
             rep["경고"].append(f"브이월드 조회 실패: {e}")
+    res = crsmod.judge(c.x, c.y, job.hint_lonlat, vw_scores or None)
+    cands = [{"epsg": h.epsg, "이름": crsmod.NAMES[h.epsg], "lat": h.lat, "lon": h.lon, "점수": h.score,
+              "근거": h.reasons} for h in res.hypotheses]
     if job.force_epsg:
         epsg, decided = job.force_epsg, True
-        rep["좌표계"] = {"판정": f"EPSG:{epsg} (사용자 지정)"}
+        rep["좌표계"] = {"판정": f"EPSG:{epsg} ({crsmod.NAMES.get(epsg, '')}, 사용자 확인)", "epsg": epsg,
+                      "확정": True, "후보": cands}
     else:
-        res = crsmod.judge(c.x, c.y, job.hint_lonlat, vw_scores or None)
         epsg, decided = res.epsg, res.decided
-        rep["좌표계"] = {"판정": res.summary(),
+        rep["좌표계"] = {"판정": res.summary(), "epsg": epsg, "확정": decided, "후보": cands,
                       "근거": {f"EPSG:{h.epsg}": h.reasons for h in res.hypotheses}}
         rep["경고"] += res.warnings
     mixed = crsmod.mixed_layers({n: li.median_y for n, li in drw.layers.items()}, c.y)
@@ -121,12 +131,15 @@ def run(job: Job) -> dict:
         if touches:
             md += f"\n\n1㎡ 미만으로 선만 닿은 필지 {len(touches)}곳은 표에서 생략했습니다."
         rep["지번 대조 (도면 속 지적)"] = md
+        rep["지번표"]["도면"] = _rows(rows)
+        rep["지번표"]["생략"] = len(touches)
         bad = [r for r in rows if r.verdict in (cc.MISSING, cc.INTRUDE, cc.NOLABEL)]
         if bad:
             rep["경고"].append("지번 대조 확인 필요: " + ", ".join(f"{r.label}({r.verdict})" for r in bad[:12])
                              + (" 외" if len(bad) > 12 else ""))
     if decided and epsg in vw_rows:
         rep["지번 대조 (브이월드)"] = cc.table_md(vw_rows[epsg])
+        rep["지번표"]["브이월드"] = _rows(vw_rows[epsg])
     elif not key:
         rep["경고"].append("브이월드 키가 없어 실제 지적 대조는 건너뛰었습니다.")
 
