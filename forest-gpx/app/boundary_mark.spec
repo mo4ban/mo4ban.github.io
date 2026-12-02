@@ -1,0 +1,19 @@
+# PyInstaller 설정: pyinstaller boundary_mark.spec
+# 결과: dist/경계목/경계목(.exe) — 폴더째 복사해서 쓰면 됨
+import os
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+
+datas = [("web", "web"), ("boundary_mark/dwg2dxf.mjs", "boundary_mark")]
+datas += [("node_modules/@mlightcad/libredwg-web/wasm", "node_modules/@mlightcad/libredwg-web/wasm"),
+          ("node_modules/@mlightcad/libredwg-web/package.json", "node_modules/@mlightcad/libredwg-web")]
+if os.path.isdir("node"):  # 빌드 때 받아둔 node 실행 파일
+    datas += [("node", "node")]
+datas += collect_data_files("pyproj") + collect_data_files("ezdxf")
+
+a = Analysis(["run_app.py"], pathex=["."], datas=datas,
+             hiddenimports=collect_submodules("uvicorn") + ["multipart", "python_multipart"],
+             excludes=["matplotlib", "tkinter", "pytest"])
+pyz = PYZ(a.pure)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="경계목", console=True,
+          icon=None)
+coll = COLLECT(exe, a.binaries, a.datas, name="경계목")

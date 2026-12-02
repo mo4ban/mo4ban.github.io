@@ -27,7 +27,7 @@ from .convert_dwg import convert
 from .extract import Drawing, normalize_jibun, read_drawing, select
 from .pipeline import Job, run
 
-WEB = Path(__file__).resolve().parent.parent / "web"
+WEB = Path(getattr(__import__("sys"), "_MEIPASS", Path(__file__).resolve().parent.parent)) / "web"
 HOME = Path(os.environ.get("BOUNDARY_MARK_HOME", Path.home() / "경계목"))
 KEYFILE = Path.home() / ".boundary_mark" / "vworld.key"
 

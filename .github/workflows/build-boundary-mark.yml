@@ -1,0 +1,67 @@
+name: 경계목 윈도우 빌드
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "forest-gpx/app/**"
+      - ".github/workflows/build-boundary-mark.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: forest-gpx/app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 의존성 설치
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+          npm install --no-audit --no-fund
+          New-Item -ItemType Directory -Force node | Out-Null
+          Copy-Item (Get-Command node).Source node/node.exe
+
+      - name: 테스트
+        run: python -m pytest -q tests
+
+      - name: exe 만들기
+        run: python -m PyInstaller --noconfirm boundary_mark.spec
+
+      - name: 실행 점검 (서버가 뜨는지)
+        run: |
+          $env:BOUNDARY_MARK_NO_BROWSER = "1"
+          $exe = Get-ChildItem dist -Recurse -Filter *.exe | Select-Object -First 1
+          $p = Start-Process -FilePath $exe.FullName -PassThru -WindowStyle Hidden
+          $ok = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Seconds 2
+            try { $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/; if ($r.StatusCode -eq 200) { $ok = $true; break } } catch {}
+          }
+          Stop-Process -Id $p.Id -Force
+          if (-not $ok) { throw "exe 실행 후 화면 서버가 뜨지 않았습니다" }
+
+      - name: 압축
+        run: Compress-Archive -Path dist/* -DestinationPath boundary-mark-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boundary-mark-windows
+          path: forest-gpx/app/boundary-mark-windows.zip
+          retention-days: 30

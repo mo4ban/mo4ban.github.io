@@ -4,3 +4,7 @@ _work/
 __pycache__/
 .pytest_cache/
 *.dwg
+dist/
+build/
+node/
+.venv/

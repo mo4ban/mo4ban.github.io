@@ -9,11 +9,14 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 NODE_SCRIPT = HERE / "dwg2dxf.mjs"
+# exe(PyInstaller)로 묶었을 때 함께 넣은 파일이 풀리는 곳
+BUNDLE = Path(getattr(sys, "_MEIPASS", HERE.parent))
 
 
 class ConvertError(RuntimeError):
@@ -38,7 +41,7 @@ def _find_oda() -> str | None:
 def _libredwg_dir() -> Path | None:
     env = os.environ.get("LIBREDWG_WEB_DIR")  # node_modules 가 있는 폴더
     cands = [Path(env)] if env else []
-    cands += [HERE.parent, Path.cwd()]
+    cands += [BUNDLE, HERE.parent, Path.cwd()]
     for c in cands:
         if (c / "node_modules/@mlightcad/libredwg-web/wasm/libredwg-web.js").exists():
             return c
@@ -65,11 +68,13 @@ def convert(dwg: Path, out_dir: Path) -> tuple[Path, str]:
         return out, "ODA File Converter"
 
     lib = _libredwg_dir()
-    node = shutil.which("node")
+    bundled = BUNDLE / "node" / ("node.exe" if os.name == "nt" else "node")
+    node = str(bundled) if bundled.exists() else shutil.which("node")
     if lib and node:
+        flags = {"creationflags": 0x08000000} if os.name == "nt" else {}  # 윈도우에서 검은 창 숨김
         r = subprocess.run([node, "--max-old-space-size=6000", str(NODE_SCRIPT), str(dwg), str(out)],
                            capture_output=True, text=True, timeout=900,
-                           env={**os.environ, "LIBREDWG_WEB_DIR": str(lib)})
+                           env={**os.environ, "LIBREDWG_WEB_DIR": str(lib)}, **flags)
         if r.returncode != 0 or not out.exists() or out.stat().st_size == 0:
             raise ConvertError(f"LibreDWG 변환 실패: {r.stderr.strip()[-400:]}")
         return out, "LibreDWG"
