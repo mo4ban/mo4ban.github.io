@@ -1,0 +1,166 @@
+"""DWG/DXF 하나를 처리하는 전체 흐름."""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from shapely.ops import unary_union
+
+from . import cadastral_check as cc
+from . import crs as crsmod
+from .areas import ha_trunc, sums_agree
+from .convert_dwg import convert
+from .dxf_export import verify, write_dxf2007
+from .extract import read_drawing, select
+from .gpx_export import safe_filename, unique_path, write_gpx
+
+
+@dataclass
+class Job:
+    source: str
+    project: str
+    boundary_layers: list[str]
+    out_dir: str
+    cadastre_layers: list[str] = field(default_factory=list)   # 도면 속 지적선 레이어
+    jibun_text_layers: list[str] = field(default_factory=list)  # 도면 속 지번 문자 레이어
+    design_layers: list[str] = field(default_factory=list)      # 설계 대상지적 (지번 문자) 레이어
+    design_jibun: list[str] | None = None                       # 설계 지번 직접 입력
+    max_ha: float = 1000
+    hint_lonlat: tuple[float, float] | None = None
+    force_epsg: int | None = None
+    use_vworld: bool = True
+
+
+def run(job: Job) -> dict:
+    out = Path(job.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    rep: dict = {"사업명": job.project, "원본": Path(job.source).name, "경고": []}
+    src = Path(job.source)
+
+    # 1. DWG → DXF
+    if src.suffix.lower() == ".dwg":
+        dxf, how = convert(src, out / "_work")
+        rep["변환"] = how
+    else:
+        dxf = src
+
+    # 2. 경계 추출
+    drw = read_drawing(str(dxf))
+    rep["도면 DXF 버전"] = drw.dxfversion
+    rings, notes = select(drw, job.boundary_layers, job.max_ha)
+    rep["경고"] += notes
+    if not rings:
+        rep["결과"] = "경계를 찾지 못했습니다"
+        return rep
+    U = unary_union([r.geom for r in rings])
+    rep["경계"] = {"레이어": job.boundary_layers, "구역 수": len(rings), "사업면적": f"{ha_trunc(U.area)}ha",
+                 "구역": [{"면적": f"{ha_trunc(r.area)}ha", "꼭짓점": len(r.vertices), "레이어": r.layer,
+                         "핸들": r.handle} for r in rings]}
+    overlap = sum(r.area for r in rings) - U.area
+    if overlap > 1.0:  # 버림 전 ㎡ 로 판단해야 절사 차이에 묻히지 않는다
+        rep["경고"].append(f"구역끼리 {overlap:,.1f}㎡ 겹칩니다. 사업면적은 겹친 부분을 한 번만 셉니다"
+                         f"({ha_trunc(U.area)}ha). GPX 는 구역별 선을 그대로 내보냅니다.")
+    ok_sum, diff = sums_agree(U.area, [r.area for r in rings])
+    rep["경계"]["구역별 합계"] = f"{sum(ha_trunc(r.area) for r in rings)}ha" + ("" if ok_sum else f" (전체와 {diff}ha 차이)")
+
+    # 3. DXF 2007 저장 + 원도면 대조
+    stem = safe_filename(job.project)
+    dxf_out = write_dxf2007(rings, unique_path(out, f"{stem}_경계", ".dxf"))
+    checks = verify(rings, dxf_out)
+    rep["DXF"] = dxf_out.name
+    rep["원도면 대조"] = [asdict(c) for c in checks]
+    rep["원도면 대조 통과"] = all(c.ok for c in checks)
+
+    # 4. 좌표계
+    ok, msg = crsmod.proj_self_test()
+    if not ok:
+        rep["경고"].append(msg)
+    c = U.centroid
+    near = U.envelope.buffer(30)
+    design = job.design_jibun
+    if design is None and job.design_layers:
+        design = cc.design_jibun_from_drawing(drw, job.design_layers) or None
+    rep["설계 지번"] = design
+    vw_scores, vw_rows, vw_err = {}, {}, None
+    key = os.environ.get("VWORLD_KEY")
+    if job.use_vworld and key and not job.force_epsg:
+        from . import vworld
+        try:
+            for epsg in crsmod.MAIN:
+                parcels = vworld.fetch_parcels(near.bounds, epsg, key)
+                rows = cc.compare([r.geom for r in rings], parcels, design)
+                vw_rows[epsg] = rows
+                vw_scores[epsg] = cc.jibun_match_rate(rows, design) if rows else 0.0
+        except Exception as e:  # 네트워크/키 오류는 보고만 하고 계속
+            vw_err = str(e)
+            rep["경고"].append(f"브이월드 조회 실패: {e}")
+    if job.force_epsg:
+        epsg, decided = job.force_epsg, True
+        rep["좌표계"] = {"판정": f"EPSG:{epsg} (사용자 지정)"}
+    else:
+        res = crsmod.judge(c.x, c.y, job.hint_lonlat, vw_scores or None)
+        epsg, decided = res.epsg, res.decided
+        rep["좌표계"] = {"판정": res.summary(),
+                      "근거": {f"EPSG:{h.epsg}": h.reasons for h in res.hypotheses}}
+        rep["경고"] += res.warnings
+    mixed = crsmod.mixed_layers({n: li.median_y for n, li in drw.layers.items()}, c.y)
+    if mixed:
+        rep["경고"].append("경계와 약 10만m 떨어진 레이어가 있습니다. 다른 좌표계로 그린 것일 수 있습니다: "
+                         + ", ".join(mixed))
+
+    # 5. 지번 위치 대조
+    if job.cadastre_layers:
+        tl = list(dict.fromkeys((job.jibun_text_layers or job.cadastre_layers) + job.design_layers))
+        parcels = cc.parcels_from_drawing(drw, job.cadastre_layers, tl, near)
+        touches: list = []
+        rows = cc.compare([r.geom for r in rings], parcels, design, touches)
+        md = cc.table_md(rows)
+        if touches:
+            md += f"\n\n1㎡ 미만으로 선만 닿은 필지 {len(touches)}곳은 표에서 생략했습니다."
+        rep["지번 대조 (도면 속 지적)"] = md
+        bad = [r for r in rows if r.verdict in (cc.MISSING, cc.INTRUDE, cc.NOLABEL)]
+        if bad:
+            rep["경고"].append("지번 대조 확인 필요: " + ", ".join(f"{r.label}({r.verdict})" for r in bad[:12])
+                             + (" 외" if len(bad) > 12 else ""))
+    if decided and epsg in vw_rows:
+        rep["지번 대조 (브이월드)"] = cc.table_md(vw_rows[epsg])
+    elif not key:
+        rep["경고"].append("브이월드 키가 없어 실제 지적 대조는 건너뛰었습니다.")
+
+    # 6. GPX
+    if decided:
+        gpx = write_gpx([r.track_xy() for r in rings], epsg, job.project, out)
+        rep["GPX"] = gpx.name
+        rep["결과"] = "완료"
+    else:
+        rep["결과"] = "좌표계 판정 보류로 GPX 를 만들지 않았습니다"
+
+    (out / f"{stem}_점검.json").write_text(json.dumps(rep, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / f"{stem}_점검.md").write_text(report_md(rep), encoding="utf-8")
+    return rep
+
+
+def report_md(rep: dict) -> str:
+    L = [f"# {rep['사업명']} 점검 보고서", "", f"- 원본: {rep['원본']}", f"- 결과: **{rep.get('결과')}**"]
+    if "경계" in rep:
+        b = rep["경계"]
+        L += [f"- 경계 레이어: {', '.join(b['레이어'])}", f"- 구역 {b['구역 수']}개, 사업면적 **{b['사업면적']}**", ""]
+        L += ["| 구역 | 면적 | 꼭짓점 |", "|---|---|---|"]
+        L += [f"| {i} | {z['면적']} | {z['꼭짓점']} |" for i, z in enumerate(b["구역"], 1)]
+    if "원도면 대조" in rep:
+        L += ["", "## 원도면 대조 (DXF 2007)", "", "| 항목 | 결과 | 내용 |", "|---|---|---|"]
+        L += [f"| {c['name']} | {'통과' if c['ok'] else '불일치'} | {c['detail']} |" for c in rep["원도면 대조"]]
+    if "좌표계" in rep:
+        L += ["", "## 좌표계", "", f"**{rep['좌표계']['판정']}**", ""]
+        for k, v in rep["좌표계"].get("근거", {}).items():
+            L.append(f"- {k}: " + "; ".join(v))
+    for k in ("지번 대조 (도면 속 지적)", "지번 대조 (브이월드)"):
+        if k in rep:
+            L += ["", f"## {k}", "", rep[k]]
+    if rep.get("경고"):
+        L += ["", "## 확인 필요", ""] + [f"- {w}" for w in rep["경고"]]
+    if rep.get("GPX"):
+        L += ["", f"GPX: `{rep['GPX']}`  /  DXF: `{rep['DXF']}`"]
+    return "\n".join(L) + "\n"

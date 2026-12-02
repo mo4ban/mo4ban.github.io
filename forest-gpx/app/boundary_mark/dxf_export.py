@@ -1,0 +1,71 @@
+"""경계를 DXF 2007(AC1021)로 저장하고, 저장본을 다시 읽어 원본과 대조한다."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import ezdxf
+from shapely.ops import unary_union
+
+from .areas import ha_trunc
+from .extract import Ring, _ring_from
+
+OUT_LAYER = "사업대상지경계"
+COORD_TOL = 1e-6      # 꼭짓점 좌표 일치 허용 (m)
+HAUSDORFF_TOL = 0.001  # 1mm
+AREA_TOL_M2 = 0.01
+
+
+@dataclass
+class Check:
+    name: str
+    ok: bool
+    detail: str
+
+
+def write_dxf2007(rings: list[Ring], out: Path) -> Path:
+    doc = ezdxf.new("R2007", setup=False)
+    doc.header["$INSUNITS"] = 6  # meters
+    doc.layers.add(OUT_LAYER, color=1)
+    if "BOUNDARY_MARK" not in doc.appids:
+        doc.appids.add("BOUNDARY_MARK")
+    msp = doc.modelspace()
+    for r in rings:
+        pl = msp.add_lwpolyline([(x, y, b) for x, y, b in r.vertices], format="xyb", close=True,
+                                dxfattribs={"layer": OUT_LAYER})
+        pl.set_xdata("BOUNDARY_MARK", [(1000, f"src_layer={r.layer}"), (1000, f"src_handle={r.handle}")])
+    out.parent.mkdir(parents=True, exist_ok=True)
+    doc.saveas(out)
+    return out
+
+
+def verify(rings: list[Ring], dxf_path: Path) -> list[Check]:
+    doc = ezdxf.readfile(dxf_path)
+    got = [_ring_from(e) for e in doc.modelspace().query(f'LWPOLYLINE[layer=="{OUT_LAYER}"]')]
+    got = [g for g in got if g]
+    checks = [Check("DXF 버전", doc.dxfversion == "AC1021", f"{doc.dxfversion} (R2007 = AC1021)"),
+              Check("구역 수", len(got) == len(rings), f"원본 {len(rings)} / 저장본 {len(got)}")]
+    nv_src = sum(len(r.vertices) for r in rings)
+    nv_got = sum(len(g.vertices) for g in got)
+    checks.append(Check("꼭짓점 수", nv_src == nv_got, f"원본 {nv_src} / 저장본 {nv_got}"))
+    max_d = 0.0
+    same = len(got) == len(rings)
+    for a, b in zip(rings, got):
+        if len(a.vertices) != len(b.vertices):
+            same = False
+            continue
+        for (x1, y1, b1), (x2, y2, b2) in zip(a.vertices, b.vertices):
+            max_d = max(max_d, abs(x1 - x2), abs(y1 - y2), abs(b1 - b2))
+    checks.append(Check("꼭짓점 좌표", same and max_d <= COORD_TOL, f"최대 차이 {max_d:.9f}m"))
+    ua = unary_union([r.geom for r in rings])
+    ub = unary_union([g.geom for g in got]) if got else None
+    if ub is not None:
+        da = abs(ua.area - ub.area)
+        checks.append(Check("면적", da <= AREA_TOL_M2, f"원본 {ha_trunc(ua.area)}ha / 저장본 {ha_trunc(ub.area)}ha (차이 {da:.4f}㎡)"))
+        dp = abs(ua.length - ub.length)
+        checks.append(Check("둘레", dp <= HAUSDORFF_TOL, f"차이 {dp:.6f}m"))
+        hd = ua.hausdorff_distance(ub)
+        checks.append(Check("최대 이격", hd <= HAUSDORFF_TOL, f"{hd:.6f}m (기준 1mm)"))
+        checks.append(Check("외곽 범위", all(abs(p - q) <= COORD_TOL for p, q in zip(ua.bounds, ub.bounds)),
+                            "bbox " + ", ".join(f"{v:.3f}" for v in ub.bounds)))
+    return checks
