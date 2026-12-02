@@ -263,7 +263,7 @@
     h += '<section class="sec"><div class="sec-head"><h3>GPX 받기</h3></div>';
     if (rep.GPX) {
       const base = '/api/jobs/' + state.id + '/file/';
-      h += '<div class="file">파일명<span class="num">' + esc(rep.GPX) + '</span>트랙 ' + b['구역 수'] + '개, WGS84</div>' +
+      h += '<div class="file">파일명<span class="num">' + esc(rep.GPX) + '</span>트랙 ' + (rep['GPX 트랙'] || b['구역 수']) + '개, WGS84</div>' +
         '<a class="primary" href="' + base + encodeURIComponent(rep.GPX) + '" download>GPX 저장</a>' +
         '<div class="links"><a href="' + base + encodeURIComponent(rep.DXF) + '" download>경계 DXF 2007 저장</a>' +
         (rep['보고서'] ? '<a href="' + base + encodeURIComponent(rep['보고서']) + '" target="_blank" rel="noopener">점검 보고서 열기 (인쇄, PDF 저장)</a>' : '') +
@@ -322,8 +322,10 @@
     pollBatch();
   }
   async function pollBatch() {
+    const batch = state.batch;
+    if (!batch) return;  // 그 사이 다른 도면을 열어 일괄 처리가 끝났으면 멈춤
     let busy = false;
-    for (const row of state.batch || []) {
+    for (const row of batch) {
       if (!row.id || row.info || row.status.startsWith('오류')) continue;
       busy = true;
       try {
@@ -337,9 +339,10 @@
         else row.status = j.message;
       } catch (e) { row.status = '오류: ' + e.message; }
     }
+    if (batch !== state.batch) return;
     renderBatch();
-    const done = (state.batch || []).filter((r) => r.info).length;
-    setStep('open', done === state.batch.length ? 'done' : 'todo', '도면 ' + state.batch.length + '개 중 ' + done + '개 준비');
+    const done = batch.filter((r) => r.info).length;
+    setStep('open', done === batch.length ? 'done' : 'todo', '도면 ' + batch.length + '개 중 ' + done + '개 준비');
     if (busy) setTimeout(pollBatch, 1200);
   }
   function showBatch() {

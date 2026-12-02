@@ -4,4 +4,6 @@ pyproj>=3.6
 fastapi>=0.110
 uvicorn>=0.29
 python-multipart>=0.0.9
+matplotlib>=3.8
 pytest>=8
+httpx>=0.27

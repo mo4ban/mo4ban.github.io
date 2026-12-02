@@ -95,18 +95,22 @@ def run(job: Job, drw=None) -> dict:
     vw_scores, vw_rows, vw_parcels, vw_err = {}, {}, {}, None
     from .vworld import load_key
     key, _domain = load_key()
-    if job.use_vworld and key and not job.force_epsg:
+    if job.use_vworld and key:
         from . import vworld
-        try:
-            for epsg in crsmod.MAIN:
+        # 사용자가 좌표계를 정했으면 그 좌표계로만 대조, 아니면 두 후보 모두 조회해 판정 근거로 쓴다
+        for epsg in ([job.force_epsg] if job.force_epsg else crsmod.MAIN):
+            try:
                 parcels = vworld.fetch_parcels(near.bounds, epsg, key)
-                vw_parcels[epsg] = parcels
-                rows = cc.compare([r.geom for r in rings], parcels, design)
-                vw_rows[epsg] = rows
-                vw_scores[epsg] = cc.jibun_match_rate(rows, design) if rows else 0.0
-        except Exception as e:  # 네트워크/키 오류는 보고만 하고 계속
-            vw_err = str(e)
-            rep["경고"].append(f"브이월드 조회 실패: {e}")
+            except Exception as e:  # 네트워크/키 오류는 보고만 하고 계속
+                vw_err = str(e)
+                rep["경고"].append(f"브이월드 조회 실패(EPSG:{epsg}): {e}")
+                continue
+            vw_parcels[epsg] = parcels
+            rows = cc.compare([r.geom for r in rings], parcels, design)
+            vw_rows[epsg] = rows
+            vw_scores[epsg] = cc.jibun_match_rate(rows, design) if rows else 0.0
+        if not job.force_epsg and len(vw_scores) < len(crsmod.MAIN):
+            vw_scores = {}  # 한쪽만 조회되면 치우친 판정이 되므로 좌표계 근거로 쓰지 않는다
     hint = job.hint_lonlat
     site = next((li.location for li in getattr(drw, "layouts", []) if li.location), None)
     if site:
@@ -174,7 +178,13 @@ def run(job: Job, drw=None) -> dict:
             wps = [(r.label.replace(" ", ""), r.point[0], r.point[1], f"사업면적 {ha_trunc(r.overlap_m2)}ha, {r.verdict}")
                    for r in (src_rows or []) if r.point and r.jibun != "?" and r.overlap_m2 >= cc.SLIVER_M2]
             rep["웨이포인트"] = len(wps)
-        gpx = write_gpx([t for r in rings for t in r.tracks()], epsg, job.project, out, wps)
+        tracks = []
+        for i, r in enumerate(rings, 1):
+            tracks.append((f"구역{i}", r.track_xy()))
+            for k, h in enumerate(r.tracks()[1:], 1):
+                tracks.append((f"구역{i}_제외{k}", h))
+        gpx = write_gpx(tracks, epsg, job.project, out, wps)
+        rep["GPX 트랙"] = len(tracks)
         rep["GPX"] = gpx.name
         rep["결과"] = "완료"
     else:

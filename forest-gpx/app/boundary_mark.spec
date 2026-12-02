@@ -8,11 +8,11 @@ datas += [("node_modules/@mlightcad/libredwg-web/wasm", "node_modules/@mlightcad
           ("node_modules/@mlightcad/libredwg-web/package.json", "node_modules/@mlightcad/libredwg-web")]
 if os.path.isdir("node"):  # 빌드 때 받아둔 node 실행 파일
     datas += [("node", "node")]
-datas += collect_data_files("pyproj") + collect_data_files("ezdxf")
+datas += collect_data_files("pyproj") + collect_data_files("ezdxf") + collect_data_files("matplotlib")
 
 a = Analysis(["run_app.py"], pathex=["."], datas=datas,
              hiddenimports=collect_submodules("uvicorn") + ["multipart", "python_multipart"],
-             excludes=["matplotlib", "tkinter", "pytest"])
+             excludes=["tkinter", "pytest"])
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="경계목", console=True,
           icon=None)

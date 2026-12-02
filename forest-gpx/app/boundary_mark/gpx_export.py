@@ -38,10 +38,12 @@ def to_gpx(rings_xy: list[list[tuple[float, float]]], epsg: int, project: str,
         lon, lat = tr.transform(x, y)
         out.append(f'  <wpt lat="{lat:.8f}" lon="{lon:.8f}"><name>{escape(name)}</name><desc>{escape(desc)}</desc></wpt>')
     for i, ring in enumerate(rings_xy, 1):
+        # 항목은 점 목록이거나 (이름, 점 목록). 이름이 있으면 '사업명_이름' 으로 쓴다 (예: 구역1_제외1)
+        label, ring = ring if isinstance(ring, tuple) and isinstance(ring[0], str) else (f"구역{i}", ring)
         pts = list(ring)
         if pts[0] != pts[-1]:
             pts.append(pts[0])
-        name = project if len(rings_xy) == 1 else f"{project}_구역{i}"
+        name = project if len(rings_xy) == 1 else f"{project}_{label}"
         out.append(f"  <trk><name>{escape(name)}</name><trkseg>")
         for x, y in pts:
             lon, lat = tr.transform(x, y)

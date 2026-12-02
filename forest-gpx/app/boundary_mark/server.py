@@ -117,10 +117,21 @@ async def open_drawing(file: UploadFile = File(...)):
     src = folder / name
     with src.open("wb") as f:
         shutil.copyfileobj(file.file, f)
+    _evict_old_drawings()
     JOBS[jid] = {"id": jid, "file": name, "folder": str(folder), "source": str(src), "status": "queued",
                  "message": "대기 중"}
     threading.Thread(target=_open_worker, args=(jid, src), daemon=True).start()
     return {"id": jid}
+
+
+MAX_OPEN = 12  # 메모리에 둘 도면 수. 넘으면 오래된 것부터 도면 객체를 놓는다(결과 파일은 남김)
+
+
+def _evict_old_drawings() -> None:
+    live = [j for j in JOBS.values() if j.get("drawing") is not None]
+    for j in live[:max(0, len(live) - MAX_OPEN + 1)]:
+        j.pop("drawing", None)
+        j.update(status="expired", message="오래돼서 도면을 닫았습니다. 다시 열어 주세요.")
 
 
 def _public(j: dict) -> dict:
@@ -183,7 +194,7 @@ def preview(jid: str, req: PreviewReq):
     parcels = []
     for name in req.cadastre:
         li = drw.layers.get(name)
-        if not li:
+        if not li or len(parcels) > 4000:
             continue
         for r in li.rings:
             if r.geom.intersects(vb):
@@ -217,11 +228,11 @@ def run_job(jid: str, req: RunReq):
     if not req.project.strip():
         raise HTTPException(400, "사업명을 입력하세요.")
     out = Path(j["folder"]) / "결과"
-    if out.exists():  # 다시 실행하면 이전 결과를 지우고 새로 만든다
-        shutil.rmtree(out)
     job = Job(j["source"], req.project.strip(), req.boundary, str(out), req.cadastre, req.jibun_text,
               req.design, None, 1000, None, req.epsg, True, req.waypoints)
-    with LOCK:
+    with LOCK:  # 지우기와 다시 쓰기를 한꺼번에 (같은 도면을 동시에 실행해도 파일이 엉키지 않게)
+        if out.exists():  # 다시 실행하면 이전 결과를 지우고 새로 만든다
+            shutil.rmtree(out)
         rep = run(job, drw=drw)
     j["report"] = rep
     j["out"] = str(out)
@@ -231,7 +242,9 @@ def run_job(jid: str, req: RunReq):
 @app.get("/api/jobs/{jid}/file/{name}")
 def get_file(jid: str, name: str):
     j = JOBS.get(jid) or _404()
-    p = Path(j.get("out", "")) / Path(name).name
+    if not j.get("out"):
+        raise HTTPException(404, "먼저 점검을 실행하세요.")
+    p = Path(j["out"]) / Path(name).name
     if not p.is_file():
         raise HTTPException(404, "파일이 없습니다.")
     if p.suffix.lower() == ".html":  # 보고서는 브라우저에서 바로 열리게
@@ -242,8 +255,8 @@ def get_file(jid: str, name: str):
 @app.get("/api/jobs/{jid}/zip")
 def get_zip(jid: str):
     j = JOBS.get(jid) or _404()
-    out = Path(j.get("out", ""))
-    if not out.is_dir():
+    out = Path(j["out"]) if j.get("out") else None
+    if out is None or not out.is_dir():
         raise HTTPException(404, "먼저 점검을 실행하세요.")
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:

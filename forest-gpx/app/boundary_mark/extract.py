@@ -216,10 +216,11 @@ def read_drawing(path: str, text_layers: set[str] | None = None) -> Drawing:
             texts.append((L, e.dxf.insert.x, e.dxf.insert.y, e.dxf.text.strip()))
         if t in ("TEXT", "MTEXT"):
             _collect_title(e, titles)
-        if len(li.ys) < 400:
+        target = layers[L + HATCH_SUFFIX] if t == "HATCH" else li
+        if len(target.ys) < 400:
             xy = _first_xy(e)
             if xy:
-                li.ys.append(xy[1])
+                target.ys.append(xy[1])
     # 배치(종이) 공간의 표제란: 글자, 블록 속성, 블록 안 글자
     for lay in doc.layouts:
         if lay.name == "Model":

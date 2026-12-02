@@ -211,3 +211,67 @@ def test_title_candidates(tmp_path):
     t = read_drawing(str(p)).title_candidates
     assert t[0] == "2026년 ○○군 숲가꾸기사업" and "예방나무주사" in t
     assert "사업 제외지" not in t and "범례" not in t
+
+
+# ---------- 코드 리뷰 반영 회귀 테스트 ----------
+def _vw_parcels_for(geom_5174_rings, epsg):
+    """경계와 같은 위치의 가짜 브이월드 필지(5174 에서만 맞음)."""
+    from boundary_mark.cadastral_check import Parcel
+    if epsg != 5174:
+        return []
+    return [Parcel("산12-3임", "산12-3", g, "브이월드") for g in geom_5174_rings]
+
+
+def test_vworld_partial_failure_not_used_for_crs(sample_dxf, tmp_path, monkeypatch):
+    from boundary_mark import vworld
+    from boundary_mark.pipeline import Job, run
+    drw = read_drawing(str(sample_dxf))
+    rings, _ = select(drw, ["사업대상지 경계"])
+
+    def fake(bbox, epsg, key=None, domain=None):
+        if epsg == 5186:
+            raise vworld.VWorldError("시간 초과")
+        return _vw_parcels_for([r.geom.buffer(5) for r in rings], epsg)
+    monkeypatch.setattr(vworld, "fetch_parcels", fake)
+    monkeypatch.setenv("VWORLD_KEY", "TEST")
+    rep = run(Job(str(sample_dxf), "부분 실패", ["사업대상지 경계"], str(tmp_path / "o")))
+    assert not rep["좌표계"]["확정"]  # 한쪽만 조회됐으면 브이월드 근거로 판정하지 않음
+    assert any("EPSG:5186" in w for w in rep["경고"])
+
+
+def test_forced_epsg_still_compares_with_vworld(sample_dxf, tmp_path, monkeypatch):
+    from boundary_mark import vworld
+    from boundary_mark.pipeline import Job, run
+    drw = read_drawing(str(sample_dxf))
+    rings, _ = select(drw, ["사업대상지 경계"])
+    calls = []
+
+    def fake(bbox, epsg, key=None, domain=None):
+        calls.append(epsg)
+        return _vw_parcels_for([r.geom.buffer(5) for r in rings], epsg)
+    monkeypatch.setattr(vworld, "fetch_parcels", fake)
+    monkeypatch.setenv("VWORLD_KEY", "TEST")
+    rep = run(Job(str(sample_dxf), "강제 좌표계", ["사업대상지 경계"], str(tmp_path / "o"), force_epsg=5174))
+    assert calls == [5174] and rep["지번표"].get("브이월드")
+
+
+def test_gpx_hole_track_named_as_exclusion(tmp_path):
+    from boundary_mark.pipeline import Job, run
+    doc = ezdxf.new("R2018")
+    h = doc.modelspace().add_hatch(dxfattribs={"layer": "구역"})
+    h.paths.add_polyline_path([(210000, 520000), (210200, 520000), (210200, 520100), (210000, 520100)], is_closed=True)
+    h.paths.add_polyline_path([(210050, 520025), (210100, 520025), (210100, 520075), (210050, 520075)], is_closed=True)
+    p = tmp_path / "h.dxf"
+    doc.saveas(p)
+    rep = run(Job(str(p), "구멍 시험", ["구역 (해치)"], str(tmp_path / "o"), force_epsg=5174, use_vworld=False))
+    gpx = (tmp_path / "o" / rep["GPX"]).read_text(encoding="utf-8")
+    assert rep["GPX 트랙"] == 2 and "구멍 시험_구역1_제외1" in gpx and "구멍 시험_구역2" not in gpx
+
+
+def test_downloads_need_a_finished_check(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from boundary_mark import server
+    server.JOBS["x1"] = {"id": "x1", "folder": str(tmp_path), "status": "ready"}
+    c = TestClient(server.app)
+    assert c.get("/api/jobs/x1/zip").status_code == 404
+    assert c.get("/api/jobs/x1/file/requirements.txt").status_code == 404
