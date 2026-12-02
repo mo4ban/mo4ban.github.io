@@ -115,3 +115,25 @@ def test_gpx(sample_dxf, tmp_path):
     assert len(segs[0]) > 5  # 호 구간이 점으로 채워짐
     assert write_gpx([rings[1].track_xy()], 5174, "2026 숲가꾸기: 북면지구", tmp_path).name.endswith("(2).gpx")
     assert safe_filename('a/b*c?') == "a_b_c_"
+
+
+# ---------- 브이월드 응답 해석 (네트워크 없이 모의 응답) ----------
+def test_vworld_parse(monkeypatch):
+    from boundary_mark import vworld
+    from boundary_mark.crs import transformer
+    x0, y0 = 210000.0, 520000.0
+    fwd = transformer(5174)
+    ring = [fwd.transform(x, y) for x, y in [(x0, y0), (x0 + 50, y0), (x0 + 50, y0 + 50), (x0, y0 + 50), (x0, y0)]]
+    feats = [{"type": "Feature", "id": "a", "geometry": {"type": "MultiPolygon", "coordinates": [[ring]]},
+              "properties": {"pnu": "4278025000202120001", "jibun": "212-1 임", "addr": "시험 주소"}}]
+    calls = []
+
+    def fake_get(params):
+        calls.append(params)
+        return {"features": feats if len(calls) == 1 else [], "total_pages": 1}
+    monkeypatch.setattr(vworld, "_get", fake_get)
+    monkeypatch.setenv("VWORLD_KEY", "TEST")
+    ps = vworld.fetch_parcels((x0 - 10, y0 - 10, x0 + 60, y0 + 60), 5174)
+    assert len(ps) == 1 and ps[0].jibun == "산212-1"
+    assert abs(ps[0].geom.area - 2500) < 1  # 4326 → 5174 로 되돌린 면적
+    assert calls[0]["crs"] == "EPSG:4326" and calls[0]["data"] == "LP_PA_CBND_BUBUN"

@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import urllib.parse
+import urllib.error
 import urllib.request
 
 from shapely.geometry import shape
@@ -26,10 +27,27 @@ class VWorldError(RuntimeError):
     pass
 
 
+def load_key() -> tuple[str | None, str]:
+    """키: 환경변수 VWORLD_KEY → 사용자 폴더 ~/.boundary_mark/vworld.key (첫 줄 키, 둘째 줄 도메인)."""
+    key, domain = os.environ.get("VWORLD_KEY"), os.environ.get("VWORLD_DOMAIN", "")
+    if not key:
+        f = os.path.join(os.path.expanduser("~"), ".boundary_mark", "vworld.key")
+        if os.path.exists(f):
+            lines = [l.strip() for l in open(f, encoding="utf-8").read().splitlines()]
+            key = lines[0] if lines else None
+            domain = domain or (lines[1] if len(lines) > 1 else "")
+    return key, domain
+
+
 def _get(params: dict) -> dict:
     q = urllib.parse.urlencode(params)
-    with urllib.request.urlopen(f"{URL}?{q}", timeout=30) as r:
-        data = json.load(r)
+    try:
+        with urllib.request.urlopen(f"{URL}?{q}", timeout=30) as r:
+            data = json.load(r)
+    except urllib.error.HTTPError as e:
+        raise VWorldError(f"브이월드 서버 응답 {e.code}. 국내 인터넷에서 실행했는지, 키·도메인이 맞는지 확인하세요.") from e
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        raise VWorldError(f"브이월드에 연결하지 못했습니다: {e}") from e
     resp = data.get("response", {})
     st = resp.get("status")
     if st == "NOT_FOUND":
@@ -52,8 +70,9 @@ def _jibun_label(props: dict) -> tuple[str, str | None]:
 
 def fetch_parcels(bbox_xy: tuple[float, float, float, float], epsg: int, key: str | None = None,
                   domain: str | None = None) -> list[Parcel]:
-    key = key or os.environ.get("VWORLD_KEY")
-    domain = domain or os.environ.get("VWORLD_DOMAIN", "")
+    k2, d2 = load_key()
+    key = key or k2
+    domain = domain if domain is not None else d2
     if not key:
         raise VWorldError("브이월드 API 키가 없습니다 (VWORLD_KEY).")
     fwd = transformer(epsg)
@@ -89,3 +108,17 @@ def fetch_parcels(bbox_xy: tuple[float, float, float, float], epsg: int, key: st
             lat += TILE_DEG
         lon += TILE_DEG
     return list(seen.values())
+
+
+def self_test(lon: float = 127.0, lat: float = 37.5) -> str:
+    """키·네트워크 점검: 한 점 주변 필지 몇 개를 받아본다."""
+    key, domain = load_key()
+    if not key:
+        return "키 없음: 환경변수 VWORLD_KEY 또는 ~/.boundary_mark/vworld.key 에 키를 넣으세요."
+    d = 0.001
+    res = _get({"service": "data", "version": "2.0", "request": "GetFeature", "format": "json",
+                "errorformat": "json", "size": 5, "data": LAYER,
+                "geomFilter": f"BOX({lon - d},{lat - d},{lon + d},{lat + d})", "geometry": "false",
+                "attribute": "true", "crs": "EPSG:4326", "key": key, "domain": domain})
+    names = [f.get("properties", {}).get("addr", "") for f in res["features"]]
+    return f"브이월드 연결 성공: 필지 {len(names)}개 — " + "; ".join(names[:3])

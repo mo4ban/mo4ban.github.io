@@ -3,6 +3,7 @@
   python -m boundary_mark scan 도면.dwg|dxf          # 경계 후보 레이어 보기
   python -m boundary_mark run  도면.dwg|dxf --name "사업명" --layer "경계 레이어" [...]
   python -m boundary_mark batch 작업목록.json        # 여러 도면 한 번에
+  python -m boundary_mark vworld-test                # 브이월드 키·연결 점검
 """
 from __future__ import annotations
 
@@ -41,8 +42,18 @@ def main(argv=None) -> int:
     r.add_argument("--max-ha", type=float, default=1000); r.add_argument("--epsg", type=int)
     r.add_argument("--no-vworld", action="store_true")
     b = sub.add_parser("batch"); b.add_argument("jobs")
+    v = sub.add_parser("vworld-test"); v.add_argument("--lon", type=float, default=127.0)
+    v.add_argument("--lat", type=float, default=37.5)
     a = ap.parse_args(argv)
 
+    if a.cmd == "vworld-test":
+        from .vworld import self_test, VWorldError
+        try:
+            print(self_test(a.lon, a.lat))
+            return 0
+        except VWorldError as e:
+            print(e)
+            return 1
     if a.cmd == "scan":
         _scan(a.path, a.top)
         return 0

@@ -84,7 +84,8 @@ def run(job: Job) -> dict:
         design = cc.design_jibun_from_drawing(drw, job.design_layers) or None
     rep["설계 지번"] = design
     vw_scores, vw_rows, vw_err = {}, {}, None
-    key = os.environ.get("VWORLD_KEY")
+    from .vworld import load_key
+    key, _domain = load_key()
     if job.use_vworld and key and not job.force_epsg:
         from . import vworld
         try:
