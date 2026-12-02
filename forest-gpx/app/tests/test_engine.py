@@ -170,7 +170,7 @@ def test_hatch_boundary_with_hole(tmp_path):
     p = tmp_path / "h.dxf"
     doc.saveas(p)
     drw = read_drawing(str(p))
-    rings, _ = select(drw, ["_1-0-2-0(일반구역)"])
+    rings, _ = select(drw, ["_1-0-2-0(일반구역) (해치)"])
     assert len(rings) == 2
     assert abs(sum(r.area for r in rings) - (20000 - 2500 + 2500)) < 1e-6
     big = max(rings, key=lambda r: r.area)
@@ -186,3 +186,28 @@ def test_looks_like_jibun_and_scores():
     assert not looks_like_jibun("1-0-1-0(핵심구역)") and not looks_like_jibun("타권역 사업대상지")
     assert not looks_like_jibun("626000") and not looks_like_jibun("7.00ha")
     assert _layer_score("_타권역사업지") < 0 and _layer_score("CV-GRID-TEXT") < 0
+
+
+# ---------- GPX 지번 웨이포인트, 표제란 사업명 ----------
+def test_waypoints_in_gpx(sample_dxf, tmp_path):
+    from boundary_mark.pipeline import Job, run
+    job = Job(str(sample_dxf), "웨이포인트 시험", ["사업대상지 경계"], str(tmp_path / "o"), ["지적도"], ["지번"],
+              ["대상지적"], None, 1000, None, 5174, False, True)
+    rep = run(job)
+    gpx = (tmp_path / "o" / rep["GPX"]).read_text(encoding="utf-8")
+    assert rep["웨이포인트"] == gpx.count("<wpt") == 3  # 산12-3, 산13, 산14 (100㎡ 미만 걸침 1192-5 제외)
+    assert "<name>산12-3임</name>" in gpx
+
+
+def test_title_candidates(tmp_path):
+    doc = ezdxf.new("R2018")
+    doc.modelspace().add_text("2026년 ○○군 숲가꾸기사업", dxfattribs={"height": 8})
+    doc.modelspace().add_text("사업 제외지", dxfattribs={"height": 8})
+    ps = doc.layouts.new("배치1")
+    ps.add_mtext("작업종: 예방나무주사")
+    ps.add_text("범례")
+    p = tmp_path / "t.dxf"
+    doc.saveas(p)
+    t = read_drawing(str(p)).title_candidates
+    assert t[0] == "2026년 ○○군 숲가꾸기사업" and "예방나무주사" in t
+    assert "사업 제외지" not in t and "범례" not in t

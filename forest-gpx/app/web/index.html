@@ -20,7 +20,8 @@
   </div>
   <div class="project">
     <label for="pname">사업명</label>
-    <input id="pname" name="pname" autocomplete="off" spellcheck="false" placeholder="예: 2026 ○○군 숲가꾸기 ○○지구">
+    <input id="pname" name="pname" autocomplete="off" spellcheck="false" list="nameList" placeholder="예: 2026 ○○군 숲가꾸기 ○○지구">
+    <datalist id="nameList"></datalist>
   </div>
   <div class="bar-actions">
     <button class="ghost" type="button" id="openBtn">다른 도면 열기</button>
@@ -58,8 +59,8 @@
       <label class="drop" id="drop" for="fileInput">
         <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M8 28 L13 11 L27 9 L33 21 L23 32 L11 32 Z" fill="none" stroke="var(--boundary)" stroke-width="2" stroke-linejoin="round"/></svg>
         <strong>설계도면을 여기에 끌어다 놓으세요</strong>
-        <span>DWG 또는 DXF, 클릭해서 고를 수도 있습니다</span>
-        <input type="file" id="fileInput" accept=".dwg,.dxf" hidden>
+        <span>DWG 또는 DXF, 여러 개를 한꺼번에 놓으면 일괄 처리합니다</span>
+        <input type="file" id="fileInput" accept=".dwg,.dxf" multiple hidden>
       </label>
       <div class="busy" id="busy" hidden>
         <div class="spinner" aria-hidden="true"></div>
@@ -68,6 +69,8 @@
       <svg id="svg" hidden role="img" aria-label="사업 경계와 주변 지적 미리보기"></svg>
       <div class="coord" id="coord" hidden></div>
       <div class="map" id="map" hidden></div>
+      <div class="batch" id="batch" hidden></div>
+      <div class="sheet" id="sheet" hidden><img id="sheetImg" alt="배치(인쇄 화면) 그림"><p class="also" id="sheetMsg" role="status" aria-live="polite"></p></div>
     </div>
   </section>
 

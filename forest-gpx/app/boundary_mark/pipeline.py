@@ -31,6 +31,7 @@ class Job:
     hint_lonlat: tuple[float, float] | None = None
     force_epsg: int | None = None
     use_vworld: bool = True
+    waypoints: bool = False  # GPX 에 지번 위치를 웨이포인트로 넣기
 
 
 def _rows(rows) -> list[dict]:
@@ -55,6 +56,7 @@ def run(job: Job, drw=None) -> dict:
             dxf = src
         drw = read_drawing(str(dxf))
     rep["도면 DXF 버전"] = drw.dxfversion
+    rep["사업명 후보"] = drw.title_candidates
     rings, notes = select(drw, job.boundary_layers, job.max_ha)
     rep["경고"] += notes
     if not rings:
@@ -105,7 +107,19 @@ def run(job: Job, drw=None) -> dict:
         except Exception as e:  # 네트워크/키 오류는 보고만 하고 계속
             vw_err = str(e)
             rep["경고"].append(f"브이월드 조회 실패: {e}")
-    res = crsmod.judge(c.x, c.y, job.hint_lonlat, vw_scores or None)
+    hint = job.hint_lonlat
+    site = next((li.location for li in getattr(drw, "layouts", []) if li.location), None)
+    if site:
+        rep["표제란 위치"] = site
+    if hint is None and site and key and job.use_vworld:
+        try:
+            from .vworld import geocode
+            hint = geocode(site, key)
+            if hint:
+                rep["표제란 위치 좌표"] = [round(hint[0], 6), round(hint[1], 6)]
+        except Exception as e:
+            rep["경고"].append(f"표제란 위치를 좌표로 바꾸지 못했습니다: {e}")
+    res = crsmod.judge(c.x, c.y, hint, vw_scores or None)
     cands = [{"epsg": h.epsg, "이름": crsmod.NAMES[h.epsg], "lat": h.lat, "lon": h.lon, "점수": h.score,
               "근거": h.reasons} for h in res.hypotheses]
     if job.force_epsg:
@@ -154,7 +168,13 @@ def run(job: Job, drw=None) -> dict:
 
     # 6. GPX
     if decided:
-        gpx = write_gpx([t for r in rings for t in r.tracks()], epsg, job.project, out)
+        wps = None
+        if job.waypoints:
+            src_rows = vw_rows.get(epsg) if epsg in vw_rows else draw_rows
+            wps = [(r.label.replace(" ", ""), r.point[0], r.point[1], f"사업면적 {ha_trunc(r.overlap_m2)}ha, {r.verdict}")
+                   for r in (src_rows or []) if r.point and r.jibun != "?" and r.overlap_m2 >= cc.SLIVER_M2]
+            rep["웨이포인트"] = len(wps)
+        gpx = write_gpx([t for r in rings for t in r.tracks()], epsg, job.project, out, wps)
         rep["GPX"] = gpx.name
         rep["결과"] = "완료"
     else:

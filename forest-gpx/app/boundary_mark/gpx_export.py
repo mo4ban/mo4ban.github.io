@@ -26,12 +26,17 @@ def unique_path(folder: Path, stem: str, ext: str) -> Path:
     return p
 
 
-def to_gpx(rings_xy: list[list[tuple[float, float]]], epsg: int, project: str) -> str:
+def to_gpx(rings_xy: list[list[tuple[float, float]]], epsg: int, project: str,
+           waypoints: list[tuple[str, float, float, str]] | None = None) -> str:
+    """waypoints: (이름, x, y, 설명) — 도면 좌표."""
     tr = transformer(epsg)
     out = ['<?xml version="1.0" encoding="UTF-8"?>',
            '<gpx version="1.1" creator="boundary-mark" xmlns="http://www.topografix.com/GPX/1/1">',
            f"  <metadata><name>{escape(project)}</name>"
            f"<time>{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}</time></metadata>"]
+    for name, x, y, desc in waypoints or []:
+        lon, lat = tr.transform(x, y)
+        out.append(f'  <wpt lat="{lat:.8f}" lon="{lon:.8f}"><name>{escape(name)}</name><desc>{escape(desc)}</desc></wpt>')
     for i, ring in enumerate(rings_xy, 1):
         pts = list(ring)
         if pts[0] != pts[-1]:
@@ -46,10 +51,10 @@ def to_gpx(rings_xy: list[list[tuple[float, float]]], epsg: int, project: str) -
     return "\n".join(out) + "\n"
 
 
-def write_gpx(rings_xy, epsg: int, project: str, folder: Path) -> Path:
+def write_gpx(rings_xy, epsg: int, project: str, folder: Path, waypoints=None) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     p = unique_path(folder, safe_filename(project), ".gpx")
-    p.write_text(to_gpx(rings_xy, epsg, project), encoding="utf-8")
+    p.write_text(to_gpx(rings_xy, epsg, project, waypoints), encoding="utf-8")
     return p
 
 

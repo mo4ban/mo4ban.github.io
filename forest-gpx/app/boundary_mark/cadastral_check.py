@@ -42,6 +42,7 @@ class Row:
     overlap_m2: float
     parcel_m2: float | None
     verdict: str
+    point: tuple[float, float] | None = None  # 사업구역 안 대표점 (GPX 웨이포인트용)
 
 
 def parcels_from_drawing(drw: Drawing, cadastre_layers: list[str], text_layers: list[str],
@@ -103,7 +104,10 @@ def compare(boundary_geoms: list, parcels: list[Parcel], design: list[str] | Non
             rows[key].parcel_m2 = (rows[key].parcel_m2 or 0) + p.geom.area
             continue
         in_d = None if design is None else (p.jibun in design)
-        rows[key] = Row(p.jibun or "?", p.label, in_d, ov, p.geom.area, "")
+        part = p.geom.intersection(U)
+        big = max(getattr(part, "geoms", [part]), key=lambda g: g.area)
+        rp = big.representative_point()
+        rows[key] = Row(p.jibun or "?", p.label, in_d, ov, p.geom.area, "", (rp.x, rp.y))
     for r in rows.values():
         if r.jibun == "?":
             r.verdict = SLIVER if r.overlap_m2 < SLIVER_M2 else NOLABEL

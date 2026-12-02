@@ -110,6 +110,32 @@ def fetch_parcels(bbox_xy: tuple[float, float, float, float], epsg: int, key: st
     return list(seen.values())
 
 
+def geocode(address: str, key: str | None = None, domain: str | None = None) -> tuple[float, float] | None:
+    """주소(지번 → 도로명 순)로 위경도를 찾는다. 표제란의 '위치'를 좌표계 판정 근거로 쓰기 위함."""
+    k2, d2 = load_key()
+    key = key or k2
+    domain = domain if domain is not None else d2
+    if not key or not address:
+        return None
+    for typ in ("parcel", "road"):
+        q = urllib.parse.urlencode({"service": "address", "request": "getcoord", "version": "2.0", "crs": "epsg:4326",
+                                    "address": address, "refine": "true", "simple": "false", "format": "json",
+                                    "type": typ, "key": key, "domain": domain or ""})
+        try:
+            with urllib.request.urlopen(f"https://api.vworld.kr/req/address?{q}", timeout=20) as r:
+                data = json.load(r)
+        except Exception:
+            continue
+        resp = data.get("response", {})
+        if resp.get("status") == "OK":
+            p = resp.get("result", {}).get("point", {})
+            try:
+                return float(p["x"]), float(p["y"])
+            except (KeyError, TypeError, ValueError):
+                continue
+    return None
+
+
 def self_test(lon: float = 127.0, lat: float = 37.5) -> str:
     """키·네트워크 점검: 한 점 주변 필지 몇 개를 받아본다."""
     key, domain = load_key()

@@ -14,6 +14,7 @@ from shapely.validation import make_valid
 
 from .areas import ha_trunc
 
+HATCH_SUFFIX = " (해치)"
 FLATTEN_M = 0.05  # 호(bulge) 구간을 점으로 채울 때 허용 오차 (m)
 CLOSE_TOL = 0.01  # 시작점-끝점이 이 거리 안이면 닫힌 것으로 본다 (m)
 
@@ -74,6 +75,9 @@ class Drawing:
     insunits: int | None
     layers: dict[str, LayerInfo]
     texts: list[tuple[str, float, float, str]]  # layer, x, y, text
+    title_candidates: list[str] = field(default_factory=list)  # 표제란 등에서 찾은 사업명 후보
+    layouts: list = field(default_factory=list)                  # 배치 정보 (layouts.LayoutInfo)
+    doc: object = field(default=None, repr=False)                # 배치 그림을 그릴 때 쓰는 원본 문서
 
     def candidates(self, max_ha: float = 1000) -> list[LayerInfo]:
         out = [li for li in self.layers.values() if any(r.area <= max_ha * 1e4 for r in li.rings)]
@@ -189,6 +193,7 @@ def read_drawing(path: str, text_layers: set[str] | None = None) -> Drawing:
     msp = doc.modelspace()
     layers: dict[str, LayerInfo] = {}
     texts = []
+    titles: dict[str, float] = {}
     for e in msp:
         L = e.dxf.get("layer", "0")
         li = layers.get(L) or layers.setdefault(L, LayerInfo(L, score=_layer_score(L)))
@@ -199,17 +204,89 @@ def read_drawing(path: str, text_layers: set[str] | None = None) -> Drawing:
             if r:
                 li.rings.append(r)
         elif t == "HATCH":
+            # 해치는 같은 레이어의 선과 따로 '레이어 (해치)' 항목으로 둔다 (다른 사업의 채우기가 섞이는 것 방지)
+            hl = L + HATCH_SUFFIX
+            hli = layers.get(hl) or layers.setdefault(hl, LayerInfo(hl, score=_layer_score(L)))
+            hli.counts["HATCH"] = hli.counts.get("HATCH", 0) + 1
             try:
-                li.rings += _rings_from_hatch(e)
+                hli.rings += _rings_from_hatch(e)
             except Exception:  # 해석할 수 없는 해치 경계(스플라인 등)는 건너뜀
                 pass
         elif t == "TEXT" and (text_layers is None or L in text_layers):
             texts.append((L, e.dxf.insert.x, e.dxf.insert.y, e.dxf.text.strip()))
+        if t in ("TEXT", "MTEXT"):
+            _collect_title(e, titles)
         if len(li.ys) < 400:
             xy = _first_xy(e)
             if xy:
                 li.ys.append(xy[1])
-    return Drawing(path, doc.dxfversion, doc.header.get("$INSUNITS"), layers, texts)
+    # 배치(종이) 공간의 표제란: 글자, 블록 속성, 블록 안 글자
+    for lay in doc.layouts:
+        if lay.name == "Model":
+            continue
+        for e in lay:
+            t = e.dxftype()
+            if t in ("TEXT", "MTEXT"):
+                _collect_title(e, titles, bonus=1.0)
+            elif t == "INSERT":
+                for a in getattr(e, "attribs", []):
+                    _collect_title(a, titles, bonus=1.0)
+                try:
+                    for v in e.virtual_entities():
+                        if v.dxftype() in ("TEXT", "MTEXT", "ATTDEF"):
+                            _collect_title(v, titles, bonus=1.0)
+                except Exception:
+                    pass
+    ranked = sorted(titles.items(), key=lambda kv: -kv[1])
+    from .layouts import read_layouts
+    try:
+        lays = read_layouts(doc)
+    except Exception:
+        lays = []
+    return Drawing(path, doc.dxfversion, doc.header.get("$INSUNITS"), layers, texts,
+                   [k for k, v in ranked if v >= 3][:5], lays, doc)
+
+
+TITLE_WORDS = ["숲가꾸기", "조림", "방제", "예방나무", "나무주사", "산불예방", "임도", "사방", "산림", "숲길", "벌채",
+               "가지치기", "풀베기", "어린나무", "큰나무", "내화수", "공익", "경제림", "권역", "지구"]
+TITLE_BAD = ["범례", "축척", "도면번호", "도면명", "설계자", "감리", "승인", "날짜", "일자", "비고", "면적", "ha", "㎡", "번지",
+             "제외", "타권역", "작업방법", "해당", "반출", "표준지", "금지"]
+
+
+def _plain(e) -> str:
+    try:
+        s = e.plain_text() if e.dxftype() == "MTEXT" else e.dxf.text
+    except Exception:
+        return ""
+    s = re.sub(r"\s+", " ", (s or "").replace("\n", " ")).strip()
+    s = re.sub(r"^[-*※•·\s]+", "", s)               # 앞머리 기호
+    return re.sub(r"^(작업종|사업명|공사명|건명)\s*[:：]\s*", "", s).strip()
+
+
+def _collect_title(e, titles: dict, bonus: float = 0.0) -> None:
+    """사업명처럼 보이는 글자에 점수를 매긴다: 연도, '사업', 산림사업 낱말, 큰 글씨, 여러 번 나옴."""
+    s = _plain(e)
+    if not (6 <= len(s) <= 60) or not re.search("[가-힣]", s):
+        return
+    if any(b in s for b in TITLE_BAD) or looks_like_jibun(s):
+        return
+    if re.search(r"(구역|대상지|소반)$", s):  # 구역 이름표
+        return
+    sc = bonus
+    if re.search(r"20\d\d", s):
+        sc += 2
+    if "사업" in s:
+        sc += 2
+    sc += min(sum(1 for w in TITLE_WORDS if w in s), 2) * 1.5
+    try:
+        h = e.dxf.height if e.dxftype() != "MTEXT" else e.dxf.char_height
+        if h and h >= 5:
+            sc += 1
+    except Exception:
+        pass
+    if sc <= bonus:
+        return
+    titles[s] = max(titles.get(s, 0), sc) + (0.5 if s in titles else 0)
 
 
 def select(drw: Drawing, layer_names: list[str], max_ha: float = 1000, min_m2: float = 0.0) -> tuple[list[Ring], list[str]]:

@@ -34,6 +34,7 @@ KEYFILE = Path.home() / ".boundary_mark" / "vworld.key"
 app = FastAPI(title="경계목")
 JOBS: dict[str, dict] = {}
 LOCK = threading.Lock()
+OPEN_SLOT = threading.Semaphore(1)  # 큰 도면 여러 개를 동시에 변환하면 메모리가 모자라므로 하나씩
 
 
 # ---------- 도면 열기 (변환·읽기는 오래 걸릴 수 있어 백그라운드) ----------
@@ -51,6 +52,19 @@ def _suggest(drw: Drawing) -> dict:
                        "ha": str(ha_trunc(sum(r.area for r in rings))),
                        "texts": txt_count.get(li.name, 0), "jibun_texts": jib_count.get(li.name, 0),
                        "median_y": li.median_y})
+    # 배치(인쇄 화면) 정보: 뷰포트 안에 있는 레이어는 가산, 모든 뷰포트에서 꺼진 레이어는 감산
+    from .layouts import frozen_everywhere, viewport_hits
+    for l in layers:
+        li = drw.layers[l["name"]]
+        rings = [r for r in li.rings if r.area <= 1000e4]
+        if drw.layouts and rings:
+            n, tot = viewport_hits(drw.layouts, rings)
+            l["printed"] = f"{n}/{tot}"
+            if l["score"] >= 0 and n:
+                l["score"] += 2
+        if drw.layouts and frozen_everywhere(drw.layouts, l["name"].removesuffix(" (해치)")):
+            l["score"] -= 4
+            l["printed"] = "꺼짐"
     cands = [l for l in layers if l["rings"] > 0]
     boundary = sorted(cands, key=lambda l: (-l["score"], l["rings"]))
     pick_b = [boundary[0]["name"]] if boundary and boundary[0]["score"] > 0 else []
@@ -59,13 +73,22 @@ def _suggest(drw: Drawing) -> dict:
     jib = sorted([l for l in layers if l["jibun_texts"] >= 10 and l["jibun_texts"] >= 0.5 * l["texts"]
                   and "대상" not in l["name"]], key=lambda l: -l["jibun_texts"])
     design = [l["name"] for l in layers if "대상" in l["name"] and "지적" in l["name"] and l["jibun_texts"] > 0]
-    return {"layers": sorted(layers, key=lambda l: (-l["score"], -l["rings"])),
+    lay_info = [{"name": li.name, "location": li.location, "legend": li.legend, "viewports": len(li.viewports)}
+                for li in drw.layouts]
+    return {"titles": drw.title_candidates, "layouts": lay_info,
+            "layers": sorted(layers, key=lambda l: (-l["score"], -l["rings"])),
             "suggest": {"boundary": pick_b, "cadastre": [l["name"] for l in cad[:2]],
                         "jibun_text": [l["name"] for l in jib[:2]], "design": design[:1]}}
 
 
 def _open_worker(jid: str, src: Path) -> None:
     j = JOBS[jid]
+    j.update(status="queued", message="앞 도면을 처리하는 중이라 기다리는 중")
+    with OPEN_SLOT:
+        _open_body(j, src)
+
+
+def _open_body(j: dict, src: Path) -> None:
     try:
         if src.suffix.lower() == ".dwg":
             j.update(status="converting", message="DWG 를 DXF 로 바꾸는 중")
@@ -112,6 +135,25 @@ def job_status(jid: str):
 
 def _404():
     raise HTTPException(404, "작업을 찾을 수 없습니다. 도면을 다시 열어 주세요.")
+
+
+# ---------- 배치 그림 ----------
+@app.get("/api/jobs/{jid}/layout/{idx}.png")
+def layout_png(jid: str, idx: int):
+    j = JOBS.get(jid) or _404()
+    drw: Drawing = j.get("drawing") or _404()
+    if not (0 <= idx < len(drw.layouts)):
+        raise HTTPException(404, "배치가 없습니다.")
+    out = Path(j["folder"]) / "_layouts" / f"{idx}.png"
+    if not out.exists():
+        from .layouts import render_layout
+        with LOCK:  # 그리기는 메모리를 많이 써서 하나씩
+            if not out.exists():
+                try:
+                    render_layout(drw.doc, drw.layouts[idx].name, out)
+                except Exception as e:
+                    raise HTTPException(500, f"배치를 그리지 못했습니다: {e}")
+    return FileResponse(out, media_type="image/png")
 
 
 # ---------- 미리보기 ----------
@@ -165,6 +207,7 @@ class RunReq(BaseModel):
     jibun_text: list[str] = []
     design: list[str] = []
     epsg: int | None = None
+    waypoints: bool = False
 
 
 @app.post("/api/jobs/{jid}/run")
@@ -177,7 +220,7 @@ def run_job(jid: str, req: RunReq):
     if out.exists():  # 다시 실행하면 이전 결과를 지우고 새로 만든다
         shutil.rmtree(out)
     job = Job(j["source"], req.project.strip(), req.boundary, str(out), req.cadastre, req.jibun_text,
-              req.design, None, 1000, None, req.epsg, True)
+              req.design, None, 1000, None, req.epsg, True, req.waypoints)
     with LOCK:
         rep = run(job, drw=drw)
     j["report"] = rep
@@ -213,6 +256,34 @@ def get_zip(jid: str):
     from urllib.parse import quote
     return StreamingResponse(buf, media_type="application/zip",
                              headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(stem)}.zip"})
+
+
+@app.get("/api/batch/zip")
+def batch_zip(ids: str):
+    """여러 도면 결과를 사업명 폴더별로 묶어 zip 하나로."""
+    buf = io.BytesIO()
+    n = 0
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        used = set()
+        for jid in ids.split(","):
+            j = JOBS.get(jid.strip())
+            if not j or not j.get("out") or not Path(j["out"]).is_dir():
+                continue
+            name = re.sub(r'[\\/:*?"<>|]', "_", (j.get("report") or {}).get("사업명", jid))
+            folder, k = name, 2
+            while folder in used:
+                folder, k = f"{name} ({k})", k + 1
+            used.add(folder)
+            for p in Path(j["out"]).iterdir():
+                if p.is_file():
+                    z.write(p, f"{folder}/{p.name}")
+                    n += 1
+    if not n:
+        raise HTTPException(404, "받을 결과가 없습니다. 먼저 점검을 실행하세요.")
+    buf.seek(0)
+    from urllib.parse import quote
+    return StreamingResponse(buf, media_type="application/zip",
+                             headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote('경계목_일괄결과')}.zip"})
 
 
 # ---------- 설정 (브이월드 키는 이 PC 사용자 폴더에만 저장) ----------
