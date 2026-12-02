@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>경계목</title>
+<meta name="description" content="산림사업 설계도면에서 사업대상지 경계를 뽑아 원도면·좌표계·지번을 점검하고 GPX 로 내보냅니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- 글꼴은 인터넷이 없어도 화면이 멈추지 않도록 비동기로 불러온다 -->
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<header class="bar">
+  <div class="mark">
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 15 L7 5 L15 4 L19 11 L13 18 L6 18 Z" fill="none" stroke="var(--boundary)" stroke-width="2" stroke-linejoin="round"/><path d="M11 4 V18" stroke="var(--cadastre)" stroke-width="1"/></svg>
+    경계목
+  </div>
+  <div class="project">
+    <label for="pname">사업명</label>
+    <input id="pname" name="pname" autocomplete="off" spellcheck="false" placeholder="예: 2026 ○○군 숲가꾸기 ○○지구">
+  </div>
+  <div class="bar-actions">
+    <button class="ghost" type="button" id="openBtn">다른 도면 열기</button>
+    <button class="ghost" type="button" id="settingsBtn">설정</button>
+  </div>
+</header>
+
+<main class="bench">
+  <nav class="steps" aria-label="작업 단계">
+    <h2>작업 단계</h2>
+    <ol id="steps">
+      <li><button class="step" type="button" data-step="open" data-state="todo" aria-current="step"><strong>도면 불러오기</strong><span>DWG 또는 DXF</span></button></li>
+      <li><button class="step" type="button" data-step="pick" data-state="todo"><strong>경계 고르기</strong><span>레이어 선택</span></button></li>
+      <li><button class="step" type="button" data-step="dxf" data-state="todo"><strong>DXF 2007 저장</strong><span>원도면과 대조</span></button></li>
+      <li><button class="step" type="button" data-step="crs" data-state="todo"><strong>좌표계 판정</strong><span>5174 / 5186</span></button></li>
+      <li><button class="step" type="button" data-step="jibun" data-state="todo"><strong>지번 위치 대조</strong><span>도면 속 지적, 브이월드</span></button></li>
+      <li><button class="step" type="button" data-step="gpx" data-state="todo"><strong>GPX 받기</strong><span>사업명으로 저장</span></button></li>
+    </ol>
+  </nav>
+
+  <section class="sheet-wrap" aria-label="도면 미리보기">
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="표시 레이어">
+        <button type="button" aria-pressed="true" data-layer="cadastre">지적</button>
+        <button type="button" aria-pressed="true" data-layer="labels">지번</button>
+        <button type="button" aria-pressed="true" data-layer="boundary">사업 경계</button>
+      </div>
+      <span class="toolbar-note" id="fileNote"></span>
+      <div class="legend" aria-hidden="true">
+        <span class="lb"><i></i>사업 경계</span>
+        <span class="lc"><i></i>지적</span>
+      </div>
+    </div>
+    <div class="canvas" id="canvas">
+      <label class="drop" id="drop" for="fileInput">
+        <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M8 28 L13 11 L27 9 L33 21 L23 32 L11 32 Z" fill="none" stroke="var(--boundary)" stroke-width="2" stroke-linejoin="round"/></svg>
+        <strong>설계도면을 여기에 끌어다 놓으세요</strong>
+        <span>DWG 또는 DXF, 클릭해서 고를 수도 있습니다</span>
+        <input type="file" id="fileInput" accept=".dwg,.dxf" hidden>
+      </label>
+      <div class="busy" id="busy" hidden>
+        <div class="spinner" aria-hidden="true"></div>
+        <p id="busyMsg" role="status" aria-live="polite">도면을 여는 중</p>
+      </div>
+      <svg id="svg" hidden role="img" aria-label="사업 경계와 주변 지적 미리보기"></svg>
+      <div class="coord" id="coord" hidden></div>
+      <div class="map" id="map" hidden></div>
+    </div>
+  </section>
+
+  <aside class="panel" id="panel" aria-label="설정과 점검 결과">
+    <section class="sec">
+      <div class="sec-head"><h3>시작하기</h3></div>
+      <p class="also">왼쪽에 도면을 끌어다 놓으면 사업대상지 경계 후보를 찾아 보여줍니다. 도면과 브이월드 키는 이 PC 밖으로 나가지 않습니다.</p>
+    </section>
+  </aside>
+</main>
+
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <form method="dialog" id="settingsForm">
+    <h2 id="settingsTitle">브이월드 설정</h2>
+    <p class="also">키는 이 PC의 사용자 폴더에만 저장됩니다.</p>
+    <label class="field">API 키<input id="vkey" name="vkey" autocomplete="off" spellcheck="false"></label>
+    <label class="field">등록한 서비스 URL (도메인)<input id="vdomain" name="vdomain" autocomplete="off" spellcheck="false" placeholder="예: http://localhost"></label>
+    <p class="also" id="settingsMsg" role="status" aria-live="polite"></p>
+    <div class="dialog-actions">
+      <button class="ghost" type="button" id="testKey">연결 시험</button>
+      <button class="ghost" value="cancel" formnovalidate>닫기</button>
+      <button class="primary narrow" type="button" id="saveKey">저장</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" role="status" aria-live="polite" id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,262 @@
+"""로컬 웹앱 서버. 이 PC 안에서만 열리고(127.0.0.1), 도면과 키는 PC 밖으로 나가지 않는다.
+
+실행: python -m boundary_mark.server   (브라우저가 자동으로 열림)
+"""
+from __future__ import annotations
+
+import io
+import os
+import re
+import shutil
+import threading
+import time
+import traceback
+import uuid
+import webbrowser
+import zipfile
+from pathlib import Path
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from shapely.ops import unary_union
+
+from .areas import ha_trunc
+from .convert_dwg import convert
+from .extract import Drawing, normalize_jibun, read_drawing, select
+from .pipeline import Job, run
+
+WEB = Path(__file__).resolve().parent.parent / "web"
+HOME = Path(os.environ.get("BOUNDARY_MARK_HOME", Path.home() / "경계목"))
+KEYFILE = Path.home() / ".boundary_mark" / "vworld.key"
+
+app = FastAPI(title="경계목")
+JOBS: dict[str, dict] = {}
+LOCK = threading.Lock()
+
+
+# ---------- 도면 열기 (변환·읽기는 오래 걸릴 수 있어 백그라운드) ----------
+def _suggest(drw: Drawing) -> dict:
+    jib_count: dict[str, int] = {}
+    txt_count: dict[str, int] = {}
+    for L, _x, _y, t in drw.texts:
+        txt_count[L] = txt_count.get(L, 0) + 1
+        if normalize_jibun(t):
+            jib_count[L] = jib_count.get(L, 0) + 1
+    layers = []
+    for li in drw.layers.values():
+        rings = [r for r in li.rings if r.area <= 1000e4]
+        layers.append({"name": li.name, "score": li.score, "rings": len(rings),
+                       "ha": str(ha_trunc(sum(r.area for r in rings))),
+                       "texts": txt_count.get(li.name, 0), "jibun_texts": jib_count.get(li.name, 0),
+                       "median_y": li.median_y})
+    cands = [l for l in layers if l["rings"] > 0]
+    boundary = sorted(cands, key=lambda l: (-l["score"], l["rings"]))
+    pick_b = [boundary[0]["name"]] if boundary and boundary[0]["score"] > 0 else []
+    cad = sorted([l for l in cands if "지적" in l["name"] and "대상" not in l["name"]] or
+                 [l for l in cands if l["rings"] > 200], key=lambda l: -l["rings"])
+    jib = sorted([l for l in layers if l["jibun_texts"] >= 10 and l["jibun_texts"] >= 0.5 * l["texts"]
+                  and "대상" not in l["name"]], key=lambda l: -l["jibun_texts"])
+    design = [l["name"] for l in layers if "대상" in l["name"] and "지적" in l["name"] and l["jibun_texts"] > 0]
+    return {"layers": sorted(layers, key=lambda l: (-l["score"], -l["rings"])),
+            "suggest": {"boundary": pick_b, "cadastre": [l["name"] for l in cad[:2]],
+                        "jibun_text": [l["name"] for l in jib[:2]], "design": design[:1]}}
+
+
+def _open_worker(jid: str, src: Path) -> None:
+    j = JOBS[jid]
+    try:
+        if src.suffix.lower() == ".dwg":
+            j.update(status="converting", message="DWG 를 DXF 로 바꾸는 중")
+            dxf, how = convert(src, src.parent / "_work")
+            j["converter"] = how
+        else:
+            dxf = src
+        j.update(status="reading", message="도면을 읽는 중")
+        t0 = time.time()
+        drw = read_drawing(str(dxf))
+        j["drawing"] = drw
+        j.update(status="ready", message=f"도면을 읽었습니다 ({time.time() - t0:.0f}초)",
+                 dxfversion=drw.dxfversion, **_suggest(drw))
+    except Exception as e:
+        j.update(status="error", message=str(e), trace=traceback.format_exc()[-2000:])
+
+
+@app.post("/api/open")
+async def open_drawing(file: UploadFile = File(...)):
+    name = Path(file.filename or "도면.dwg").name
+    if Path(name).suffix.lower() not in (".dwg", ".dxf"):
+        raise HTTPException(400, "DWG 또는 DXF 파일만 열 수 있습니다.")
+    jid = uuid.uuid4().hex[:10]
+    folder = HOME / "작업" / jid
+    folder.mkdir(parents=True, exist_ok=True)
+    src = folder / name
+    with src.open("wb") as f:
+        shutil.copyfileobj(file.file, f)
+    JOBS[jid] = {"id": jid, "file": name, "folder": str(folder), "source": str(src), "status": "queued",
+                 "message": "대기 중"}
+    threading.Thread(target=_open_worker, args=(jid, src), daemon=True).start()
+    return {"id": jid}
+
+
+def _public(j: dict) -> dict:
+    return {k: v for k, v in j.items() if k not in ("drawing", "trace")}
+
+
+@app.get("/api/jobs/{jid}")
+def job_status(jid: str):
+    j = JOBS.get(jid) or _404()
+    return _public(j)
+
+
+def _404():
+    raise HTTPException(404, "작업을 찾을 수 없습니다. 도면을 다시 열어 주세요.")
+
+
+# ---------- 미리보기 ----------
+class PreviewReq(BaseModel):
+    boundary: list[str]
+    cadastre: list[str] = []
+    jibun_text: list[str] = []
+
+
+def _xy(coords, step=1):
+    return [[round(x, 2), round(y, 2)] for x, y in list(coords)[::step]]
+
+
+@app.post("/api/jobs/{jid}/preview")
+def preview(jid: str, req: PreviewReq):
+    j = JOBS.get(jid) or _404()
+    drw: Drawing = j.get("drawing") or _404()
+    rings, notes = select(drw, req.boundary)
+    if not rings:
+        return {"rings": [], "parcels": [], "labels": [], "notes": notes}
+    U = unary_union([r.geom for r in rings])
+    minx, miny, maxx, maxy = U.bounds
+    m = max(maxx - minx, maxy - miny, 50) * 0.15
+    view = (minx - m, miny - m, maxx + m, maxy + m)
+    from shapely.geometry import box
+    vb = box(*view)
+    parcels = []
+    for name in req.cadastre:
+        li = drw.layers.get(name)
+        if not li:
+            continue
+        for r in li.rings:
+            if r.geom.intersects(vb):
+                g = r.geom.simplify(0.2)
+                for p in getattr(g, "geoms", [g]):
+                    parcels.append(_xy(p.exterior.coords))
+            if len(parcels) > 4000:
+                break
+    labels = [{"x": round(x, 1), "y": round(y, 1), "t": t} for L, x, y, t in drw.texts
+              if L in req.jibun_text and view[0] <= x <= view[2] and view[1] <= y <= view[3]][:1500]
+    return {"view": view, "rings": [{"pts": _xy(r.track_xy()), "ha": str(ha_trunc(r.area)), "layer": r.layer}
+                                    for r in rings],
+            "total_ha": str(ha_trunc(U.area)), "parcels": parcels, "labels": labels, "notes": notes}
+
+
+# ---------- 점검 실행 ----------
+class RunReq(BaseModel):
+    project: str
+    boundary: list[str]
+    cadastre: list[str] = []
+    jibun_text: list[str] = []
+    design: list[str] = []
+    epsg: int | None = None
+
+
+@app.post("/api/jobs/{jid}/run")
+def run_job(jid: str, req: RunReq):
+    j = JOBS.get(jid) or _404()
+    drw = j.get("drawing") or _404()
+    if not req.project.strip():
+        raise HTTPException(400, "사업명을 입력하세요.")
+    out = Path(j["folder"]) / "결과"
+    if out.exists():  # 다시 실행하면 이전 결과를 지우고 새로 만든다
+        shutil.rmtree(out)
+    job = Job(j["source"], req.project.strip(), req.boundary, str(out), req.cadastre, req.jibun_text,
+              req.design, None, 1000, None, req.epsg, True)
+    with LOCK:
+        rep = run(job, drw=drw)
+    j["report"] = rep
+    j["out"] = str(out)
+    return rep
+
+
+@app.get("/api/jobs/{jid}/file/{name}")
+def get_file(jid: str, name: str):
+    j = JOBS.get(jid) or _404()
+    p = Path(j.get("out", "")) / Path(name).name
+    if not p.is_file():
+        raise HTTPException(404, "파일이 없습니다.")
+    return FileResponse(p, filename=p.name)
+
+
+@app.get("/api/jobs/{jid}/zip")
+def get_zip(jid: str):
+    j = JOBS.get(jid) or _404()
+    out = Path(j.get("out", ""))
+    if not out.is_dir():
+        raise HTTPException(404, "먼저 점검을 실행하세요.")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for p in out.iterdir():
+            if p.is_file():
+                z.write(p, p.name)
+    buf.seek(0)
+    stem = (j.get("report") or {}).get("사업명", "결과")
+    stem = re.sub(r'[\\/:*?"<>|]', "_", stem)
+    from urllib.parse import quote
+    return StreamingResponse(buf, media_type="application/zip",
+                             headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(stem)}.zip"})
+
+
+# ---------- 설정 (브이월드 키는 이 PC 사용자 폴더에만 저장) ----------
+class Settings(BaseModel):
+    vworld_key: str = ""
+    vworld_domain: str = ""
+
+
+@app.get("/api/settings")
+def get_settings():
+    from .vworld import load_key
+    key, domain = load_key()
+    return {"has_key": bool(key), "key_tail": key[-4:] if key else "", "domain": domain}
+
+
+@app.post("/api/settings")
+def save_settings(s: Settings):
+    KEYFILE.parent.mkdir(parents=True, exist_ok=True)
+    KEYFILE.write_text(f"{s.vworld_key.strip()}\n{s.vworld_domain.strip()}\n", encoding="utf-8")
+    try:
+        os.chmod(KEYFILE, 0o600)
+    except OSError:
+        pass
+    return get_settings()
+
+
+@app.post("/api/settings/test")
+def test_settings():
+    from .vworld import VWorldError, self_test
+    try:
+        return {"ok": True, "message": self_test(127.0, 37.5)}
+    except VWorldError as e:
+        return {"ok": False, "message": str(e)}
+
+
+app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
+
+
+def main(port: int = 8765, open_browser: bool = True) -> None:
+    import uvicorn
+    url = f"http://127.0.0.1:{port}"
+    if open_browser:
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    print(f"경계목 실행 중: {url}  (끝내려면 이 창을 닫으세요)")
+    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main(int(os.environ.get("BOUNDARY_MARK_PORT", 8765)), os.environ.get("BOUNDARY_MARK_NO_BROWSER") != "1")
