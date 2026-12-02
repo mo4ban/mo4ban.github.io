@@ -137,3 +137,23 @@ def test_vworld_parse(monkeypatch):
     assert len(ps) == 1 and ps[0].jibun == "산212-1"
     assert abs(ps[0].geom.area - 2500) < 1  # 4326 → 5174 로 되돌린 면적
     assert calls[0]["crs"] == "EPSG:4326" and calls[0]["data"] == "LP_PA_CBND_BUBUN"
+
+
+# ---------- 도면 지적 ↔ 브이월드 지번 차이, 보고서 ----------
+def test_cross_check():
+    R = cc.Row
+    d = [R("861-122", "861-122전", None, 2911.5, 21300, cc.FOUND), R("861-205", "861-205임", None, 2135.8, 10700, cc.FOUND)]
+    v = [R("산116", "산116임", None, 2911.5, 21300, cc.FOUND), R("861-205", "861-205 임", None, 2135.8, 10700, cc.FOUND)]
+    msgs = cc.cross_check(d, v)
+    assert any("861-122" in m for m in msgs) and any("산116" in m for m in msgs)
+    assert cc.cross_check(v, v) == []
+
+
+def test_pipeline_writes_report(sample_dxf, tmp_path):
+    from boundary_mark.pipeline import Job, run
+    rep = run(Job(str(sample_dxf), "시험 숲가꾸기", ["사업대상지 경계"], str(tmp_path / "out"), ["지적도"], ["지번"],
+                  ["대상지적"], None, 1000, None, 5174, False))
+    assert rep["결과"] == "완료" and rep["원도면 대조 통과"]
+    html = (tmp_path / "out" / rep["보고서"]).read_text(encoding="utf-8")
+    assert "시험 숲가꾸기" in html and "<svg" in html and "위치 불일치" in html  # 산99 설계 지번
+    assert (tmp_path / "out" / rep["GPX"]).exists()

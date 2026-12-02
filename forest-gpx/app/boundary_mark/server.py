@@ -191,6 +191,8 @@ def get_file(jid: str, name: str):
     p = Path(j.get("out", "")) / Path(name).name
     if not p.is_file():
         raise HTTPException(404, "파일이 없습니다.")
+    if p.suffix.lower() == ".html":  # 보고서는 브라우저에서 바로 열리게
+        return FileResponse(p, media_type="text/html; charset=utf-8")
     return FileResponse(p, filename=p.name)
 
 

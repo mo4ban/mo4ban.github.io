@@ -139,3 +139,19 @@ def table_md(rows: list[Row]) -> str:
         pa = f"{ha_trunc(r.parcel_m2)}ha" if r.parcel_m2 else "-"
         lines.append(f"| {r.label} | {d} | {ha_trunc(r.overlap_m2)}ha | {r.overlap_m2:,.1f} | {pa} | {r.verdict} |")
     return "\n".join(lines)
+
+
+def cross_check(drawing_rows: list[Row], vworld_rows: list[Row], min_m2: float = SLIVER_M2) -> list[str]:
+    """도면 속 지적과 브이월드에서 경계가 놓인 지번이 서로 다르면 알려준다 (도면 지적이 오래됐거나 지번 표기가 틀린 경우)."""
+    d = {r.jibun: r for r in drawing_rows if r.jibun and r.jibun != "?" and r.overlap_m2 >= min_m2}
+    v = {r.jibun: r for r in vworld_rows if r.jibun and r.jibun != "?" and r.overlap_m2 >= min_m2}
+    msgs = []
+    only_d = [k for k in d if k not in v]
+    only_v = [k for k in v if k not in d]
+    if only_d:
+        msgs.append("도면 속 지적에만 있는 지번: " + ", ".join(f"{d[k].label}({ha_trunc(d[k].overlap_m2)}ha)" for k in only_d))
+    if only_v:
+        msgs.append("브이월드에서만 나온 지번: " + ", ".join(f"{v[k].label}({ha_trunc(v[k].overlap_m2)}ha)" for k in only_v))
+    if msgs:
+        msgs.insert(0, "도면 지적과 실제 지적(브이월드)의 지번이 다릅니다. 도면 지적이 오래됐거나 지번 표기가 틀렸을 수 있습니다.")
+    return msgs

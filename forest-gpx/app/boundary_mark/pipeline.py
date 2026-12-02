@@ -90,7 +90,7 @@ def run(job: Job, drw=None) -> dict:
     if design is None and job.design_layers:
         design = cc.design_jibun_from_drawing(drw, job.design_layers) or None
     rep["설계 지번"] = design
-    vw_scores, vw_rows, vw_err = {}, {}, None
+    vw_scores, vw_rows, vw_parcels, vw_err = {}, {}, {}, None
     from .vworld import load_key
     key, _domain = load_key()
     if job.use_vworld and key and not job.force_epsg:
@@ -98,6 +98,7 @@ def run(job: Job, drw=None) -> dict:
         try:
             for epsg in crsmod.MAIN:
                 parcels = vworld.fetch_parcels(near.bounds, epsg, key)
+                vw_parcels[epsg] = parcels
                 rows = cc.compare([r.geom for r in rings], parcels, design)
                 vw_rows[epsg] = rows
                 vw_scores[epsg] = cc.jibun_match_rate(rows, design) if rows else 0.0
@@ -122,11 +123,14 @@ def run(job: Job, drw=None) -> dict:
                          + ", ".join(mixed))
 
     # 5. 지번 위치 대조
+    draw_parcels, draw_rows = [], None
     if job.cadastre_layers:
         tl = list(dict.fromkeys((job.jibun_text_layers or job.cadastre_layers) + job.design_layers))
         parcels = cc.parcels_from_drawing(drw, job.cadastre_layers, tl, near)
+        draw_parcels = parcels
         touches: list = []
         rows = cc.compare([r.geom for r in rings], parcels, design, touches)
+        draw_rows = rows
         md = cc.table_md(rows)
         if touches:
             md += f"\n\n1㎡ 미만으로 선만 닿은 필지 {len(touches)}곳은 표에서 생략했습니다."
@@ -140,6 +144,11 @@ def run(job: Job, drw=None) -> dict:
     if decided and epsg in vw_rows:
         rep["지번 대조 (브이월드)"] = cc.table_md(vw_rows[epsg])
         rep["지번표"]["브이월드"] = _rows(vw_rows[epsg])
+        if draw_rows is not None:
+            diff = cc.cross_check(draw_rows, vw_rows[epsg])
+            rep["지번 차이"] = diff
+            if diff:
+                rep["경고"].append(" ".join(diff))
     elif not key:
         rep["경고"].append("브이월드 키가 없어 실제 지적 대조는 건너뛰었습니다.")
 
@@ -153,6 +162,11 @@ def run(job: Job, drw=None) -> dict:
 
     (out / f"{stem}_점검.json").write_text(json.dumps(rep, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / f"{stem}_점검.md").write_text(report_md(rep), encoding="utf-8")
+    from .report import report_html
+    shown = vw_parcels.get(epsg) if decided and epsg in vw_parcels else draw_parcels
+    src = "브이월드 실제 지적" if decided and epsg in vw_parcels else ("도면 속 지적" if draw_parcels else "")
+    (out / f"{stem}_점검보고서.html").write_text(report_html(rep, rings, shown, src), encoding="utf-8")
+    rep["보고서"] = f"{stem}_점검보고서.html"
     return rep
 
 

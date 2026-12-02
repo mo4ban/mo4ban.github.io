@@ -227,6 +227,7 @@
       h += '<div class="file">파일명<span class="num">' + esc(rep.GPX) + '</span>트랙 ' + b['구역 수'] + '개, WGS84</div>' +
         '<a class="primary" href="' + base + encodeURIComponent(rep.GPX) + '" download>GPX 저장</a>' +
         '<div class="links"><a href="' + base + encodeURIComponent(rep.DXF) + '" download>경계 DXF 2007 저장</a>' +
+        (rep['보고서'] ? '<a href="' + base + encodeURIComponent(rep['보고서']) + '" target="_blank" rel="noopener">점검 보고서 열기 (인쇄, PDF 저장)</a>' : '') +
         '<a href="/api/jobs/' + state.id + '/zip" download>GPX, DXF, 점검 보고서 한꺼번에 저장 (zip)</a></div>' +
         '<p class="also">사업명을 바꿨다면 점검을 다시 실행하세요.</p><button class="ghost" type="button" id="rerun">다시 실행</button>';
     } else {
