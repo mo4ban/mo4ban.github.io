@@ -211,6 +211,92 @@ def preview(jid: str, req: PreviewReq):
 
 
 # ---------- 점검 실행 ----------
+# ---------- 설계서(엑셀)·사업 분석 ----------
+DESIGNS: dict[str, dict] = {}
+
+
+@app.post("/api/design")
+async def open_design(file: UploadFile = File(...)):
+    from .designbook import read_designbook
+    name = Path(file.filename or "설계서.xlsx").name
+    if Path(name).suffix.lower() not in (".xlsx", ".xlsm", ".xls"):
+        raise HTTPException(400, "엑셀(.xlsx, .xls) 설계서만 읽을 수 있습니다.")
+    did = uuid.uuid4().hex[:10]
+    folder = HOME / "설계서" / did
+    folder.mkdir(parents=True, exist_ok=True)
+    p = folder / name
+    with p.open("wb") as f:
+        shutil.copyfileobj(file.file, f)
+    try:
+        book = read_designbook(str(p))
+    except Exception as e:
+        raise HTTPException(400, f"설계서를 읽지 못했습니다: {e}")
+    DESIGNS[did] = {"book": book, "folder": folder, "file": name}
+    return {"id": did, "file": name, "book": book.to_dict(), "jibun_list": book.jibun_list}
+
+
+class AnalyzeReq(BaseModel):
+    award_amount: int | None = None
+    award_rate: float | None = None
+    use: dict[str, float] = {}
+
+
+def _design(did: str):
+    d = DESIGNS.get(did)
+    if not d:
+        raise HTTPException(404, "설계서를 다시 올려 주세요.")
+    return d
+
+
+@app.post("/api/design/{did}/analyze")
+def analyze_design(did: str, req: AnalyzeReq):
+    from .cost import analyze, award_ratio
+    book = _design(did)["book"]
+    ratio, note = award_ratio(book, req.award_amount, req.award_rate)
+    return {**analyze(book, ratio, req.use), "ratio_note": note}
+
+
+@app.post("/api/design/{did}/export")
+def export_design(did: str, req: AnalyzeReq):
+    from .cost import analyze, award_ratio, export_xlsx
+    d = _design(did)
+    book = d["book"]
+    ratio, note = award_ratio(book, req.award_amount, req.award_rate)
+    res = analyze(book, ratio, req.use)
+    stem = re.sub(r'[\\/:*?"<>|]', "_", book.project or Path(d["file"]).stem)
+    out = export_xlsx(book, res, note, Path(d["folder"]) / f"{stem}_낙찰적용_원가분석.xlsx")
+    return FileResponse(out, filename=out.name,
+                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@app.get("/api/award")
+def award(bid_no: str):
+    from .koneps import KonepsError, find_award
+    try:
+        return {"awards": [a.to_dict() for a in find_award(bid_no)]}
+    except KonepsError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/presets")
+def presets():
+    from .cost import DEFAULT_USE, load_presets
+    return {"presets": load_presets(), "default": DEFAULT_USE}
+
+
+class PresetReq(BaseModel):
+    name: str
+    use: dict[str, float]
+
+
+@app.post("/api/presets")
+def put_preset(req: PresetReq):
+    from .cost import save_preset
+    if not req.name.strip():
+        raise HTTPException(400, "설정 이름을 입력하세요.")
+    return {"presets": save_preset(req.name.strip(), req.use)}
+
+
 class RunReq(BaseModel):
     project: str
     boundary: list[str]
@@ -219,6 +305,7 @@ class RunReq(BaseModel):
     design: list[str] = []
     epsg: int | None = None
     waypoints: bool = False
+    design_id: str | None = None
 
 
 @app.post("/api/jobs/{jid}/run")
@@ -230,6 +317,11 @@ def run_job(jid: str, req: RunReq):
     out = Path(j["folder"]) / "결과"
     job = Job(j["source"], req.project.strip(), req.boundary, str(out), req.cadastre, req.jibun_text,
               req.design, None, 1000, None, req.epsg, True, req.waypoints)
+    if req.design_id and req.design_id in DESIGNS:  # 설계서 필지조서가 있으면 그 지번이 설계 지번
+        book = DESIGNS[req.design_id]["book"]
+        if book.jibun_list:
+            job.design_jibun = book.jibun_list
+            job.design_areas = {p.jibun: p.work_m2 for p in book.parcels}
     with LOCK:  # 지우기와 다시 쓰기를 한꺼번에 (같은 도면을 동시에 실행해도 파일이 엉키지 않게)
         if out.exists():  # 다시 실행하면 이전 결과를 지우고 새로 만든다
             shutil.rmtree(out)
@@ -303,17 +395,26 @@ def batch_zip(ids: str):
 class Settings(BaseModel):
     vworld_key: str = ""
     vworld_domain: str = ""
+    koneps_key: str = ""
 
 
 @app.get("/api/settings")
 def get_settings():
     from .vworld import load_key
     key, domain = load_key()
-    return {"has_key": bool(key), "key_tail": key[-4:] if key else "", "domain": domain}
+    from .koneps import load_key as kk
+    k2 = kk()
+    return {"has_key": bool(key), "key_tail": key[-4:] if key else "", "domain": domain,
+            "has_koneps": bool(k2), "koneps_tail": k2[-4:] if k2 else ""}
 
 
 @app.post("/api/settings")
 def save_settings(s: Settings):
+    if s.koneps_key.strip():
+        from .koneps import save_key
+        save_key(s.koneps_key)
+    if not s.vworld_key.strip():  # 브이월드 키를 비워 보내면 기존 키 유지
+        return get_settings()
     KEYFILE.parent.mkdir(parents=True, exist_ok=True)
     KEYFILE.write_text(f"{s.vworld_key.strip()}\n{s.vworld_domain.strip()}\n", encoding="utf-8")
     try:

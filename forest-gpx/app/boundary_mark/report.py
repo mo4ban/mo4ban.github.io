@@ -158,6 +158,13 @@ def report_html(rep: dict, rings, parcels, parcel_source: str) -> str:
     if rows:
         H.append('<p class="meta">필지 일부만 사업하는 것은 정상입니다. 설계 지번 위에 경계가 있는지, 설계서에 없는 지번으로 넘어가는지만 판정합니다. '
                  '면적은 ha 소수점 둘째 자리까지 버림한 값입니다.</p>')
+    if rep.get("설계서 필지 대조"):
+        H.append('<h2>설계서 필지 대조 (필지조서 사업면적 ↔ 경계 겹침)</h2><table><thead><tr><th>지번</th>'
+                 '<th class="r">설계 사업면적</th><th class="r">경계 겹침</th><th class="r">차이㎡</th><th>판정</th></tr></thead><tbody>')
+        for c in rep["설계서 필지 대조"]:
+            H.append(f'<tr><td>{escape(c["지번"])}</td><td class="r num">{c["설계 사업면적"]}</td><td class="r num">{c["경계 겹침"]}</td>'
+                     f'<td class="r num">{c["차이㎡"]:+,.1f}</td><td class="{"ok" if c["판정"] == "일치" else "chk"}">{escape(c["판정"])}</td></tr>')
+        H.append("</tbody></table>")
     if rep.get("경고"):
         H.append('<h2>확인 필요</h2><ul class="warn">' + "".join(f"<li>{escape(w)}</li>" for w in rep["경고"]) + "</ul>")
     H.append(f'<h2>결과 파일</h2><p class="num">{escape(rep.get("GPX") or "GPX 없음")}<br>{escape(rep.get("DXF") or "")}</p>')

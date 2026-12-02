@@ -24,7 +24,9 @@
     <datalist id="nameList"></datalist>
   </div>
   <div class="bar-actions">
+    <button class="ghost" type="button" id="analysisBtn">사업 분석</button>
     <button class="ghost" type="button" id="openBtn">다른 도면 열기</button>
+    <input type="file" id="designInput" accept=".xlsx,.xlsm,.xls" hidden>
     <button class="ghost" type="button" id="settingsBtn">설정</button>
   </div>
 </header>
@@ -70,6 +72,7 @@
       <div class="coord" id="coord" hidden></div>
       <div class="map" id="map" hidden></div>
       <div class="batch" id="batch" hidden></div>
+      <div class="batch" id="analysis" hidden></div>
       <div class="sheet" id="sheet" hidden><img id="sheetImg" alt="배치(인쇄 화면) 그림"><p class="also" id="sheetMsg" role="status" aria-live="polite"></p></div>
     </div>
   </section>
@@ -88,6 +91,8 @@
     <p class="also">키는 이 PC의 사용자 폴더에만 저장됩니다.</p>
     <label class="field">API 키<input id="vkey" name="vkey" autocomplete="off" spellcheck="false"></label>
     <label class="field">등록한 서비스 URL (도메인)<input id="vdomain" name="vdomain" autocomplete="off" spellcheck="false" placeholder="예: http://localhost"></label>
+    <h2>나라장터 (공공데이터포털)</h2>
+    <label class="field">서비스키 (일반 인증키)<input id="kkey" name="kkey" autocomplete="off" spellcheck="false"></label>
     <p class="also" id="settingsMsg" role="status" aria-live="polite"></p>
     <div class="dialog-actions">
       <button class="ghost" type="button" id="testKey">연결 시험</button>

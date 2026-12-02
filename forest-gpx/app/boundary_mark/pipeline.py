@@ -32,6 +32,7 @@ class Job:
     force_epsg: int | None = None
     use_vworld: bool = True
     waypoints: bool = False  # GPX 에 지번 위치를 웨이포인트로 넣기
+    design_areas: dict | None = None  # 설계서 필지조서: 지번 → 사업면적(㎡)
 
 
 def _rows(rows) -> list[dict]:
@@ -169,6 +170,25 @@ def run(job: Job, drw=None) -> dict:
                 rep["경고"].append(" ".join(diff))
     elif not key:
         rep["경고"].append("브이월드 키가 없어 실제 지적 대조는 건너뛰었습니다.")
+
+    # 5-1. 설계서 필지조서의 사업면적과 실제 경계 겹침 면적 비교
+    if job.design_areas:
+        src = vw_rows.get(epsg) if decided and epsg in vw_rows else draw_rows
+        got = {}
+        for r in src or []:
+            got[r.jibun] = got.get(r.jibun, 0) + r.overlap_m2
+        cmp_rows = []
+        for j, want in job.design_areas.items():
+            have = got.get(j, 0.0)
+            diff = have - (want or 0)
+            ok = want is None or abs(diff) <= max(100.0, (want or 0) * 0.05)  # 0.01ha 또는 5% 이내
+            cmp_rows.append({"지번": j, "설계 사업면적": f"{ha_trunc(want)}ha" if want is not None else "-",
+                             "경계 겹침": f"{ha_trunc(have)}ha", "차이㎡": round(diff, 1),
+                             "판정": "일치" if ok else ("경계가 더 큼" if diff > 0 else "경계가 더 작음")})
+        rep["설계서 필지 대조"] = cmp_rows
+        bad = [c for c in cmp_rows if c["판정"] != "일치"]
+        if bad:
+            rep["경고"].append("설계서 사업면적과 경계가 다른 지번: " + ", ".join(f'{c["지번"]}({c["차이㎡"]:+,.0f}㎡)' for c in bad[:10]))
 
     # 6. GPX
     if decided:

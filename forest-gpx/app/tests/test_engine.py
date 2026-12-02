@@ -275,3 +275,82 @@ def test_downloads_need_a_finished_check(tmp_path, monkeypatch):
     c = TestClient(server.app)
     assert c.get("/api/jobs/x1/zip").status_code == 404
     assert c.get("/api/jobs/x1/file/requirements.txt").status_code == 404
+
+
+# ---------- 설계서(엑셀): 원가계산서·필지조서, 낙찰 적용, 예상수익 ----------
+@pytest.fixture
+def design_xlsx(tmp_path):
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "원가계산서"
+    ws.append(["공사명", "2026 시험 숲가꾸기사업"])
+    ws.append([])
+    ws.append(["비목", "", "구분", "금액", "구성비", "비고"])
+    rows = [("순공사원가", "재료비", "재료비", 1_000_000), ("", "노무비", "직접노무비", 5_000_000),
+            ("", "", "간접노무비", 500_000), ("", "", "노무비계", 5_500_000), ("", "경비", "산재보험료", 200_000),
+            ("", "", "고용보험료", 50_000), ("", "", "기타경비", 250_000), ("", "", "경비계", 500_000),
+            ("", "", "순공사원가계", 7_000_000), ("일반관리비", "", "일반관리비", 420_000), ("이윤", "", "이윤", 580_000),
+            ("총원가", "", "총원가", 8_000_000), ("부가가치세", "", "부가가치세", 800_000), ("도급액", "", "도급액", 8_800_000)]
+    for a, b, c, amt in rows:
+        ws.append([a, b, c, amt, "", ""])
+    ws2 = wb.create_sheet("필지조서")
+    ws2.append(["소재지", "지번", "지목", "지적면적(㎡)", "사업면적(ha)"])
+    ws2.append(["시험리", "산12-3", "임", 12000, 0.55])
+    ws2.append(["", "산13", "임", 9000, 0.7])
+    ws2.append(["", "산99", "임", 5000, 0.10])
+    ws2.append(["합계", "", "", 26000, 1.35])
+    p = tmp_path / "설계서.xlsx"
+    wb.save(p)
+    return p
+
+
+def test_read_designbook(design_xlsx):
+    from boundary_mark.designbook import read_designbook
+    b = read_designbook(str(design_xlsx))
+    assert b.project == "2026 시험 숲가꾸기사업"
+    assert (b.contract, b.supply, b.vat) == (8_800_000, 8_000_000, 800_000)
+    items = {l.label: l.kind for l in b.cost}
+    assert items["직접노무비"] == "labor" and items["노무비계"] == "total" and items["일반관리비"] == "overhead"
+    assert items["산재보험료"] == "expense" and items["재료비"] == "material" and items["이윤"] == "profit"
+    assert sum(l.amount for l in b.cost if l.kind in ("material", "labor", "expense", "overhead", "profit")) == 8_000_000
+    assert b.jibun_list == ["산12-3", "산13", "산99"] and abs(b.parcels[0].work_m2 - 5500) < 1e-6
+
+
+def test_award_and_profit(design_xlsx, tmp_path):
+    from boundary_mark.cost import analyze, award_ratio, export_xlsx
+    from boundary_mark.designbook import read_designbook
+    b = read_designbook(str(design_xlsx))
+    ratio, note = award_ratio(b, award_amount=7_920_000)  # 설계 도급액의 90%
+    assert abs(ratio - 0.9) < 1e-12
+    res = analyze(b, ratio, {"material": 90, "labor": 80, "expense": 100, "overhead": 0, "profit": 0})
+    # 낙찰 적용 공급가액 7,200,000 / 지출: 재료 810,000 + 노무 3,960,000 + 경비 450,000 = 5,220,000
+    assert res["supply_applied"] == 7_200_000 and res["spend"] == 5_220_000 and res["profit"] == 1_980_000
+    assert round(res["margin_pct"], 2) == 27.5
+    res2 = analyze(b, ratio, {"labor": 80, "직접노무비": 70, "overhead": 0, "profit": 0})  # 항목 이름이 종류보다 우선
+    lab = {r["label"]: r for r in res2["rows"]}
+    assert lab["직접노무비"]["use_pct"] == 70 and lab["간접노무비"]["use_pct"] == 80
+    out = export_xlsx(b, res, note, tmp_path / "분석.xlsx")
+    import openpyxl
+    ws = openpyxl.load_workbook(out).active
+    assert any(c.value == 1_980_000 for row in ws.iter_rows() for c in row)
+
+
+def test_design_areas_compared(sample_dxf, tmp_path):
+    from boundary_mark.pipeline import Job, run
+    rep = run(Job(str(sample_dxf), "설계서 대조", ["사업대상지 경계"], str(tmp_path / "o"), ["지적도"], ["지번"],
+                  design_jibun=["산12-3", "산13", "산99"], force_epsg=5174, use_vworld=False,
+                  design_areas={"산12-3": 5500.0, "산13": 6400.0, "산99": 1000.0}))
+    cmp = {c["지번"]: c for c in rep["설계서 필지 대조"]}
+    assert cmp["산99"]["판정"] == "경계가 더 작음"
+    assert rep["지번표"]["도면"]
+
+
+def test_koneps_parse(monkeypatch):
+    from boundary_mark import koneps
+    sample = {"response": {"header": {"resultCode": "00"}, "body": {"items": [{
+        "bidNtceNo": "20261234567", "bidNtceOrd": "00", "bidNtceNm": "2026 ○○ 숲가꾸기", "dminsttNm": "○○군",
+        "bidwinnrNm": "○○산림", "sucsfbidAmt": "7920000", "sucsfbidRate": "87.745", "rlOpengDt": "2026-03-02 11:00"}]}}}
+    monkeypatch.setattr(koneps, "_call", lambda base, op, params, key: sample if op.endswith("Cnstwk") else {"response": {"body": {"items": []}}})
+    a = koneps.find_award("20261234567-00", key="K")
+    assert a[0].amount == 7_920_000 and a[0].rate == 87.745 and a[0].winner == "○○산림" and a[0].kind == "공사"

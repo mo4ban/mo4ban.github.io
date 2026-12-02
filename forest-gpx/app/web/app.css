@@ -269,6 +269,18 @@ table.jibun { width: 100%; border-collapse: collapse; font-size: 13px; }
 .lay-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
 .facts { margin: 0; font-size: 13px; color: var(--ink-2); }
 .facts b { color: var(--ink); font-weight: 500; }
+.atable td.num, .atable th.num { text-align: right; }
+.atable input { width: 72px; min-width: 0; text-align: right; }
+.atable tr.sub td { font-weight: 500; background: var(--paper-2); }
+.atable tr.total td { font-weight: 600; border-top: 1px solid var(--rule); }
+.atable tr[data-changed="true"] input { border-color: var(--pine); }
+.big { font-size: 26px; font-weight: 600; margin: 4px 0 0; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; }
+.grid2 .field { margin: 0; min-width: 0; }
+.grid2 .field input, .grid2 .field select { width: 100%; min-width: 0; }
+.bidrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; margin-bottom: 8px; }
+.bidrow .field { margin: 0; min-width: 0; }
+.bidrow input { width: 100%; min-width: 0; }
 .batch { position: absolute; inset: 0; overflow: auto; padding: 16px; background: var(--sheet); }
 .btable { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .btable th { text-align: left; font-weight: 500; color: var(--ink-2); padding: 8px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
