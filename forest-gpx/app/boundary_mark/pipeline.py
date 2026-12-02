@@ -154,7 +154,7 @@ def run(job: Job, drw=None) -> dict:
 
     # 6. GPX
     if decided:
-        gpx = write_gpx([r.track_xy() for r in rings], epsg, job.project, out)
+        gpx = write_gpx([t for r in rings for t in r.tracks()], epsg, job.project, out)
         rep["GPX"] = gpx.name
         rep["결과"] = "완료"
     else:

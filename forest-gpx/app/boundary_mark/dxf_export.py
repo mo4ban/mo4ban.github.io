@@ -34,6 +34,9 @@ def write_dxf2007(rings: list[Ring], out: Path) -> Path:
         pl = msp.add_lwpolyline([(x, y, b) for x, y, b in r.vertices], format="xyb", close=True,
                                 dxfattribs={"layer": OUT_LAYER})
         pl.set_xdata("BOUNDARY_MARK", [(1000, f"src_layer={r.layer}"), (1000, f"src_handle={r.handle}")])
+        for h in r.holes:  # 해치 구멍은 같은 레이어에 따로 닫힌 선으로, 표시를 달아 둔다
+            hp = msp.add_lwpolyline(h, close=True, dxfattribs={"layer": OUT_LAYER})
+            hp.set_xdata("BOUNDARY_MARK", [(1000, "role=hole"), (1000, f"src_handle={r.handle}")])
     out.parent.mkdir(parents=True, exist_ok=True)
     doc.saveas(out)
     return out
@@ -41,8 +44,27 @@ def write_dxf2007(rings: list[Ring], out: Path) -> Path:
 
 def verify(rings: list[Ring], dxf_path: Path) -> list[Check]:
     doc = ezdxf.readfile(dxf_path)
-    got = [_ring_from(e) for e in doc.modelspace().query(f'LWPOLYLINE[layer=="{OUT_LAYER}"]')]
-    got = [g for g in got if g]
+    got, hole_geoms = [], {}
+    for e in doc.modelspace().query(f'LWPOLYLINE[layer=="{OUT_LAYER}"]'):
+        try:
+            xd = [v for _c, v in e.get_xdata("BOUNDARY_MARK")]
+        except Exception:
+            xd = []
+        g = _ring_from(e)
+        if not g:
+            continue
+        if "role=hole" in xd:
+            src = next((v.split("=", 1)[1] for v in xd if v.startswith("src_handle=")), "")
+            hole_geoms.setdefault(src, []).append(g.geom)
+            continue
+        src = next((v.split("=", 1)[1] for v in xd if v.startswith("src_handle=")), "")
+        g.handle = src or g.handle
+        got.append(g)
+    for g in got:  # 구멍을 빼서 원본(해치)과 같은 면으로 되돌린다
+        hs = hole_geoms.get(g.handle)
+        if hs:
+            from shapely.ops import unary_union as _uu
+            g.geom = g.geom.difference(_uu(hs))
     checks = [Check("DXF 버전", doc.dxfversion == "AC1021", f"{doc.dxfversion} (R2007 = AC1021)"),
               Check("구역 수", len(got) == len(rings), f"원본 {len(rings)} / 저장본 {len(got)}")]
     nv_src = sum(len(r.vertices) for r in rings)

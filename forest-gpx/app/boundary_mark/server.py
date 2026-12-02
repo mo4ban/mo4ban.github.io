@@ -24,7 +24,7 @@ from shapely.ops import unary_union
 
 from .areas import ha_trunc
 from .convert_dwg import convert
-from .extract import Drawing, normalize_jibun, read_drawing, select
+from .extract import Drawing, looks_like_jibun, read_drawing, select
 from .pipeline import Job, run
 
 WEB = Path(getattr(__import__("sys"), "_MEIPASS", Path(__file__).resolve().parent.parent)) / "web"
@@ -42,7 +42,7 @@ def _suggest(drw: Drawing) -> dict:
     txt_count: dict[str, int] = {}
     for L, _x, _y, t in drw.texts:
         txt_count[L] = txt_count.get(L, 0) + 1
-        if normalize_jibun(t):
+        if looks_like_jibun(t):
             jib_count[L] = jib_count.get(L, 0) + 1
     layers = []
     for li in drw.layers.values():

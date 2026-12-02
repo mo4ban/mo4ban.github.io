@@ -8,7 +8,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from ezdxf import recover
-from ezdxf.path import make_path
+from ezdxf.path import from_hatch, make_path
 from shapely.geometry import Polygon, MultiPolygon
 from shapely.validation import make_valid
 
@@ -21,7 +21,7 @@ POSITIVE = [("사업대상지", 6), ("대상지 라인", 5), ("최종대상지",
             ("시업지", 4), ("사업지", 4), ("경계", 4), ("boundary", 4), ("bnd", 2), ("대상지", 2)]
 NEGATIVE = [("지적", -6), ("지번", -6), ("표준지", -5), ("도곽", -6), ("범례", -6), ("현황", -4),
             ("등고", -4), ("그리드", -5), ("제외", -4), ("임도", -3), ("국도", -3), ("읍면동", -5), ("리경계", -5),
-            ("소반", -2)]  # 소반경계는 사업구역 안을 나누는 선이라 바깥 경계보다 낮게
+            ("소반", -2), ("타권역", -10), ("grid", -6)]  # 소반경계는 사업구역 안을 나누는 선이라 바깥 경계보다 낮게
 
 
 @dataclass
@@ -33,6 +33,7 @@ class Ring:
     geom: Polygon | MultiPolygon                 # 호를 점으로 채운 면
     self_intersecting: bool = False
     path_xy: list[tuple[float, float]] = field(default_factory=list)  # 호를 채운 선 (원래 그린 순서)
+    holes: list[list[tuple[float, float]]] = field(default_factory=list)  # 해치 안쪽 구멍(제외 구역)
 
     @property
     def area(self) -> float:
@@ -44,6 +45,13 @@ class Ring:
         if pts and pts[0] != pts[-1]:
             pts.append(pts[0])
         return pts
+
+    def tracks(self) -> list[list[tuple[float, float]]]:
+        """GPX 트랙: 바깥 경계 + 구멍(있으면) 각각."""
+        out = [self.track_xy()]
+        for h in self.holes:
+            out.append(list(h) + ([h[0]] if h and h[0] != h[-1] else []))
+        return out
 
 
 @dataclass
@@ -114,12 +122,54 @@ def _ring_from(e) -> Ring | None:
     return Ring(e.dxf.layer, e.dxf.handle, t, verts, poly, bad, pts)
 
 
+def _rings_from_hatch(e) -> list[Ring]:
+    """해치 경계 경로 → 바깥 경계마다 Ring 1개, 안쪽 경로는 구멍(짝수/홀수 규칙)."""
+    paths = []
+    for p in from_hatch(e):
+        pts = [(v.x, v.y) for v in p.flattening(FLATTEN_M)]
+        if len(pts) >= 3:
+            g = make_valid(Polygon(pts))
+            if g.area > 0:
+                paths.append((pts, g))
+    if not paths:
+        return []
+    paths.sort(key=lambda t: -t[1].area)
+    depth, parent = [], []
+    for i, (_pts, g) in enumerate(paths):
+        rp = g.representative_point()
+        cont = [j for j in range(i) if paths[j][1].contains(rp)]
+        depth.append(len(cont))
+        parent.append(cont[-1] if cont else None)
+    rings = []
+    for i, (pts, g) in enumerate(paths):
+        if depth[i] % 2:
+            continue
+        holes = [paths[j][0] for j in range(len(paths)) if parent[j] == i and depth[j] % 2]
+        poly = Polygon(pts, holes)
+        bad = not poly.is_valid
+        if bad:
+            fixed = make_valid(poly)
+            parts = [q for q in getattr(fixed, "geoms", [fixed]) if isinstance(q, (Polygon, MultiPolygon))]
+            flat = [x for q in parts for x in getattr(q, "geoms", [q])]
+            if not flat:
+                continue
+            poly = MultiPolygon(flat) if len(flat) > 1 else flat[0]
+        rings.append(Ring(e.dxf.layer, f"{e.dxf.handle}#{i}", "HATCH", [(x, y, 0.0) for x, y in pts], poly, bad,
+                          pts, holes))
+    return rings
+
+
 def _first_xy(e):
     t = e.dxftype()
     try:
         if t == "LWPOLYLINE":
             p = e.get_points("xy")
             return p[0] if p else None
+        if t == "HATCH":
+            for p in from_hatch(e):
+                for v in p.flattening(1.0):
+                    return (v.x, v.y)
+            return None
         if t in ("TEXT", "MTEXT", "INSERT"):
             return e.dxf.insert[:2]
         if t == "LINE":
@@ -148,6 +198,11 @@ def read_drawing(path: str, text_layers: set[str] | None = None) -> Drawing:
             r = _ring_from(e)
             if r:
                 li.rings.append(r)
+        elif t == "HATCH":
+            try:
+                li.rings += _rings_from_hatch(e)
+            except Exception:  # 해석할 수 없는 해치 경계(스플라인 등)는 건너뜀
+                pass
         elif t == "TEXT" and (text_layers is None or L in text_layers):
             texts.append((L, e.dxf.insert.x, e.dxf.insert.y, e.dxf.text.strip()))
         if len(li.ys) < 400:
@@ -180,6 +235,15 @@ def select(drw: Drawing, layer_names: list[str], max_ha: float = 1000, min_m2: f
 
 
 JIBUN_RE = re.compile(r"^\s*(산)?\s*(\d+)(?:\s*-\s*(\d+))?\s*([^\d\s-])?")
+
+
+JIMOK = "전답과목임광염대장학주창도철제천구유양수공체사종잡"
+LOOKS_JIBUN = re.compile(r"^\s*(?:산\s*\d+(?:\s*-\s*\d+)?|\d+\s*-\s*\d+|\d+(?=\s*[" + JIMOK + r"]))\s*[" + JIMOK + r"]?\s*$")
+
+
+def looks_like_jibun(s: str) -> bool:
+    """좌표·번호 같은 숫자와 구분: '산'으로 시작하거나, 부번(-)이 있거나, 지목 글자로 끝나야 지번으로 본다."""
+    return bool(s and LOOKS_JIBUN.match(s.strip()))
 
 
 def normalize_jibun(s: str) -> str | None:

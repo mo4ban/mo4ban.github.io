@@ -157,3 +157,32 @@ def test_pipeline_writes_report(sample_dxf, tmp_path):
     html = (tmp_path / "out" / rep["보고서"]).read_text(encoding="utf-8")
     assert "시험 숲가꾸기" in html and "<svg" in html and "위치 불일치" in html  # 산99 설계 지번
     assert (tmp_path / "out" / rep["GPX"]).exists()
+
+
+# ---------- 해치로 그린 사업구역 (구멍 포함) ----------
+def test_hatch_boundary_with_hole(tmp_path):
+    doc = ezdxf.new("R2018")
+    msp = doc.modelspace()
+    h = msp.add_hatch(dxfattribs={"layer": "_1-0-2-0(일반구역)"})
+    h.paths.add_polyline_path([(0, 0), (200, 0), (200, 100), (0, 100)], is_closed=True)
+    h.paths.add_polyline_path([(50, 25), (100, 25), (100, 75), (50, 75)], is_closed=True)  # 제외 구멍 50x50
+    h.paths.add_polyline_path([(300, 0), (350, 0), (350, 50), (300, 50)], is_closed=True)  # 떨어진 조각
+    p = tmp_path / "h.dxf"
+    doc.saveas(p)
+    drw = read_drawing(str(p))
+    rings, _ = select(drw, ["_1-0-2-0(일반구역)"])
+    assert len(rings) == 2
+    assert abs(sum(r.area for r in rings) - (20000 - 2500 + 2500)) < 1e-6
+    big = max(rings, key=lambda r: r.area)
+    assert len(big.holes) == 1 and len(big.tracks()) == 2
+    out = write_dxf2007(rings, tmp_path / "h_out.dxf")
+    checks = verify(rings, out)
+    assert all(c.ok for c in checks), [c for c in checks if not c.ok]
+
+
+def test_looks_like_jibun_and_scores():
+    from boundary_mark.extract import _layer_score, looks_like_jibun
+    assert looks_like_jibun("산212-1임") and looks_like_jibun("1192-5 도") and looks_like_jibun("861전")
+    assert not looks_like_jibun("1-0-1-0(핵심구역)") and not looks_like_jibun("타권역 사업대상지")
+    assert not looks_like_jibun("626000") and not looks_like_jibun("7.00ha")
+    assert _layer_score("_타권역사업지") < 0 and _layer_score("CV-GRID-TEXT") < 0
