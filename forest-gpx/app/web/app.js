@@ -508,20 +508,21 @@
   }
   function pctFor(l) { const u = state.use; return Number(u[l.label] != null ? u[l.label] : (u[l.kind] != null ? u[l.kind] : (state.fallback || {})[l.kind] ?? 100)); }
   // 항목별 낙찰 적용 금액 (서버 cost._applied_amounts 와 같은 방식)
-  // 낙찰금액이 있으면 적용 도급액 = 낙찰금액 (원 단위까지). 부가세는 설계 비율로, 공급가액 끝수는 이윤에.
+  // 낙찰금액이 있으면 적용 도급액 = 낙찰금액 (원 단위까지). 부가세는 공급가액 × 설계 비율, 끝수는 이윤으로 조절.
   function appliedAmounts(items, r) {
     const b = state.design.book; const target = state.award.amount && b.contract ? Number(state.award.amount) : 0;
     const dsum = items.reduce((a, l) => a + l.amount, 0);
-    if (!target || !dsum) return { amts: items.map((l) => Math.floor(l.amount * r)), vat: Math.floor((b.vat || 0) * r) };
-    const vd = b.vat || 0; const vat = vd ? Math.round(target * vd / (dsum + vd)) : 0; const sup = target - vat;
-    const amts = items.map((l) => Math.floor(l.amount * sup / dsum));
-    const rest = sup - amts.reduce((a, x) => a + x, 0);
-    if (rest && amts.length) {
-      let i = items.findIndex((l) => l.kind === 'profit');
-      if (i < 0) i = items.reduce((m, l, j) => (l.amount > items[m].amount ? j : m), 0);
-      amts[i] += rest;
-    }
-    return { amts, vat };
+    const amts = items.map((l) => Math.floor(l.amount * r));
+    if (!target || !dsum || !amts.length) return { amts, vat: Math.floor((b.vat || 0) * r) };
+    const vd = b.vat || 0;
+    const vatOf = (x) => (vd ? Math.floor(x * vd / dsum) : 0);
+    const s0 = vd ? Math.floor(target * dsum / (dsum + vd)) : target;
+    let sup = s0;
+    for (const d of [0, 1, -1, 2, -2, 3, -3]) { if (s0 + d + vatOf(s0 + d) === target) { sup = s0 + d; break; } }
+    let pi = items.findIndex((l) => l.kind === 'profit');
+    if (pi < 0) pi = items.reduce((m, l, j) => (l.amount > items[m].amount ? j : m), 0);
+    amts[pi] = sup - (amts.reduce((a, x) => a + x, 0) - amts[pi]);
+    return { amts, vat: target - sup };
   }
   function calc() {
     const r = ratio(); const rows = []; let supply = 0, spend = 0, design = 0;

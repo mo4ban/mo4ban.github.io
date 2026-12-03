@@ -30,21 +30,30 @@ def award_ratio(book: DesignBook, award_amount: int | None = None, award_rate: f
     return 1.0, "낙찰 정보 없음: 설계금액 그대로"
 
 
+def _vat_of(supply: int, book: DesignBook, design_sum: int) -> int:
+    """부가세 = 공급가액 × (설계서 부가세 ÷ 설계서 공급가액), 원 미만 버림 (보통 10%)."""
+    vat_d = book.vat or 0
+    return supply * vat_d // design_sum if vat_d and design_sum else 0
+
+
 def _applied_amounts(items: list, ratio: float, book: DesignBook, target: int | None) -> tuple[list[int], int]:
     """항목별 낙찰 적용 금액과 부가세.
-    낙찰금액(target)이 있으면 적용 도급액이 낙찰금액과 원 단위까지 같게 맞춘다:
-    부가세는 설계서의 공급가액:부가세 비율로 나누고, 공급가액은 항목별로 나눈 뒤 원 단위 끝수를 이윤(없으면 가장 큰 항목)에 붙인다."""
+    낙찰금액(target)이 있으면 적용 도급액(공급가액 + 부가세)이 낙찰금액과 원 단위까지 같게 맞춘다.
+    이윤을 뺀 항목은 비율대로(원 미만 버림), 부가세는 공급가액에 설계서 비율로 계산하고,
+    맞지 않는 끝수는 부가세·공급가액 계산을 바꾸지 않고 이윤으로 조절한다 (사용자 지시)."""
     design_sum = sum(l.amount for l in items)
-    if not target or not design_sum:
-        return [math.floor(l.amount * ratio) for l in items], math.floor((book.vat or 0) * ratio)
+    applied = [math.floor(l.amount * ratio) for l in items]
+    if not target or not design_sum or not applied:
+        return applied, math.floor((book.vat or 0) * ratio)
+    pi = next((i for i, l in enumerate(items) if l.kind == "profit"), max(range(len(items)), key=lambda i: items[i].amount))
     vat_d = book.vat or 0
-    vat = round(target * vat_d / (design_sum + vat_d)) if vat_d else 0
-    supply = target - vat
-    applied = [math.floor(l.amount * supply / design_sum) for l in items]
-    rest = supply - sum(applied)
-    if rest and applied:
-        i = next((i for i, l in enumerate(items) if l.kind == "profit"), max(range(len(items)), key=lambda i: items[i].amount))
-        applied[i] += rest
+    s0 = target * design_sum // (design_sum + vat_d) if vat_d else target
+    supply = next((x for x in sorted(range(s0 - 3, s0 + 4), key=lambda x: abs(x - s0))
+                   if x + _vat_of(x, book, design_sum) == target), None)
+    if supply is None:  # 부가세 끝수 때문에 딱 맞는 공급가액이 없으면 가장 가까운 값
+        supply = s0
+    vat = target - supply
+    applied[pi] = supply - (sum(applied) - applied[pi])
     return applied, vat
 
 

@@ -14,7 +14,11 @@ def test_contract_applied_equals_award_amount():
     res = analyze(book, ratio, {}, 90_811_000)
     assert res["contract_applied"] == 90_811_000
     assert res["supply_applied"] + res["vat_applied"] == 90_811_000
-    assert abs(res["vat_applied"] - res["supply_applied"] * 0.1) < 2
+    assert res["vat_applied"] == res["supply_applied"] * 9_181_032 // 91_810_327  # 부가세는 공급가액에서 계산
+    ratio_rows = {r["label"]: r for r in res["rows"]}
+    import math
+    for lab in ("직접재료비", "직접노무비", "경비", "일반관리비"):  # 이윤 말고는 비율 그대로
+        assert ratio_rows[lab]["applied"] == math.floor(ratio_rows[lab]["design"] * ratio)
     # 낙찰금액 없이 낙찰률만 있으면 예전처럼 비율 적용
     res2 = analyze(book, 0.9, {})
     assert res2["contract_applied"] != 90_811_000
