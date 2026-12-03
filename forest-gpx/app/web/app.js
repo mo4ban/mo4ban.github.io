@@ -1074,10 +1074,12 @@
   route();
 })();
 
-// 윈도우 프로그램 창 안에서는 '새 창' 링크(보고서·사진)를 프로그램 창으로 연다
+// 윈도우 프로그램 창 안에서: 바깥 인터넷 주소는 크롬으로, '새 창' 링크(보고서·사진)는 프로그램 창으로 연다
 document.addEventListener('click', (e) => {
-  const a = e.target.closest && e.target.closest('a[target="_blank"]');
-  if (!a || !(window.pywebview && window.pywebview.api)) return;
+  const a = e.target.closest && e.target.closest('a[href]');
+  if (!a || !(window.pywebview && window.pywebview.api) || a.hasAttribute('download')) return;
+  const outside = /^https?:/i.test(a.href) && new URL(a.href).origin !== location.origin;
+  if (!outside && a.target !== '_blank') return;
   e.preventDefault();
   window.pywebview.api.open_window(a.href, (a.textContent || '').trim());
 });

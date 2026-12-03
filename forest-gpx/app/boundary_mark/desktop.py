@@ -48,6 +48,45 @@ def message(text: str) -> None:
         print(text, file=sys.stderr)
 
 
+def find_chrome() -> str | None:
+    """설치된 크롬 exe 경로. 레지스트리(App Paths) → 흔한 설치 위치 순서로 찾는다."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import winreg
+        for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                with winreg.OpenKey(root, r"Software\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe") as k:
+                    p = winreg.QueryValue(k, None)
+                    if p and os.path.exists(p):
+                        return p
+            except OSError:
+                pass
+    except ImportError:
+        pass
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), os.environ.get("LOCALAPPDATA")):
+        if base:
+            p = os.path.join(base, "Google", "Chrome", "Application", "chrome.exe")
+            if os.path.exists(p):
+                return p
+    return None
+
+
+def open_external(url: str) -> None:
+    if not url.startswith(("http://", "https://")):
+        return
+    chrome = find_chrome()
+    if chrome:
+        import subprocess
+        try:
+            subprocess.Popen([chrome, url], close_fds=True)
+            return
+        except OSError:
+            pass
+    import webbrowser
+    webbrowser.open(url)
+
+
 class Api:
     """화면(자바스크립트)에서 부르는 기능: window.pywebview.api.*"""
 
@@ -59,9 +98,8 @@ class Api:
         url = path if path.startswith("http") else self.base + path
         if url.startswith(self.base):
             webview.create_window(title or TITLE, url, width=1100, height=800, text_select=True)
-        else:  # 카카오맵 같은 바깥 주소는 기본 브라우저로
-            import webbrowser
-            webbrowser.open(url)
+        else:  # 나라장터·카카오맵 같은 바깥 주소는 크롬으로 (크롬이 없으면 기본 브라우저)
+            open_external(url)
 
     def version(self) -> str:
         return __version__
