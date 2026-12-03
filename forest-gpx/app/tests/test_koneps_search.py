@@ -58,3 +58,16 @@ def test_industry_param(monkeypatch):
     koneps.search_bids("", 7, ("cnstwk",), key="k3", now=datetime(2026, 12, 3), industry="4993", with_awards=False)
     koneps.search_bids("", 7, ("cnstwk",), key="k4", now=datetime(2026, 12, 3), industry="숲가꾸기및병해충방제업", with_awards=False)
     assert seen[0]["indstrytyCd"] == "4993" and seen[-1]["indstrytyNm"] == "숲가꾸기및병해충방제업"
+
+
+def test_awards_only_when_notice_service_not_approved(monkeypatch):
+    def call(base, op, params, key):
+        if "BidPublic" in base:
+            raise koneps.KonepsError("조달청 API 응답 403: 서비스키가 '입찰공고정보서비스'에 승인되지 않았습니다.")
+        if params["pageNo"] == 1 and params["inqryEndDt"].startswith("202612"):
+            return {"response": {"header": {"resultCode": "00"}, "body": {"items": [
+                {"bidNtceNo": "R26BK9", "bidNtceNm": "숲가꾸기 시험", "bidwinnrNm": "가나산림", "sucsfbidAmt": "1000", "sucsfbidRate": "87.7", "rlOpengDt": "2026-12-01 11:00"}], "totalCount": 1}}}
+        return {"response": {"header": {"resultCode": "03"}, "body": {}}}
+    monkeypatch.setattr(koneps, "_call", call)
+    r = koneps.search_bids("숲가꾸기", 7, ("cnstwk",), key="k5", now=datetime(2026, 12, 3))
+    assert r["notice_error"] and r["bids"][0]["award"]["winner"] == "가나산림"

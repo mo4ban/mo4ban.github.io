@@ -250,6 +250,26 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
             notes = {}
     if used is None:
         auth = [e for e in errs if "승인" in e or "등록되지" in e]
+        if auth and with_awards:
+            # 입찰공고정보서비스는 미승인이어도 낙찰정보서비스가 되면 낙찰 결과만이라도 보여 준다
+            try:
+                awards = _search_awards(keyword, wins, kinds, key, org)
+            except KonepsError as e2:
+                raise KonepsError(auth[0] + " / 낙찰정보서비스도 실패: " + str(e2))
+            rows = {}
+            for a in awards:
+                if not a.bid_no:
+                    continue
+                rows[a.bid_no] = {"kind": a.kind, "bid_no": a.bid_no, "bid_ord": a.bid_ord or "000", "name": a.name,
+                                  "org": a.org, "demand": a.org, "posted": "", "close": a.date, "open": a.date,
+                                  "presmpt": None, "budget": None, "method": "", "award_method": "", "notice_kind": "",
+                                  "url": "", "award": a.to_dict()}
+            res = {"bids": sorted(rows.values(), key=lambda r: r["close"], reverse=True), "base": "낙찰정보서비스만",
+                   "windows": len(wins), "award_error": None,
+                   "notice_error": "입찰공고정보서비스가 승인되지 않아 낙찰 결과만 보여 줍니다 (마감 전 공고는 안 나옴). "
+                                   "공공데이터포털에서 '조달청_나라장터 입찰공고정보서비스'도 활용신청하세요."}
+            _CACHE[ck] = (time.time(), res)
+            return res
         raise KonepsError((auth or errs or ["입찰공고를 찾지 못했습니다."])[0])
     award_err = None
     if with_awards and notes:
@@ -265,7 +285,7 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
     return res
 
 
-def _search_awards(keyword: str, wins, kinds, key: str) -> list[Award]:
+def _search_awards(keyword: str, wins, kinds, key: str, org: str = "") -> list[Award]:
     out, last = [], None
     for base in BASES:
         try:
@@ -274,6 +294,8 @@ def _search_awards(keyword: str, wins, kinds, key: str) -> list[Award]:
                     p = {"inqryDiv": 1, "inqryBgnDt": bgn, "inqryEndDt": end}
                     if keyword:
                         p["bidNtceNm"] = keyword
+                    if org:
+                        p["dminsttNm"] = org
                     out += [_award(BID_OPS[k][0], it) for it in _paged(base, AWARD_SEARCH_OPS[k], p, key)]
             return out
         except KonepsError as e:

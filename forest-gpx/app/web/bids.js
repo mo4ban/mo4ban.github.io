@@ -68,7 +68,7 @@
       const p = new URLSearchParams({ q, days: $('#bidDays').value, kind: $('#bidKind').value, org: $('#bidOrg').value.trim(), region: $('#bidRegion').value.trim(), industry: ind });
       ST.res = await fx().api('/api/bids?' + p.toString());
       ST.rows = ST.res.bids;
-      $('#bidMsg').textContent = ST.rows.length + '건' + (ST.res.award_error ? ' (낙찰 결과는 못 불러옴: ' + ST.res.award_error + ' — 낙찰정보서비스도 활용신청이 필요합니다)' : '');
+      $('#bidMsg').textContent = ST.rows.length + '건' + (ST.res.notice_error ? ' — ' + ST.res.notice_error : '') + (ST.res.award_error ? ' (낙찰 결과는 못 불러옴: ' + ST.res.award_error + ' — 낙찰정보서비스도 활용신청이 필요합니다)' : '');
       table(); stats();
     } catch (e) {
       $('#bidMsg').textContent = e.message;
