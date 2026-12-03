@@ -342,19 +342,25 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
     stem = _region_stem(region)
     steps = []
     region_relaxed = False
-    broad = not keyword and not org
 
-    def fetch(base, sfx, k, with_ind):
+    region_org = (region.replace(",", " ").split() or [""])[-1]
+
+    def fetch(base, sfx, k, with_ind, org_name=None):
+        from concurrent.futures import ThreadPoolExecutor
         got = {}
         kind, op = BID_OPS[k]
-        wide = broad and not (with_ind and ind)
-        for bgn, end in wins:
+        oname = org_name if org_name is not None else org
+
+        def one(w):
+            bgn, end = w
             p = {"inqryDiv": 1, "inqryBgnDt": bgn, "inqryEndDt": end, "bidNtceNm": keyword or None,
-                 "ntceInsttNm": org or None}
+                 "ntceInsttNm": oname or None}
             if with_ind and ind:  # 업종(종목): 숫자면 업종코드, 글자면 업종명
                 p["indstrytyCd" if ind.isdigit() else "indstrytyNm"] = ind
-            items = _paged(base, op + sfx, {a: b for a, b in p.items() if b is not None}, key,
-                           rows_per=999 if wide else 100, max_pages=10 if wide else None)
+            return _paged(base, op + sfx, {a: b for a, b in p.items() if b is not None}, key)
+        with ThreadPoolExecutor(max_workers=min(len(wins), 5)) as ex:  # 7일 구간들을 동시에 묻는다
+            results = list(ex.map(one, wins))
+        for items in results:
             if items:
                 _save_sample(op + sfx, items[0])
             for it in items:
@@ -375,9 +381,15 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
                 if ind:
                     steps.append(f"{kname}: 업종 {ind} 로 {len(got)}건")
                     if not got:  # 공사 검색은 업종 조건이 안 먹는 경우가 있어, 업종 없이 받아서 PC 에서 거른다
-                        got = fetch(base, sfx, k, False)
+                        if keyword or org:
+                            got = fetch(base, sfx, k, False)
+                            steps.append(f"{kname}: 업종 빼고 {len(got)}건 받음")
+                        elif region_org:  # 전국을 다 받으면 너무 오래 걸리므로 지역 이름을 공고기관으로 좁힌다
+                            got = fetch(base, sfx, k, False, org_name=region_org)
+                            steps.append(f"{kname}: 업종 빼고 공고기관 '{region_org}' 로 {len(got)}건 받음")
+                        else:
+                            steps.append(f"{kname}: 업종코드로는 안 나와서 지역·공고명·기관 중 하나를 넣어야 찾을 수 있습니다")
                         ind_local = True
-                        steps.append(f"{kname}: 업종 빼고 {len(got)}건 받음")
                 if stem:
                     for v in got.values():  # 먼저 묻지 않고 알 수 있는 것: 공고·수요기관 이름, 목록의 지역 항목
                         v["region"] = _raw_text(v["_raw"], "rgn")

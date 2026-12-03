@@ -141,8 +141,13 @@ def test_cnstwk_industry_fallback_per_kind(tmp_path, monkeypatch):
             return {"response": {"header": {"resultCode": "03"}, "body": {}}}
         if "Servc" in op:
             return ok(servc if "indstrytyCd" in params else [])
-        return ok([] if "indstrytyCd" in params else cn)
+        if "indstrytyCd" in params:
+            return ok([])
+        seen_org.append(params.get("ntceInsttNm"))
+        return ok(cn)
+    seen_org = []
     monkeypatch.setattr(koneps, "_call", call)
     res = koneps.search_bids("", 7, ("cnstwk", "servc"), region="철원군", key="kA", industry="1475",
                              now=datetime(2026, 12, 3), with_awards=False)
     assert [b["bid_no"] for b in res["bids"]] == ["R26BK01874859"], res["steps"]
+    assert seen_org and all(o == "철원군" for o in seen_org)  # 전국을 다 받지 않고 공고기관으로 좁힘
