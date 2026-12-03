@@ -80,11 +80,11 @@
         <button type="button" aria-pressed="true" data-view="drawing">도면</button>
         <button type="button" aria-pressed="false" data-view="map" disabled title="경계를 고르면 지도로 볼 수 있습니다">지도</button>
       </div>
-      <div class="seg" role="group" aria-label="지도에 얹을 좌표계" id="crsSeg" hidden>
+      <div class="seg" role="group" aria-label="지도에 얹을 좌표계" id="crsSeg" hidden title="도면 좌표계 (누르면 지도에 얹어 봅니다)">
         <button type="button" aria-pressed="false" data-epsg="5174">5174</button>
         <button type="button" aria-pressed="false" data-epsg="5186">5186</button>
       </div>
-      <label class="basesel" id="baseWrap" hidden><span class="vh">배경지도</span><select id="baseSel" aria-label="배경지도"></select></label>
+      <label class="basesel" id="baseWrap" hidden title="배경지도 (누르면 지도로 봅니다)"><span class="vh">배경지도</span><select id="baseSel" aria-label="배경지도"><option>배경지도</option></select></label>
       <div class="seg" role="group" aria-label="표시 레이어">
         <button type="button" aria-pressed="true" data-layer="cadastre">지적</button>
         <button type="button" aria-pressed="true" data-layer="labels">지번</button>

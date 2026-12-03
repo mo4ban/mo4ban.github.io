@@ -305,8 +305,13 @@
     let last = null; try { last = Number(localStorage.getItem('fx.lastEpsg')) || null; } catch (e) { /* 무시 */ }
     return last || 5174;
   }
+  // 도면 보기에서 배경지도 칸을 누르면 먼저 지도로 넘어간다 (지도를 처음 열 때 배경지도 목록이 채워짐)
+  $('#baseWrap').addEventListener('pointerdown', (e) => {
+    if (state.view === 'map' || $('#crsSeg').hidden) return;
+    e.preventDefault(); state.view = 'map'; applyView(); setTimeout(() => $('#baseSel').focus(), 50);
+  });
   document.querySelectorAll('#crsSeg button').forEach((b) => b.addEventListener('click', () => {
-    state.mapEpsg = Number(b.dataset.epsg); state.geoFitFor = null;
+    state.mapEpsg = Number(b.dataset.epsg); state.geoFitFor = null; state.view = 'map';
     if (state.epsg && state.epsg !== state.mapEpsg) toast('점검에서 정한 좌표계는 EPSG:' + state.epsg + ' 입니다. 지도에만 ' + state.mapEpsg + ' 로 얹어 봅니다.');
     applyView();
   }));
@@ -317,7 +322,8 @@
     if (!canMap && state.view === 'map') state.view = 'drawing';
     document.querySelectorAll('#viewSeg button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.view === (state.view || 'drawing'))));
     const onMap = state.view === 'map';
-    $('#baseWrap').hidden = !onMap; $('#crsSeg').hidden = !onMap; document.querySelector('.sheet-wrap').dataset.view = onMap ? 'map' : 'drawing';
+    // 경계를 고르면 도면 보기에서도 좌표계·배경지도 고르기를 늘 보여 준다 (누르면 지도로 넘어감)
+    $('#baseWrap').hidden = !canMap; $('#crsSeg').hidden = !canMap; document.querySelector('.sheet-wrap').dataset.view = onMap ? 'map' : 'drawing';
     const ep = mapEpsg();
     document.querySelectorAll('#crsSeg button').forEach((x) => { x.setAttribute('aria-pressed', String(Number(x.dataset.epsg) === ep)); x.textContent = x.dataset.epsg + (state.epsg && Number(x.dataset.epsg) === state.epsg ? ' ✓' : ''); });
     if (!state.preview || !state.preview.rings.length) return;
