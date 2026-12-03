@@ -221,17 +221,84 @@ def _windows(days: int, now=None):
     return out
 
 
-def _paged(base: str, op: str, params: dict, key: str) -> list[dict]:
+def _paged(base: str, op: str, params: dict, key: str, rows_per: int = 100, max_pages: int | None = None) -> list[dict]:
     rows = []
-    for page in range(1, MAX_PAGES + 1):
-        data = _call(base, op, {**params, "numOfRows": 100, "pageNo": page, "type": "json"}, key)
+    for page in range(1, (max_pages or MAX_PAGES) + 1):
+        data = _call(base, op, {**params, "numOfRows": rows_per, "pageNo": page, "type": "json"}, key)
         items = _items(data)
         rows += items
         body = (data.get("response") or {}).get("body") or {}
         total = int(_num(body.get("totalCount")) or 0)
-        if len(items) < 100 or (total and page * 100 >= total):
+        if len(items) < rows_per or (total and page * rows_per >= total):
             break
     return rows
+
+
+# ---------- 참가 가능 지역 · 업종(면허) 제한: 조달청 목록 검색이 시·군 이름을 못 받으므로 PC 에서 거른다 ----------
+SIDO_WORDS = ("특별자치도", "특별자치시", "특별시", "광역시", "도")
+
+
+def _region_stem(region: str) -> str:
+    """'강원특별자치도 철원군' → '철원', '철원군' → '철원', '강원' → '강원'."""
+    t = [w for w in region.replace(",", " ").split() if w]
+    if not t:
+        return ""
+    w = t[-1]
+    for suf in ("특별자치도", "특별자치시", "특별시", "광역시", "군", "시", "구", "도"):
+        if len(w) > len(suf) + 1 and w.endswith(suf):
+            return w[: -len(suf)]
+    return w
+
+
+def _raw_text(it: dict, *parts: str) -> str:
+    return " ".join(str(v) for k, v in it.items() if v and any(p.lower() in k.lower() for p in parts))
+
+
+def _detail(base: str, op: str, it: dict, key: str) -> list[dict]:
+    p = {"inqryDiv": 2, "bidNtceNo": it.get("bidNtceNo"), "bidNtceOrd": it.get("bidNtceOrd") or "000"}
+    return _paged(base, op, p, key, rows_per=100, max_pages=1)
+
+
+def _region_ok(base: str, sfx: str, it: dict, stem: str, key: str, budget: list) -> bool:
+    if stem in (str(it.get("ntceInsttNm", "")) + str(it.get("dminsttNm", ""))):
+        return True
+    if stem in _raw_text(it, "rgn"):
+        return True
+    if budget[0] <= 0:
+        return False
+    budget[0] -= 1
+    try:
+        rows = _detail(base, "getBidPblancListInfoPrtcptPsblRgn" + sfx, it, key)
+    except KonepsError:
+        return False
+    return any(stem in _raw_text(r, "rgn") for r in rows)
+
+
+def _industry_ok(base: str, sfx: str, it: dict, ind: str, key: str, budget: list) -> bool:
+    if ind in _raw_text(it, "indstryty", "lcns"):
+        return True
+    if budget[0] <= 0:
+        return False
+    budget[0] -= 1
+    try:
+        rows = _detail(base, "getBidPblancListInfoLicenseLimit" + sfx, it, key)
+    except KonepsError:
+        return False
+    return any(ind in _raw_text(r, "lcns", "indstryty") for r in rows)
+
+
+def _save_sample(op: str, it: dict) -> None:
+    """조달청 응답 모양을 나중에 확인할 수 있게 한 건만 남긴다 (키는 들어 있지 않음)."""
+    try:
+        import json
+        d = os.path.join(os.path.expanduser("~"), ".boundary_mark")
+        os.makedirs(d, exist_ok=True)
+        f = os.path.join(d, "koneps_sample.json")
+        cur = json.load(open(f, encoding="utf-8")) if os.path.exists(f) else {}
+        cur[op] = it
+        json.dump(cur, open(f, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    except Exception:
+        pass
 
 
 def _notice(kind: str, it: dict) -> dict:
@@ -260,25 +327,59 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
         return hit[1]
     wins = _windows(days, now)
     notes, errs, used = {}, [], None
+    ind = industry.strip()
+    stem = _region_stem(region)
+    steps = []
+    broad = not keyword and not org
+
+    def fetch(base, sfx, with_ind):
+        got = {}
+        for k in kinds:
+            kind, op = BID_OPS[k]
+            for bgn, end in wins:
+                p = {"inqryDiv": 1, "inqryBgnDt": bgn, "inqryEndDt": end, "bidNtceNm": keyword or None,
+                     "ntceInsttNm": org or None}
+                if with_ind and ind:  # 업종(종목): 숫자면 업종코드, 글자면 업종명
+                    p["indstrytyCd" if ind.isdigit() else "indstrytyNm"] = ind
+                items = _paged(base, op + sfx, {a: b for a, b in p.items() if b is not None}, key,
+                               rows_per=999 if broad else 100, max_pages=10 if broad else None)
+                if items:
+                    _save_sample(op + sfx, items[0])
+                for it in items:
+                    nt = _notice(kind, it)
+                    nt["_raw"] = it
+                    cur = got.get(nt["bid_no"])
+                    if not cur or nt["bid_ord"] > cur["bid_ord"]:  # 정정공고는 최신 차수만
+                        got[nt["bid_no"]] = nt
+        return got
+
     for base, sfx in BID_APIS:
         try:
-            for k in kinds:
-                kind, op = BID_OPS[k]
-                for bgn, end in wins:
-                    p = {"inqryDiv": 1, "inqryBgnDt": bgn, "inqryEndDt": end, "bidNtceNm": keyword or None,
-                         "ntceInsttNm": org or None, "prtcptLmtRgnNm": region or None}
-                    if industry:  # 업종(종목): 숫자면 업종코드, 글자면 업종명
-                        p["indstrytyCd" if industry.strip().isdigit() else "indstrytyNm"] = industry.strip()
-                    for it in _paged(base, op + sfx, {a: b for a, b in p.items() if b is not None}, key):
-                        nt = _notice(kind, it)
-                        cur = notes.get(nt["bid_no"])
-                        if not cur or nt["bid_ord"] > cur["bid_ord"]:  # 정정공고는 최신 차수만
-                            notes[nt["bid_no"]] = nt
+            notes = fetch(base, sfx, True)
+            ind_local = False
+            if ind:
+                steps.append(f"업종 {ind} 로 조달청 검색 {len(notes)}건")
+                if not notes:  # 공사 검색은 업종 조건을 못 받는 경우가 있어, 업종 없이 받아서 PC 에서 거른다
+                    notes = fetch(base, sfx, False)
+                    ind_local = True
+                    steps.append(f"업종 빼고 {len(notes)}건 받아 면허 제한으로 거름")
+            budget = [150]
+            if stem:
+                before = len(notes)
+                notes = {k: v for k, v in notes.items() if _region_ok(base, sfx, v["_raw"], stem, key, budget)}
+                steps.append(f"지역 '{stem}' {before}건 → {len(notes)}건")
+            if ind_local:
+                before = len(notes)
+                notes = {k: v for k, v in notes.items() if _industry_ok(base, sfx, v["_raw"], ind, key, budget)}
+                steps.append(f"업종 {ind} {before}건 → {len(notes)}건")
+            if budget[0] <= 0:
+                steps.append("확인할 공고가 많아 150건까지만 자세히 봤습니다. 공고명이나 기관을 넣어 좁혀 주세요.")
             used = base
             break
         except KonepsError as e:
             errs.append(str(e))
             notes = {}
+            steps = []
     if used is None:
         auth = [e for e in errs if "승인" in e or "등록되지" in e]
         if auth and with_awards:
@@ -310,8 +411,10 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
                     notes[a.bid_no]["award"] = a.to_dict()
         except KonepsError as e:  # 낙찰정보 서비스는 따로 활용신청해야 한다
             award_err = str(e)
+    for v in notes.values():
+        v.pop("_raw", None)
     rows = sorted(notes.values(), key=lambda r: r["posted"], reverse=True)
-    res = {"bids": rows, "base": used, "windows": len(wins), "award_error": award_err}
+    res = {"bids": rows, "base": used, "windows": len(wins), "award_error": award_err, "steps": steps}
     _CACHE[ck] = (time.time(), res)
     return res
 

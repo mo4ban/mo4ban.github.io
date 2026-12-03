@@ -33,11 +33,11 @@
   function render() {
     $('#bidPanel').innerHTML =
       '<section class="sec"><div class="sec-head"><h3>공고 찾기</h3></div>' +
-      '<form id="bidForm"><label class="field">공고명에 들어간 말<input id="bidQ" value="숲가꾸기" spellcheck="false"></label>' +
+      '<form id="bidForm"><label class="field">공고명에 들어간 말<input id="bidQ" placeholder="비우면 모든 공고" spellcheck="false"></label>' +
       '<div class="lay-list">' + ['숲가꾸기', '조림', '방제', '나무주사', '사방', '임도', '산불', '숲길', '산림'].map((k) => '<button class="mini" type="button" data-kw="' + k + '">' + k + '</button>').join('') + '</div>' +
       '<label class="field">공고기관 (선택)<input id="bidOrg" placeholder="예: 철원군" spellcheck="false"></label>' +
       '<label class="field">업종(종목) 코드 또는 이름 (선택)<input id="bidInd" list="bidIndList" placeholder="예: 숲가꾸기및병해충방제업 또는 업종코드 숫자" spellcheck="false"><datalist id="bidIndList"></datalist></label>' +
-      '<label class="field">참가 제한 지역 (시·도 이름, 선택)<input id="bidRegion" placeholder="예: 강원특별자치도" spellcheck="false"></label>' +
+      '<label class="field">참가 지역 (시·군 이름, 선택)<input id="bidRegion" placeholder="예: 철원군" spellcheck="false"></label>' +
       '<div class="grid2"><label class="field">기간<select id="bidDays"><option value="7">최근 7일</option><option value="14">최근 14일</option><option value="30" selected>최근 30일</option><option value="60">최근 60일</option><option value="90">최근 90일</option></select></label>' +
       '<label class="field">구분<select id="bidKind"><option value="all">공사·용역</option><option value="cnstwk">공사</option><option value="servc">용역</option></select></label></div>' +
       '<label class="check"><input type="checkbox" id="bidOpen"> 마감 안 된 공고만</label>' +
@@ -48,6 +48,10 @@
     $('#bidContent').innerHTML = '<p class="also">오른쪽에서 찾으면 여기에 공고가 나옵니다.</p>';
     document.querySelectorAll('#bidPanel button[data-kw]').forEach((b) => b.addEventListener('click', () => { $('#bidQ').value = b.dataset.kw; search(); }));
     fillInd();
+    // 기본값: 업종 1475, 지역 철원군. 한 번 찾은 조건은 다음에 그대로 둔다
+    let last = {}; try { last = JSON.parse(localStorage.getItem('fx.bidForm') || '{}'); } catch (e) { /* 무시 */ }
+    const dflt = { bidQ: '', bidOrg: '', bidInd: '1475', bidRegion: '철원군' };
+    Object.keys(dflt).forEach((k) => { $('#' + k).value = last[k] != null ? last[k] : dflt[k]; });
     $('#bidForm').addEventListener('submit', (e) => { e.preventDefault(); search(); });
     $('#bidOpen').addEventListener('change', (e) => { ST.openOnly = e.target.checked; table(); });
   }
@@ -64,11 +68,12 @@
     $('#bidContent').innerHTML = '<p class="also">찾는 중</p>';
     try {
       const ind = $('#bidInd').value.trim();
+      try { localStorage.setItem('fx.bidForm', JSON.stringify({ bidQ: q, bidOrg: $('#bidOrg').value.trim(), bidInd: ind, bidRegion: $('#bidRegion').value.trim() })); } catch (e) { /* 무시 */ }
       if (ind) { try { const xs = JSON.parse(localStorage.getItem('fx.bidInd') || '[]').filter((x) => x !== ind); xs.unshift(ind); localStorage.setItem('fx.bidInd', JSON.stringify(xs.slice(0, 12))); } catch (e) { /* 무시 */ } fillInd(); }
       const p = new URLSearchParams({ q, days: $('#bidDays').value, kind: $('#bidKind').value, org: $('#bidOrg').value.trim(), region: $('#bidRegion').value.trim(), industry: ind });
       ST.res = await fx().api('/api/bids?' + p.toString());
       ST.rows = ST.res.bids;
-      $('#bidMsg').textContent = ST.rows.length + '건' + (ST.res.notice_error ? ' — ' + ST.res.notice_error : '') + (ST.res.award_error ? ' (낙찰 결과는 못 불러옴: ' + ST.res.award_error + ' — 낙찰정보서비스도 활용신청이 필요합니다)' : '');
+      $('#bidMsg').textContent = ST.rows.length + '건' + (ST.res.steps && ST.res.steps.length ? ' (' + ST.res.steps.join(' · ') + ')' : '') + (ST.res.notice_error ? ' — ' + ST.res.notice_error : '') + (ST.res.award_error ? ' (낙찰 결과는 못 불러옴: ' + ST.res.award_error + ' — 낙찰정보서비스도 활용신청이 필요합니다)' : '');
       table(); stats();
     } catch (e) {
       $('#bidMsg').textContent = e.message;

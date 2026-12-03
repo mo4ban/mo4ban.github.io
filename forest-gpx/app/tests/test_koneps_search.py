@@ -57,7 +57,7 @@ def test_industry_param(monkeypatch):
     monkeypatch.setattr(koneps, "_call", call)
     koneps.search_bids("", 7, ("cnstwk",), key="k3", now=datetime(2026, 12, 3), industry="4993", with_awards=False)
     koneps.search_bids("", 7, ("cnstwk",), key="k4", now=datetime(2026, 12, 3), industry="숲가꾸기및병해충방제업", with_awards=False)
-    assert seen[0]["indstrytyCd"] == "4993" and seen[-1]["indstrytyNm"] == "숲가꾸기및병해충방제업"
+    assert seen[0]["indstrytyCd"] == "4993" and any(x.get("indstrytyNm") == "숲가꾸기및병해충방제업" for x in seen)
 
 
 def test_awards_only_when_notice_service_not_approved(monkeypatch):
@@ -81,3 +81,37 @@ def test_award_key_separate(tmp_path, monkeypatch):
     assert koneps.load_award_key() == "BIDKEY" and not koneps.has_own_award_key()
     koneps.save_award_key("AWDKEY")
     assert koneps.load_key() == "BIDKEY" and koneps.load_award_key() == "AWDKEY" and koneps.has_own_award_key()
+
+
+def test_region_and_industry_filtered_on_pc(tmp_path, monkeypatch):
+    """공사 검색이 업종코드를 못 받아 0건이면 업종 빼고 받은 뒤, 철원 지역·1475 면허 제한으로 PC 에서 거른다."""
+    from datetime import datetime
+
+    from boundary_mark import koneps
+    monkeypatch.setenv("HOME", str(tmp_path)); monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    koneps._CACHE.clear()
+    bids = [
+        {"bidNtceNo": "A1", "bidNtceOrd": "000", "bidNtceNm": "동송 숲가꾸기", "ntceInsttNm": "강원특별자치도 철원군", "bidNtceDt": "2026-11-20"},
+        {"bidNtceNo": "A2", "bidNtceNm": "화천 숲가꾸기", "ntceInsttNm": "강원특별자치도 화천군", "bidNtceDt": "2026-11-21"},
+        {"bidNtceNo": "A3", "bidNtceNm": "산림청 사업", "ntceInsttNm": "북부지방산림청", "bidNtceDt": "2026-11-22"},
+        {"bidNtceNo": "A4", "bidNtceNm": "철원 건축", "ntceInsttNm": "강원특별자치도 철원군", "bidNtceDt": "2026-11-22"},
+    ]
+    rgn = {"A2": "강원특별자치도 화천군", "A3": "강원특별자치도 철원군"}
+    lic = {"A1": "숲가꾸기및병해충방제업/1475", "A3": "숲가꾸기및병해충방제업(1475)", "A4": "건축공사업/0001"}
+
+    def call(base, op, params, key):
+        def ok(items):
+            return {"response": {"header": {"resultCode": "00"}, "body": {"items": items, "totalCount": len(items)}}}
+        if "PrtcptPsblRgn" in op:
+            return ok([{"prtcptPsblRgnNm": rgn.get(params["bidNtceNo"], "")}])
+        if "LicenseLimit" in op:
+            return ok([{"lcnsLmtNm": lic.get(params["bidNtceNo"], "")}])
+        if "indstrytyCd" in params or params["pageNo"] > 1 or not params["inqryEndDt"].startswith("202612"):
+            return {"response": {"header": {"resultCode": "03"}, "body": {}}}
+        return ok(bids)
+    monkeypatch.setattr(koneps, "_call", call)
+    res = koneps.search_bids("", 7, ("cnstwk",), region="강원특별자치도 철원군", key="k9", industry="1475",
+                             now=datetime(2026, 12, 3), with_awards=False)
+    assert sorted(b["bid_no"] for b in res["bids"]) == ["A1", "A3"]
+    assert any("업종 빼고" in s for s in res["steps"])
+    assert koneps._region_stem("강원특별자치도 철원군") == "철원" and koneps._region_stem("철원군") == "철원"

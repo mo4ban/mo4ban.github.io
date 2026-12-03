@@ -95,6 +95,34 @@ def _bbox3857(z: int, x: int, y: int) -> tuple[float, float, float, float]:
     return minx, maxy - size, minx + size, maxy
 
 
+def _strip_fill(png: bytes) -> bytes:
+    """브이월드 지적도는 필지마다 반투명 바탕색을 칠해 위성사진이 뿌옇게 된다.
+    그림에서 가장 넓게 칠해진 색(바탕)을 투명하게 하고, 경계선과 지번 글자만 남긴다."""
+    try:
+        import io
+
+        import numpy as np
+        from PIL import Image
+        im = Image.open(io.BytesIO(png)).convert("RGBA")
+        a = np.asarray(im).copy()
+        flat = a.reshape(-1, 4)
+        vis = flat[flat[:, 3] > 0]
+        if not len(vis):
+            return png
+        cols, cnt = np.unique(vis, axis=0, return_counts=True)
+        fill = cols[cnt.argmax()].astype(int)
+        if cnt.max() < len(flat) * 0.15:  # 바탕이 거의 없는 그림(선만 있는 그림)은 그대로
+            return png
+        near = (np.abs(flat.astype(int) - fill) <= 12).all(axis=1) & (flat[:, 3] > 0)
+        flat[near] = 0
+        im = Image.fromarray(a, "RGBA")
+        b = io.BytesIO()
+        im.save(b, "PNG", optimize=True)
+        return b.getvalue()
+    except Exception:
+        return png
+
+
 def cadastral_tile(z: int, x: int, y: int, labels: bool) -> tuple[bytes, str]:
     """지적 경계선(labels=False) 또는 경계선+지번(labels=True). 512px 로 받아 화면에서 또렷하게."""
     key, domain = _vw_key()
@@ -108,8 +136,8 @@ def cadastral_tile(z: int, x: int, y: int, labels: bool) -> tuple[bytes, str]:
             "WIDTH": 512, "HEIGHT": 512, "FORMAT": "image/png", "TRANSPARENT": "true",
             "EXCEPTIONS": "text/xml", "key": key, "domain": domain})
         data, ctype, _ = _fetch("https://api.vworld.kr/req/wms?" + q, {"Referer": domain})
-        return _image_or_error(data, ctype)
-    return _cached(CACHE / "cadastral" / ("lbl" if labels else "line") / str(z) / str(x) / f"{y}.png", make), "image/png"
+        return _strip_fill(_image_or_error(data, ctype))
+    return _cached(CACHE / "cadastral2" / ("lbl" if labels else "line") / str(z) / str(x) / f"{y}.png", make), "image/png"
 
 
 # ---------- 구글 위성 (Google Maps Platform · Map Tiles API, 2D 타일) ----------
