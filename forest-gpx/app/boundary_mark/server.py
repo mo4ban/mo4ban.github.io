@@ -465,6 +465,81 @@ def batch_zip(ids: str):
                              headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote('경계목_일괄결과')}.zip"})
 
 
+# ---------- 준공사진 (회사 NAS 준공사진 서버) ----------
+def _jk(fn, *args, **kw):
+    from . import junkong
+    try:
+        return fn(*args, **kw)
+    except junkong.JunkongError as e:
+        raise HTTPException(e.status if 400 <= e.status < 600 else 502, str(e))
+
+
+class PhotoLogin(BaseModel):
+    url: str
+    username: str
+    password: str
+
+
+@app.get("/api/photo/status")
+def photo_status():
+    from . import junkong
+    return junkong.status()
+
+
+@app.post("/api/photo/login")
+def photo_login(req: PhotoLogin):
+    from . import junkong
+    return _jk(junkong.login, req.url, req.username, req.password)
+
+
+@app.post("/api/photo/logout")
+def photo_logout():
+    from . import junkong
+    return _jk(junkong.logout)
+
+
+@app.get("/api/photo/years")
+def photo_years():
+    from . import junkong
+    return _jk(junkong.years)
+
+
+@app.get("/api/photo/sites")
+def photo_sites(year: int | None = None, match: str | None = None):
+    from . import junkong
+    rows = _jk(junkong.sites, year)
+    best = junkong.match_site(match, rows) if match else None
+    return {"sites": rows, "match": best["id"] if best else None}
+
+
+@app.get("/api/photo/sites/{site_id}/photos")
+def photo_list(site_id: int):
+    from . import junkong
+    return {"photos": _jk(junkong.photos, site_id)}
+
+
+@app.get("/api/photo/image/{photo_id}")
+def photo_image(photo_id: int, size: str = "s"):
+    from fastapi.responses import Response
+    from . import junkong
+    if size not in ("s", "m", "full"):
+        raise HTTPException(400, "size 는 s, m, full")
+    data, ctype = _jk(junkong.image, photo_id, size, HOME / "준공사진_미리보기")
+    return Response(data, media_type=ctype, headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.get("/api/photo/sites/{site_id}/gpx")
+def photo_gpx(site_id: int, name: str = "현장"):
+    from fastapi.responses import Response
+    from urllib.parse import quote
+    from . import junkong
+    rows = _jk(junkong.photos, site_id)
+    body = junkong.site_gpx({"name": name}, rows)
+    fn = re.sub(r'[\\/:*?"<>|]', "_", name) + "_준공사진위치.gpx"
+    return Response(body, media_type="application/gpx+xml",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fn)}"})
+
+
 # ---------- 설정 (브이월드 키는 이 PC 사용자 폴더에만 저장) ----------
 class Settings(BaseModel):
     vworld_key: str = ""

@@ -422,3 +422,16 @@ a.card:active { transform: scale(0.99); }
 .step.tab { grid-template-columns: 1fr; }
 .step.tab::before { display: none; }
 .btable td.nowrap { white-space: nowrap; }
+/* 준공사진 */
+.phtable td { vertical-align: top; }
+.thumb { padding: 0; border: 1px solid var(--rule); border-radius: var(--r-1); background: var(--paper-2); cursor: zoom-in; margin: 0 4px 4px 0; overflow: hidden;
+  transition: border-color 160ms var(--ease-out), transform 140ms var(--ease-out); }
+.thumb:hover { border-color: var(--pine); }
+.thumb:active { transform: scale(0.97); }
+.thumb img { display: block; width: 132px; height: 99px; object-fit: cover; }
+#phSites .step.tab strong { font-size: 13.5px; }
+.photo-dialog { width: min(980px, calc(100vw - 32px)); }
+.photo-dialog figure { margin: 0; }
+.photo-dialog img { display: block; width: 100%; max-height: 70vh; object-fit: contain; background: #000; border-radius: var(--r-1); }
+.photo-dialog figcaption { margin-top: 8px; font-size: 13.5px; color: var(--ink-2); }
+.photo-dialog a.ghost { text-decoration: none; }
