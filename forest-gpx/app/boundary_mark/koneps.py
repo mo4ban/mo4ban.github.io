@@ -34,6 +34,7 @@ class Award:
     amount: int | None
     rate: float | None
     date: str
+    participants: int | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -85,7 +86,8 @@ def _award(kind: str, it: dict) -> Award:
     rate = _num(g("sucsfbidRate", "scsbidRate"))
     return Award(kind, g("bidNtceNo"), g("bidNtceOrd"), g("bidNtceNm"), g("dminsttNm", "ntceInsttNm"),
                  g("bidwinnrNm", "sucsfbidCorpNm"), int(amt) if amt is not None else None, rate,
-                 g("rlOpengDt", "fnlSucsfDate", "opengDt"))
+                 g("rlOpengDt", "fnlSucsfDate", "opengDt"),
+                 (lambda v: int(v) if v is not None else None)(_num(g("prtcptCnum"))))
 
 
 def _call(base: str, op: str, params: dict, key: str) -> dict:
@@ -105,6 +107,8 @@ def _call(base: str, op: str, params: dict, key: str) -> dict:
         raise KonepsError("조달청 API 오류: " + ((m.group(1) or m.group(2)) if m else raw[:120]))
     data = json.loads(raw)
     head = (data.get("response") or {}).get("header") or {}
+    if head.get("resultCode") == "03":  # 데이터 없음
+        return {"response": {"header": head, "body": {"items": [], "totalCount": 0}}}
     if head.get("resultCode") not in (None, "00", "0"):
         raise KonepsError(f"조달청 API 오류 {head.get('resultCode')}: {head.get('resultMsg')}")
     return data
@@ -132,3 +136,117 @@ def find_award(bid_no: str, key: str | None = None) -> list[Award]:
     if last_err:
         raise last_err
     return []
+
+
+# ---------- 입찰공고 찾기 (조달청_나라장터 입찰공고정보서비스) ----------
+# 2026-11 개편(v1.3): 주소·기능 이름 끝에 02, 조회기간 한 번에 최대 7일 → 7일씩 나눠 묻는다.
+# 개편 전 주소도 차례로 시도한다 (키가 어느 쪽에 신청돼 있는지 모르므로).
+BID_APIS = [
+    ("https://apis.data.go.kr/1230000/ad/BidPublicInfoService02", "02"),
+    ("https://apis.data.go.kr/1230000/ad/BidPublicInfoService", ""),
+]
+BID_OPS = {"cnstwk": ("공사", "getBidPblancListInfoCnstwkPPSSrch"), "servc": ("용역", "getBidPblancListInfoServcPPSSrch")}
+AWARD_SEARCH_OPS = {"cnstwk": "getScsbidListSttusCnstwkPPSSrch", "servc": "getScsbidListSttusServcPPSSrch"}
+WINDOW_DAYS = 7
+MAX_PAGES = 5          # 7일 한 구간에 100건씩 최대 5쪽 (산림 공고는 보통 훨씬 적다)
+_CACHE: dict = {}      # 같은 조건을 10분 안에 다시 찾으면 다시 묻지 않는다 (하루 호출 수 제한)
+
+
+def _windows(days: int, now=None):
+    from datetime import datetime, timedelta
+    end = now or datetime.now()
+    start = end - timedelta(days=days)
+    out = []
+    while end > start:
+        b = max(start, end - timedelta(days=WINDOW_DAYS) + timedelta(minutes=1))
+        out.append((b.strftime("%Y%m%d%H%M"), end.strftime("%Y%m%d%H%M")))
+        end = b - timedelta(minutes=1)
+    return out
+
+
+def _paged(base: str, op: str, params: dict, key: str) -> list[dict]:
+    rows = []
+    for page in range(1, MAX_PAGES + 1):
+        data = _call(base, op, {**params, "numOfRows": 100, "pageNo": page, "type": "json"}, key)
+        items = _items(data)
+        rows += items
+        body = (data.get("response") or {}).get("body") or {}
+        total = int(_num(body.get("totalCount")) or 0)
+        if len(items) < 100 or (total and page * 100 >= total):
+            break
+    return rows
+
+
+def _notice(kind: str, it: dict) -> dict:
+    g = lambda *ks: next((str(it[k]).strip() for k in ks if it.get(k) not in (None, "")), "")
+    n = lambda *ks: (lambda v: int(v) if v is not None else None)(_num(g(*ks)))
+    return {"kind": kind, "bid_no": g("bidNtceNo"), "bid_ord": g("bidNtceOrd") or "000", "name": g("bidNtceNm"),
+            "org": g("ntceInsttNm"), "demand": g("dminsttNm"), "posted": g("bidNtceDt"), "close": g("bidClseDt"),
+            "open": g("opengDt"), "presmpt": n("presmptPrce"), "budget": n("asignBdgtAmt", "bdgtAmt"),
+            "method": g("cntrctCnclsMthdNm"), "award_method": g("sucsfbidMthdNm"), "notice_kind": g("ntceKindNm"),
+            "url": g("bidNtceDtlUrl", "bidNtceUrl"), "award": None}
+
+
+def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: str = "", region: str = "",
+                key: str | None = None, with_awards: bool = True, now=None) -> dict:
+    """공고명에 keyword 가 들어간 공사·용역 입찰공고 (최근 days 일). 낙찰 결과가 있으면 붙인다."""
+    key = key or load_key()
+    if not key:
+        raise KonepsError("공공데이터포털 서비스키가 없습니다. 설정에서 넣어 주세요.")
+    days = max(1, min(int(days), 92))
+    ck = (keyword, days, tuple(kinds), org, region, with_awards, key[-6:])
+    hit = _CACHE.get(ck)
+    import time
+    if hit and time.time() - hit[0] < 600 and now is None:
+        return hit[1]
+    wins = _windows(days, now)
+    notes, errs, used = {}, [], None
+    for base, sfx in BID_APIS:
+        try:
+            for k in kinds:
+                kind, op = BID_OPS[k]
+                for bgn, end in wins:
+                    p = {"inqryDiv": 1, "inqryBgnDt": bgn, "inqryEndDt": end, "bidNtceNm": keyword or None,
+                         "ntceInsttNm": org or None, "prtcptLmtRgnNm": region or None}
+                    for it in _paged(base, op + sfx, {a: b for a, b in p.items() if b is not None}, key):
+                        nt = _notice(kind, it)
+                        cur = notes.get(nt["bid_no"])
+                        if not cur or nt["bid_ord"] > cur["bid_ord"]:  # 정정공고는 최신 차수만
+                            notes[nt["bid_no"]] = nt
+            used = base
+            break
+        except KonepsError as e:
+            errs.append(str(e))
+            notes = {}
+    if used is None:
+        raise KonepsError(errs[0] if errs else "입찰공고를 찾지 못했습니다.")
+    award_err = None
+    if with_awards and notes:
+        try:
+            for a in _search_awards(keyword, wins, kinds, key):
+                if a.bid_no in notes:
+                    notes[a.bid_no]["award"] = a.to_dict()
+        except KonepsError as e:  # 낙찰정보 서비스는 따로 활용신청해야 한다
+            award_err = str(e)
+    rows = sorted(notes.values(), key=lambda r: r["posted"], reverse=True)
+    res = {"bids": rows, "base": used, "windows": len(wins), "award_error": award_err}
+    _CACHE[ck] = (time.time(), res)
+    return res
+
+
+def _search_awards(keyword: str, wins, kinds, key: str) -> list[Award]:
+    out, last = [], None
+    for base in BASES:
+        try:
+            for k in kinds:
+                for bgn, end in wins:
+                    p = {"inqryDiv": 1, "inqryBgnDt": bgn, "inqryEndDt": end}
+                    if keyword:
+                        p["bidNtceNm"] = keyword
+                    out += [_award(BID_OPS[k][0], it) for it in _paged(base, AWARD_SEARCH_OPS[k], p, key)]
+            return out
+        except KonepsError as e:
+            last, out = e, []
+    if last:
+        raise last
+    return out

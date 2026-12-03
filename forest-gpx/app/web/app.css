@@ -435,3 +435,7 @@ a.card:active { transform: scale(0.99); }
 .photo-dialog img { display: block; width: 100%; max-height: 70vh; object-fit: contain; background: #000; border-radius: var(--r-1); }
 .photo-dialog figcaption { margin-top: 8px; font-size: 13.5px; color: var(--ink-2); }
 .photo-dialog a.ghost { text-decoration: none; }
+/* 입찰정보 */
+.bidtable td { vertical-align: top; }
+.bidtable tr.past td { color: var(--ink-2); }
+.bidtable a { color: inherit; text-underline-offset: 2px; }

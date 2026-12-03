@@ -306,6 +306,18 @@ def award(bid_no: str):
         raise HTTPException(400, str(e))
 
 
+@app.get("/api/bids")
+def bids(q: str = "", days: int = 30, kind: str = "all", org: str = "", region: str = ""):
+    from .koneps import KonepsError, search_bids
+    kinds = ("cnstwk", "servc") if kind == "all" else (kind,)
+    if any(k not in ("cnstwk", "servc") for k in kinds):
+        raise HTTPException(400, "구분은 공사·용역 중에서 고르세요.")
+    try:
+        return search_bids(q.strip(), days, kinds, org.strip(), region.strip())
+    except KonepsError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.get("/api/presets")
 def presets():
     from .cost import DEFAULT_USE, load_presets

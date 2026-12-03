@@ -2,24 +2,106 @@
 (function () {
   'use strict';
   const $ = (s) => document.querySelector(s);
+  const fx = () => window.FX;
+  const esc = (s) => fx().esc(s);
+  const won = (n) => fx().won(n);
+  const ST = { rows: [], openOnly: false, res: null };
   let rendered = false;
-  function open() {
-    if (rendered) return;
-    rendered = true;
+
+  // 나라장터 날짜 '2026-11-20 10:00:00' / '202611201000' → '11-20 10:00'
+  function dt(s) {
+    if (!s) return '-';
+    const d = String(s).replace(/[^0-9]/g, '');
+    if (d.length < 8) return esc(s);
+    return d.slice(4, 6) + '-' + d.slice(6, 8) + (d.length >= 12 ? ' ' + d.slice(8, 10) + ':' + d.slice(10, 12) : '');
+  }
+  function closed(s) {
+    const d = String(s || '').replace(/[^0-9]/g, '');
+    if (d.length < 12) return false;
+    const t = new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), +d.slice(8, 10), +d.slice(10, 12));
+    return t < new Date();
+  }
+
+  async function open() {
+    if (!rendered) { render(); rendered = true; }
+    try {
+      const s = await fx().api('/api/settings');
+      $('#bidStatus').textContent = s.has_koneps ? '공공데이터포털 서비스키 (끝자리 ' + s.koneps_tail + ')' : '공공데이터포털 서비스키가 없습니다. 오른쪽 위 설정에서 넣어 주세요.';
+    } catch (e) { /* 무시 */ }
+  }
+
+  function render() {
     $('#bidPanel').innerHTML =
       '<section class="sec"><div class="sec-head"><h3>공고 찾기</h3></div>' +
-      '<label class="field">공고명에 들어간 말<input id="bidQ" value="숲가꾸기" spellcheck="false"></label>' +
-      '<div class="lay-list">' + ['숲가꾸기', '조림', '방제', '예방나무주사', '사방', '임도', '산불예방'].map((k) => '<button class="mini" type="button" data-kw="' + k + '">' + k + '</button>').join('') + '</div>' +
-      '<label class="field">발주기관 (선택)<input id="bidOrg" placeholder="예: 철원군" spellcheck="false"></label>' +
-      '<div class="grid2"><label class="field">기간<select id="bidDays"><option value="7">최근 7일</option><option value="30" selected>최근 30일</option><option value="90">최근 90일</option></select></label>' +
+      '<form id="bidForm"><label class="field">공고명에 들어간 말<input id="bidQ" value="숲가꾸기" spellcheck="false"></label>' +
+      '<div class="lay-list">' + ['숲가꾸기', '조림', '방제', '나무주사', '사방', '임도', '산불', '숲길', '산림'].map((k) => '<button class="mini" type="button" data-kw="' + k + '">' + k + '</button>').join('') + '</div>' +
+      '<label class="field">공고기관 (선택)<input id="bidOrg" placeholder="예: 철원군" spellcheck="false"></label>' +
+      '<label class="field">참가 제한 지역 (선택)<input id="bidRegion" placeholder="예: 강원특별자치도" spellcheck="false"></label>' +
+      '<div class="grid2"><label class="field">기간<select id="bidDays"><option value="7">최근 7일</option><option value="14">최근 14일</option><option value="30" selected>최근 30일</option><option value="60">최근 60일</option><option value="90">최근 90일</option></select></label>' +
       '<label class="field">구분<select id="bidKind"><option value="all">공사·용역</option><option value="cnstwk">공사</option><option value="servc">용역</option></select></label></div>' +
-      '<button class="primary" type="button" id="bidSearch">찾기</button><p class="also" id="bidMsg" role="status" aria-live="polite"></p></section>' +
-      '<section class="sec"><div class="sec-head"><h3>사업분석으로 보내기</h3></div><p class="also">낙찰 결과가 있는 공고를 고르면 낙찰금액·낙찰률이 사업분석의 원가계산에 바로 들어갑니다.</p></section>';
-    $('#bidContent').innerHTML =
-      '<table class="btable"><thead><tr><th>공고번호</th><th>공고명</th><th>발주기관</th><th>공고일</th><th>마감</th><th class="num">추정가격</th><th>낙찰</th></tr></thead>' +
-      '<tbody><tr><td colspan="7" class="also">오른쪽에서 찾으면 여기에 공고가 나옵니다.</td></tr></tbody></table>';
-    document.querySelectorAll('#bidPanel button[data-kw]').forEach((b) => b.addEventListener('click', () => { $('#bidQ').value = b.dataset.kw; }));
-    $('#bidSearch').addEventListener('click', () => { $('#bidMsg').textContent = '조회 기능을 붙이는 중입니다. (다음 단계)'; });
+      '<label class="check"><input type="checkbox" id="bidOpen"> 마감 안 된 공고만</label>' +
+      '<button class="primary" type="submit" id="bidSearch">찾기</button></form><p class="also" id="bidMsg" role="status" aria-live="polite"></p></section>' +
+      '<section class="sec" id="bidStats"></section>' +
+      '<section class="sec"><div class="sec-head"><h3>사업분석으로 보내기</h3></div><p class="also">낙찰 결과가 있는 공고의 <b>사업분석</b> 버튼을 누르면 낙찰금액·낙찰률이 사업분석의 원가계산에 들어갑니다. 공고명을 누르면 나라장터 공고 화면이 열립니다.</p>' +
+      '<p class="also">기간이 길수록 조달청에 묻는 횟수가 늘어납니다 (7일마다 1번씩, 공사·용역 따로). 개발용 키는 하루 1,000번까지입니다.</p></section>';
+    $('#bidContent').innerHTML = '<p class="also">오른쪽에서 찾으면 여기에 공고가 나옵니다.</p>';
+    document.querySelectorAll('#bidPanel button[data-kw]').forEach((b) => b.addEventListener('click', () => { $('#bidQ').value = b.dataset.kw; search(); }));
+    $('#bidForm').addEventListener('submit', (e) => { e.preventDefault(); search(); });
+    $('#bidOpen').addEventListener('change', (e) => { ST.openOnly = e.target.checked; table(); });
+  }
+
+  async function search() {
+    const q = $('#bidQ').value.trim();
+    const btn = $('#bidSearch'); btn.disabled = true;
+    $('#bidMsg').textContent = '나라장터에서 찾는 중 (기간이 길면 조금 걸립니다)';
+    $('#bidContent').innerHTML = '<p class="also">찾는 중</p>';
+    try {
+      const p = new URLSearchParams({ q, days: $('#bidDays').value, kind: $('#bidKind').value, org: $('#bidOrg').value.trim(), region: $('#bidRegion').value.trim() });
+      ST.res = await fx().api('/api/bids?' + p.toString());
+      ST.rows = ST.res.bids;
+      $('#bidMsg').textContent = ST.rows.length + '건' + (ST.res.award_error ? ' (낙찰 결과는 못 불러옴: ' + ST.res.award_error + ' — 낙찰정보서비스도 활용신청이 필요합니다)' : '');
+      table(); stats();
+    } catch (e) {
+      $('#bidMsg').textContent = e.message;
+      $('#bidContent').innerHTML = '<p class="also">' + esc(e.message) + '</p>';
+    } finally { btn.disabled = false; }
+  }
+
+  function table() {
+    const rows = ST.rows.filter((r) => !ST.openOnly || !closed(r.close));
+    if (!rows.length) { $('#bidContent').innerHTML = '<p class="also">조건에 맞는 공고가 없습니다.</p>'; return; }
+    const h = '<table class="btable bidtable"><thead><tr><th>구분</th><th>공고명</th><th>공고기관</th><th>공고</th><th>마감</th><th class="num">추정가격</th><th>낙찰</th><th></th></tr></thead><tbody>' +
+      rows.map((r, i) => {
+        const a = r.award;
+        const name = r.url ? '<a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(r.name) + '</a>' : esc(r.name);
+        return '<tr' + (closed(r.close) ? ' class="past"' : '') + '><td class="nowrap">' + esc(r.kind) + '</td>' +
+          '<td>' + name + '<br><span class="state num">' + esc(r.bid_no) + '-' + esc(r.bid_ord) + (r.method ? ' · ' + esc(r.method) : '') + '</span></td>' +
+          '<td>' + esc(r.org) + (r.demand && r.demand !== r.org ? '<br><span class="state">' + esc(r.demand) + '</span>' : '') + '</td>' +
+          '<td class="nowrap num">' + dt(r.posted) + '</td><td class="nowrap num">' + dt(r.close) + '</td>' +
+          '<td class="num">' + won(r.presmpt) + '</td>' +
+          '<td>' + (a ? '<b>' + esc(a.winner || '-') + '</b><br><span class="num">' + won(a.amount) + '원 · ' + (a.rate != null ? a.rate + '%' : '-') + '</span>' + (a.participants ? '<br><span class="state">' + a.participants + '곳 참가</span>' : '') : '<span class="state">' + (closed(r.close) ? '결과 대기' : '입찰 중') + '</span>') + '</td>' +
+          '<td>' + (a && (a.amount || a.rate) ? '<button class="mini" type="button" data-send="' + i + '">사업분석</button>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+    $('#bidContent').innerHTML = h;
+    $('#bidContent').querySelectorAll('button[data-send]').forEach((b) => b.addEventListener('click', () => {
+      const r = rows[Number(b.dataset.send)];
+      fx().setAward(Object.assign({}, r.award, { name: r.name }));
+      fx().toast('낙찰 결과를 사업분석으로 보냈습니다: ' + r.name);
+      fx().go('#/analysis');
+    }));
+  }
+
+  function stats() {
+    const rates = ST.rows.map((r) => r.award && r.award.rate).filter((v) => v != null && v > 0);
+    const box = $('#bidStats');
+    if (!rates.length) { box.innerHTML = ''; return; }
+    const avg = rates.reduce((a, b) => a + b, 0) / rates.length;
+    const sorted = rates.slice().sort((a, b) => a - b);
+    const mid = sorted[Math.floor(sorted.length / 2)];
+    box.innerHTML = '<div class="sec-head"><h3>찾은 공고의 낙찰률</h3></div>' +
+      '<p class="facts">' + rates.length + '건, 평균 <b class="num">' + avg.toFixed(3) + '%</b>, 가운데 값 <span class="num">' + mid.toFixed(3) + '%</span></p>' +
+      '<p class="facts">가장 낮음 <span class="num">' + sorted[0].toFixed(3) + '%</span>, 가장 높음 <span class="num">' + sorted[sorted.length - 1].toFixed(3) + '%</span></p>' +
+      '<p class="also">같은 말이 들어간 최근 공고의 낙찰률입니다. 투찰 금액을 정할 때 참고하세요.</p>';
   }
   window.FXBids = { open };
 })();

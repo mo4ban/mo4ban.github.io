@@ -435,7 +435,7 @@
       (b.parcel_tables && b.parcel_tables.length > 1 ? '<label class="field">필지표 (도면을 열면 경계 아래 지번으로 자동 선택)<select id="tableSel">' +
         b.parcel_tables.map((t) => '<option value="' + esc(t.sheet) + '"' + (t.sheet === b.parcel_sheet ? ' selected' : '') + '>' + esc(t.sheet.split(':').pop()) + ' (' + t.count + '필지, ' + t.work_ha + 'ha' + (t.region ? ', ' + esc(t.region) : '') + ')</option>').join('') + '</select></label>' : '') + '</section>';
     h += '<section class="sec"><div class="sec-head"><h3>낙찰 정보</h3></div>' +
-      '<div class="bidrow"><label class="field">나라장터 공고번호<input id="bidNo" placeholder="예: 20261234567-00" autocomplete="off"></label><button class="mini" type="button" id="findAward">불러오기</button></div>' +
+      '<div class="bidrow"><label class="field">나라장터 공고번호<input id="bidNo" placeholder="예: 20261234567-00" autocomplete="off" value="' + esc(state.award.bidNo || '') + '"></label><button class="mini" type="button" id="findAward">불러오기</button></div>' +
       '<div class="grid2"><label class="field">낙찰금액(원)<input id="awAmt" inputmode="numeric" value="' + (state.award.amount || '') + '"></label>' +
       '<label class="field">또는 낙찰률(%)<input id="awRate" inputmode="decimal" value="' + (state.award.rate || '') + '"></label></div>' +
       '<p class="also" id="awardInfo">' + esc(state.award.info || '공고번호로 불러오거나 직접 넣으세요. 낙찰금액이 있으면 설계 도급액 대비 비율로 적용합니다.') + '</p><p class="facts" id="ratioNote"></p></section>';
@@ -494,7 +494,7 @@
     updateSummary();
   }
   function setAward(a) {
-    state.award.amount = a.amount; state.award.rate = a.rate;
+    state.award.amount = a.amount; state.award.rate = a.rate; if (a.bid_no) state.award.bidNo = a.bid_no + (a.bid_ord ? '-' + String(a.bid_ord).slice(-2) : '');
     state.award.info = a.name + ' / 낙찰 ' + (a.winner || '-') + ' / ' + won(a.amount) + '원, 낙찰률 ' + (a.rate != null ? a.rate + '%' : '-') + (a.date ? ' (' + a.date + ')' : '');
     if (!$('#view-analysis').hidden && state.design) { renderCost(); renderCostPanel(); }
   }

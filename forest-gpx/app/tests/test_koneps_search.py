@@ -1,0 +1,49 @@
+from datetime import datetime
+
+from boundary_mark import koneps
+
+
+def _fake(calls):
+    def call(base, op, params, key):
+        calls.append((base, op, dict(params)))
+        if "BidPublicInfoService02" in base and "PPSSrch02" in op:
+            if params["pageNo"] > 1 or "Servc" in op:
+                return {"response": {"header": {"resultCode": "03"}, "body": {}}}
+            items = [{"bidNtceNo": "R26BK0001", "bidNtceOrd": "000", "bidNtceNm": "2026 숲가꾸기 갈말지구", "ntceInsttNm": "강원특별자치도 철원군",
+                      "bidNtceDt": "2026-11-20 10:00:00", "bidClseDt": "2026-11-27 10:00:00", "presmptPrce": "125000000"},
+                     {"bidNtceNo": "R26BK0001", "bidNtceOrd": "001", "bidNtceNm": "2026 숲가꾸기 갈말지구(정정)", "ntceInsttNm": "강원특별자치도 철원군",
+                      "bidNtceDt": "2026-11-21 10:00:00", "bidClseDt": "2026-11-28 10:00:00", "presmptPrce": "125000000"}]
+            return {"response": {"header": {"resultCode": "00"}, "body": {"items": items, "totalCount": 2}}}
+        if "ScsbidInfoService" in base and "Cnstwk" in op and params["pageNo"] == 1 and params["inqryBgnDt"].startswith("2026112"):
+            return {"response": {"header": {"resultCode": "00"}, "body": {"items": {"item": {
+                "bidNtceNo": "R26BK0001", "bidNtceNm": "2026 숲가꾸기 갈말지구", "bidwinnrNm": "○○산림",
+                "sucsfbidAmt": "110000000", "sucsfbidRate": "87.745", "prtcptCnum": "54", "rlOpengDt": "2026-11-28 11:00:00"}}, "totalCount": 1}}}
+        return {"response": {"header": {"resultCode": "03"}, "body": {}}}
+    return call
+
+
+def test_search_bids_windows_latest_ord_and_award(monkeypatch):
+    calls = []
+    monkeypatch.setattr(koneps, "_call", _fake(calls))
+    res = koneps.search_bids("숲가꾸기", 30, key="k", now=datetime(2026, 12, 3, 10, 0))
+    assert res["windows"] == 5 and "02" in res["base"]
+    assert len(res["bids"]) == 1
+    b = res["bids"][0]
+    assert b["bid_ord"] == "001" and b["presmpt"] == 125000000
+    assert b["award"]["rate"] == 87.745 and b["award"]["participants"] == 54
+    bid_calls = [c for c in calls if "BidPublic" in c[0]]
+    assert all(c[2]["bidNtceNm"] == "숲가꾸기" and c[2]["inqryDiv"] == 1 for c in bid_calls)
+    # 7일 넘는 구간으로 묻지 않는다
+    for _, _, p in bid_calls:
+        a, b2 = datetime.strptime(p["inqryBgnDt"], "%Y%m%d%H%M"), datetime.strptime(p["inqryEndDt"], "%Y%m%d%H%M")
+        assert (b2 - a).days < 7
+
+
+def test_search_bids_falls_back_to_old_api(monkeypatch):
+    def call(base, op, params, key):
+        if base.endswith("02"):
+            raise koneps.KonepsError("조달청 API 응답 404")
+        return {"response": {"header": {"resultCode": "03"}, "body": {}}}
+    monkeypatch.setattr(koneps, "_call", call)
+    res = koneps.search_bids("조림", 7, key="k2", now=datetime(2026, 12, 3))
+    assert res["bids"] == [] and not res["base"].endswith("02")
