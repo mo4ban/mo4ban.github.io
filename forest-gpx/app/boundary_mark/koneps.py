@@ -206,6 +206,7 @@ BID_OPS = {"cnstwk": ("공사", "getBidPblancListInfoCnstwkPPSSrch"), "servc": (
 AWARD_SEARCH_OPS = {"cnstwk": "getScsbidListSttusCnstwkPPSSrch", "servc": "getScsbidListSttusServcPPSSrch"}
 WINDOW_DAYS = 6       # 조달청은 7일 꽉 찬 구간을 안 받는 것으로 보여 6일씩 나눠 묻는다
 MAX_PAGES = 5          # 7일 한 구간에 100건씩 최대 5쪽 (산림 공고는 보통 훨씬 적다)
+SPAN = {"limit": None, "ok": None, "gave_up": False}  # 조달청이 받는 조회 구간 길이 (프로그램이 켜져 있는 동안 기억)
 _CACHE: dict = {}      # 같은 조건을 10분 안에 다시 찾으면 다시 묻지 않는다 (하루 호출 수 제한)
 
 
@@ -347,25 +348,57 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
     region_relaxed = False
 
     region_org = (region.replace(",", " ").split() or [""])[-1]
+    SPAN["gave_up"] = False
 
     def fetch(base, sfx, k, with_ind, org_name=None):
-        from concurrent.futures import ThreadPoolExecutor
+        from datetime import timedelta
         got = {}
         kind, op = BID_OPS[k]
         oname = org_name if org_name is not None else org
 
-        def one(w):
-            bgn, end = w
+        def ask(bgn, end):
             p = {"inqryDiv": 1, "inqryBgnDt": bgn, "inqryEndDt": end, "bidNtceNm": keyword or None,
                  "ntceInsttNm": oname or None}
             if with_ind and ind:  # 업종(종목): 숫자면 업종코드, 글자면 업종명
                 p["indstrytyCd" if ind.isdigit() else "indstrytyNm"] = ind
             return _paged(base, op + sfx, {a: b for a, b in p.items() if b is not None}, key)
-        with ThreadPoolExecutor(max_workers=min(len(wins), 5)) as ex:  # 구간들을 동시에 묻는다
-            results = list(ex.map(one, wins))
-        if any(not r for r in results) and any(results):
-            steps.append(f"{kind} 구간별 건수(최근→과거): " + ", ".join(
-                f"{w[0][4:6]}/{w[0][6:8]}~{w[1][4:6]}/{w[1][6:8]} {len(r)}" for w, r in zip(wins, results)))
+
+        def chunks(bgn, end, span):
+            from datetime import datetime
+            b, e = datetime.strptime(bgn, "%Y%m%d%H%M"), datetime.strptime(end, "%Y%m%d%H%M")
+            out = []
+            while e > b:
+                c = max(b, e - span + timedelta(minutes=1))
+                out.append((c.strftime("%Y%m%d%H%M"), e.strftime("%Y%m%d%H%M")))
+                e = c - timedelta(minutes=1)
+            return out
+
+        def one(w):
+            """조달청이 긴 구간에 오류 대신 '데이터 없음'을 주는 일이 있어, 구간 길이를 스스로 맞춘다.
+            빈 구간은 반으로 나눠 다시 묻고(하루까지), 되는 길이를 알아내면 그 뒤로는 그 길이로 묻는다."""
+            from datetime import datetime
+            bgn, end = w
+            b, e = datetime.strptime(bgn, "%Y%m%d%H%M"), datetime.strptime(end, "%Y%m%d%H%M")
+            span = e - b + timedelta(minutes=1)
+            if SPAN["limit"] and span > SPAN["limit"]:
+                return [x for c in chunks(bgn, end, SPAN["limit"]) for x in one(c)]
+            items = ask(bgn, end)
+            if items:
+                SPAN["ok"] = max(SPAN["ok"] or span, span)
+                return items
+            # 비었다: 이 길이로 된 적이 있으면 진짜 없는 것. 반으로 나눠 본 적이 있는데도 못 찾았으면 더 쪼개지 않는다
+            if span <= timedelta(days=1) or (SPAN["ok"] and span <= SPAN["ok"]) or (SPAN["gave_up"] and not SPAN["limit"]):
+                return []
+            half = span / 2
+            got = [x for c in chunks(bgn, end, half) for x in one(c)]
+            if got and not (SPAN["ok"] and SPAN["ok"] >= span):
+                SPAN["limit"] = min(SPAN["limit"] or half, half)  # 긴 구간은 안 된다는 것을 배웠다
+                steps.append(f"조달청이 {span.days}일 구간을 안 받아 {half.total_seconds() / 86400:.1f}일씩 나눠 물었습니다")
+            elif not got and span > timedelta(days=1) and not SPAN["ok"]:
+                SPAN["gave_up"] = True
+            return got
+
+        results = [one(w) for w in wins]  # 앞 구간에서 배운 길이를 뒤 구간에 쓰도록 차례로 묻는다
         for items in results:
             if items:
                 _save_sample(op + sfx, items[0])
@@ -401,7 +434,7 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
                         v["region"] = _raw_text(v["_raw"], "rgn")
                         v["_rhit"] = stem in (v["org"] + v["demand"]) or stem in v["region"]
                     rest = [v for v in got.values() if not v["_rhit"]]
-                    if len(rest) <= budget[0]:  # 남은 것이 적을 때만 공고마다 참가 지역을 물어본다
+                    if len(rest) <= 20:  # 남은 것이 적을 때만 공고마다 참가 지역을 물어본다 (하루 호출 수 제한)
                         for v in rest:
                             if not v["region"]:
                                 v["region"] = _region_names(base, sfx, v["_raw"], key, budget, derr)
