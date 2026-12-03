@@ -204,7 +204,7 @@ BID_APIS = [
 ]
 BID_OPS = {"cnstwk": ("공사", "getBidPblancListInfoCnstwkPPSSrch"), "servc": ("용역", "getBidPblancListInfoServcPPSSrch")}
 AWARD_SEARCH_OPS = {"cnstwk": "getScsbidListSttusCnstwkPPSSrch", "servc": "getScsbidListSttusServcPPSSrch"}
-WINDOW_DAYS = 7
+WINDOW_DAYS = 6       # 조달청은 7일 꽉 찬 구간을 안 받는 것으로 보여 6일씩 나눠 묻는다
 MAX_PAGES = 5          # 7일 한 구간에 100건씩 최대 5쪽 (산림 공고는 보통 훨씬 적다)
 _CACHE: dict = {}      # 같은 조건을 10분 안에 다시 찾으면 다시 묻지 않는다 (하루 호출 수 제한)
 
@@ -251,7 +251,10 @@ def _region_stem(region: str) -> str:
 
 
 def _raw_text(it: dict, *parts: str) -> str:
-    return " ".join(str(v) for k, v in it.items() if v and any(p.lower() in k.lower() for p in parts))
+    """이름(…Nm)·목록 항목만 모은다. Y/N 같은 표시값은 뺀다."""
+    return " ".join(str(v) for k, v in it.items()
+                    if v and str(v).strip() not in ("Y", "N") and any(p.lower() in k.lower() for p in parts)
+                    and (k.endswith(("Nm", "List")) or not k.endswith(("Yn", "Cd", "No", "Sno")))).strip()
 
 
 def _detail(base: str, op: str, it: dict, key: str) -> list[dict]:
@@ -358,8 +361,11 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
             if with_ind and ind:  # 업종(종목): 숫자면 업종코드, 글자면 업종명
                 p["indstrytyCd" if ind.isdigit() else "indstrytyNm"] = ind
             return _paged(base, op + sfx, {a: b for a, b in p.items() if b is not None}, key)
-        with ThreadPoolExecutor(max_workers=min(len(wins), 5)) as ex:  # 7일 구간들을 동시에 묻는다
+        with ThreadPoolExecutor(max_workers=min(len(wins), 5)) as ex:  # 구간들을 동시에 묻는다
             results = list(ex.map(one, wins))
+        if any(not r for r in results) and any(results):
+            steps.append(f"{kind} 구간별 건수(최근→과거): " + ", ".join(
+                f"{w[0][4:6]}/{w[0][6:8]}~{w[1][4:6]}/{w[1][6:8]} {len(r)}" for w, r in zip(wins, results)))
         for items in results:
             if items:
                 _save_sample(op + sfx, items[0])
@@ -415,8 +421,6 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
                         got = {kk: v for kk, v in got.items() if _industry_ok(base, sfx, v["_raw"], ind, key, budget)}
                         steps.append(f"{kname}: 업종 {ind} 확인 {before}건 → {len(got)}건")
                 notes.update(got)
-            if not notes and relaxed:
-                notes, region_relaxed = relaxed, True
             if derr:
                 steps.append(f"참가 지역 조회 실패 {len(derr)}건: {derr[0][:80]}")
             if budget[0] <= 0:
