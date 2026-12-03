@@ -96,6 +96,7 @@ jobs:
           $sig = Get-AuthenticodeSignature packaging\MicrosoftEdgeWebview2Setup.exe
           if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "Microsoft") { throw "WebView2 설치기 서명 확인 실패" }
           $ver = python -c "import boundary_mark; print(boundary_mark.__version__)"
+          "APP_VER=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           & $iscc "/DAppVersion=$ver" packaging\installer.iss
           if ($LASTEXITCODE -ne 0) { throw "설치 파일 만들기 실패" }
           Get-ChildItem installer
@@ -117,6 +118,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: forest-suite-setup
+          name: forest-suite-setup-${{ env.APP_VER }}
           path: forest-gpx/app/installer/*.exe
           retention-days: 90
