@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- 글꼴은 인터넷이 없어도 화면이 멈추지 않도록 비동기로 불러온다 -->
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -75,6 +76,11 @@
 
   <section class="sheet-wrap" aria-label="도면 미리보기">
     <div class="toolbar">
+      <div class="seg" role="group" aria-label="보기" id="viewSeg">
+        <button type="button" aria-pressed="true" data-view="drawing">도면</button>
+        <button type="button" aria-pressed="false" data-view="map" disabled title="좌표계가 정해지면 지도로 볼 수 있습니다">지도</button>
+      </div>
+      <label class="basesel" id="baseWrap" hidden><span class="vh">배경지도</span><select id="baseSel" aria-label="배경지도"></select></label>
       <div class="seg" role="group" aria-label="표시 레이어">
         <button type="button" aria-pressed="true" data-layer="cadastre">지적</button>
         <button type="button" aria-pressed="true" data-layer="labels">지번</button>
@@ -161,6 +167,17 @@
     <p class="also">키는 이 PC의 사용자 폴더에만 저장됩니다.</p>
     <label class="field">API 키<input id="vkey" name="vkey" autocomplete="off" spellcheck="false"></label>
     <label class="field">등록한 서비스 URL (도메인)<input id="vdomain" name="vdomain" autocomplete="off" spellcheck="false" placeholder="예: http://localhost"></label>
+    <h2>구글 위성지도 (Google Maps Platform)</h2>
+    <label class="field">API 키 (Map Tiles API 사용 설정)<input id="gkey" name="gkey" autocomplete="off" spellcheck="false"></label>
+    <p class="also">경계추출 지도에서 '구글 위성'을 쓸 때만 필요합니다. 발급 방법은 아래 '키 발급 방법'을 보세요.</p>
+    <details class="howto"><summary>키 발급 방법</summary><ol>
+      <li>console.cloud.google.com 에 구글 계정으로 로그인 → 위쪽 프로젝트 선택 → <b>새 프로젝트</b> (예: 산림사업통합)</li>
+      <li>왼쪽 메뉴 <b>결제</b>에서 결제 계정(카드)을 연결 (월 무료 사용량 안에서는 요금이 나오지 않음)</li>
+      <li><b>API 및 서비스 → 라이브러리</b>에서 <b>Map Tiles API</b> 검색 → <b>사용</b></li>
+      <li><b>API 및 서비스 → 사용자 인증 정보 → 사용자 인증 정보 만들기 → API 키</b></li>
+      <li>만든 키의 <b>API 제한사항</b>에서 '키 제한' → Map Tiles API 만 체크 → 저장</li>
+      <li>키(AIza로 시작)를 위 칸에 붙여 넣고 저장 → 연결 시험</li>
+    </ol></details>
     <h2>나라장터 (공공데이터포털)</h2>
     <label class="field">서비스키 (일반 인증키)<input id="kkey" name="kkey" autocomplete="off" spellcheck="false"></label>
     <p class="also" id="settingsMsg" role="status" aria-live="polite"></p>
@@ -173,6 +190,7 @@
 </dialog>
 
 <div class="toast" role="status" aria-live="polite" id="toast"></div>
+<script src="vendor/leaflet/leaflet.js"></script>
 <script src="photos.js"></script>
 <script src="bids.js"></script>
 <script src="app.js"></script>

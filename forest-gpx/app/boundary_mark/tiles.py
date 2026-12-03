@@ -1,0 +1,190 @@
+"""지도 타일 중계: 브이월드(일반·위성·지적)와 구글 위성(Map Tiles API).
+
+화면(지도)은 이 PC 의 내부 서버에 타일을 달라고 하고, 내부 서버가 키를 붙여 받아 온다.
+- 키가 화면 코드에 드러나지 않는다.
+- 브이월드 키에 등록한 도메인을 Referer/ domain 으로 붙여 준다.
+- 브이월드 타일은 PC 에 30일 보관해 같은 곳을 다시 볼 때 빠르다. (구글 타일은 약관상 응답의 캐시 기간만 브라우저가 보관)
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+CACHE = Path.home() / ".boundary_mark" / "tiles"
+CACHE_DAYS = 30
+GOOGLE_KEYFILE = Path.home() / ".boundary_mark" / "google.key"
+VW_LAYERS = {"Base": "png", "Satellite": "jpeg", "Hybrid": "png", "gray": "png", "midnight": "png"}
+UA = "forest-suite/1.0"
+
+
+class TileError(RuntimeError):
+    def __init__(self, status: int, msg: str):
+        super().__init__(msg)
+        self.status = status
+
+
+def _fetch(url: str, headers: dict | None = None, data: bytes | None = None, timeout: float = 20) -> tuple[bytes, str, dict]:
+    req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, **(headers or {})}, method="POST" if data else "GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read(), r.headers.get("Content-Type", ""), dict(r.headers)
+    except urllib.error.HTTPError as e:
+        body = e.read()[:300].decode("utf-8", "replace")
+        raise TileError(e.code, f"지도 서버 응답 {e.code}: {body}")
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise TileError(502, f"지도 서버에 연결하지 못했습니다: {getattr(e, 'reason', e)}")
+
+
+def _cached(path: Path, make) -> bytes:
+    if path.exists() and time.time() - path.stat().st_mtime < CACHE_DAYS * 86400:
+        return path.read_bytes()
+    data = make()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + ".part")
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+    return data
+
+
+def _vw_key() -> tuple[str, str]:
+    from .vworld import load_key
+    key, domain = load_key()
+    if not key:
+        raise TileError(400, "브이월드 키가 없습니다. 설정에서 넣어 주세요.")
+    return key, domain or "http://localhost"
+
+
+def _image_or_error(data: bytes, ctype: str) -> bytes:
+    # 브이월드는 키·도메인 오류를 그림 대신 XML/JSON 글로 돌려준다
+    if not ctype.startswith("image/") and not data[:4] in (b"\x89PNG", b"\xff\xd8\xff\xe0", b"\xff\xd8\xff\xe1", b"\xff\xd8\xff\xdb"):
+        raise TileError(502, "브이월드 오류: " + data[:200].decode("utf-8", "replace"))
+    return data
+
+
+# ---------- 브이월드 배경지도 (WMTS) ----------
+def vworld_tile(layer: str, z: int, y: int, x: int) -> tuple[bytes, str]:
+    if layer not in VW_LAYERS:
+        raise TileError(404, "없는 지도 종류입니다.")
+    ext = VW_LAYERS[layer]
+    key, domain = _vw_key()
+
+    def make():
+        url = f"https://api.vworld.kr/req/wmts/1.0.0/{key}/{layer}/{z}/{y}/{x}.{ext}"
+        data, ctype, _ = _fetch(url, {"Referer": domain})
+        return _image_or_error(data, ctype)
+    return _cached(CACHE / "vworld" / layer / str(z) / str(x) / f"{y}.{ext}", make), f"image/{ext}"
+
+
+# ---------- 브이월드 연속지적도 (WMS) ----------
+def _bbox3857(z: int, x: int, y: int) -> tuple[float, float, float, float]:
+    n = 2 ** z
+    R = 6378137.0
+    size = 2 * math.pi * R / n
+    minx = -math.pi * R + x * size
+    maxy = math.pi * R - y * size
+    return minx, maxy - size, minx + size, maxy
+
+
+def cadastral_tile(z: int, x: int, y: int, labels: bool) -> tuple[bytes, str]:
+    """지적 경계선(labels=False) 또는 경계선+지번(labels=True). 512px 로 받아 화면에서 또렷하게."""
+    key, domain = _vw_key()
+    styles = "lp_pa_cbnd_bubun,lp_pa_cbnd_bonbun" if labels else "lp_pa_cbnd_bubun_line,lp_pa_cbnd_bonbun_line"
+
+    def make():
+        q = urllib.parse.urlencode({
+            "SERVICE": "WMS", "REQUEST": "GetMap", "VERSION": "1.3.0",
+            "LAYERS": "lp_pa_cbnd_bubun,lp_pa_cbnd_bonbun", "STYLES": styles,
+            "CRS": "EPSG:900913", "BBOX": ",".join(f"{v:.3f}" for v in _bbox3857(z, x, y)),
+            "WIDTH": 512, "HEIGHT": 512, "FORMAT": "image/png", "TRANSPARENT": "true",
+            "EXCEPTIONS": "text/xml", "key": key, "domain": domain})
+        data, ctype, _ = _fetch("https://api.vworld.kr/req/wms?" + q, {"Referer": domain})
+        return _image_or_error(data, ctype)
+    return _cached(CACHE / "cadastral" / ("lbl" if labels else "line") / str(z) / str(x) / f"{y}.png", make), "image/png"
+
+
+# ---------- 구글 위성 (Google Maps Platform · Map Tiles API, 2D 타일) ----------
+_G = {"session": None, "expiry": 0.0, "lock": threading.Lock()}
+
+
+def load_google_key() -> str | None:
+    k = os.environ.get("GOOGLE_MAPS_KEY")
+    if k:
+        return k.strip()
+    try:
+        t = GOOGLE_KEYFILE.read_text(encoding="utf-8").split()
+        return t[0] if t else None
+    except OSError:
+        return None
+
+
+def save_google_key(key: str) -> None:
+    GOOGLE_KEYFILE.parent.mkdir(parents=True, exist_ok=True)
+    GOOGLE_KEYFILE.write_text(key.strip() + "\n", encoding="utf-8")
+    try:
+        os.chmod(GOOGLE_KEYFILE, 0o600)
+    except OSError:
+        pass
+    _G["session"] = None
+
+
+def _google_session(key: str) -> str:
+    with _G["lock"]:
+        if _G["session"] and time.time() < _G["expiry"] - 3600:
+            return _G["session"]
+        body = json.dumps({"mapType": "satellite", "language": "ko-KR", "region": "KR"}).encode()
+        data, _, _ = _fetch("https://tile.googleapis.com/v1/createSession?key=" + urllib.parse.quote(key),
+                            {"Content-Type": "application/json"}, data=body)
+        r = json.loads(data)
+        _G["session"] = r["session"]
+        try:
+            _G["expiry"] = float(r.get("expiry", 0)) or time.time() + 86400
+        except (TypeError, ValueError):
+            _G["expiry"] = time.time() + 86400
+        return _G["session"]
+
+
+def google_tile(z: int, x: int, y: int) -> tuple[bytes, str, str]:
+    key = load_google_key()
+    if not key:
+        raise TileError(400, "구글 지도 API 키가 없습니다. 설정에서 넣어 주세요.")
+    s = _google_session(key)
+    try:
+        data, ctype, h = _fetch(f"https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session={s}&key={urllib.parse.quote(key)}")
+    except TileError as e:
+        if e.status in (400, 401, 403):  # 세션이 끝났으면 한 번 새로
+            _G["session"] = None
+            s = _google_session(key)
+            data, ctype, h = _fetch(f"https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session={s}&key={urllib.parse.quote(key)}")
+        else:
+            raise
+    return data, ctype or "image/jpeg", h.get("Cache-Control", "max-age=86400")
+
+
+def google_attribution(z: int, north: float, south: float, east: float, west: float) -> str:
+    """화면에 꼭 보여야 하는 구글 저작권 문구 (보이는 범위마다 다름)."""
+    key = load_google_key()
+    if not key:
+        return ""
+    s = _google_session(key)
+    q = urllib.parse.urlencode({"session": s, "key": key, "zoom": z, "north": north, "south": south, "east": east, "west": west})
+    data, _, _ = _fetch("https://tile.googleapis.com/tile/v1/viewport?" + q)
+    return json.loads(data).get("copyright", "")
+
+
+def google_test() -> str:
+    key = load_google_key()
+    if not key:
+        return "구글 키 없음"
+    _G["session"] = None
+    _google_session(key)
+    return "구글 위성 지도 연결 성공"

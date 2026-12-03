@@ -450,3 +450,20 @@ a.card:active { transform: scale(0.99); }
 .file-prog li[data-st="failed"] .dot { background: var(--bad, #b3412e); }
 @keyframes pulse { from { opacity: 0.35; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .file-prog li[data-st="reading"] .dot { animation: none; } }
+/* 도면 보기 확대·이동 */
+#svg { cursor: grab; touch-action: none; }
+#svg.grabbing { cursor: grabbing; }
+.layer[data-name="labels"].dense { display: none; }
+.coord .mini { margin-left: 4px; }
+/* 지도 */
+.basesel select { font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid var(--rule); border-radius: var(--r-1); background: var(--sheet); color: var(--ink); }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.map { background: #1d2420; }
+.map .leaflet-tile { image-rendering: auto; }
+.map-note { position: absolute; z-index: 800; left: 50%; top: 12px; transform: translateX(-50%); padding: 6px 12px; border-radius: var(--r-1);
+  background: rgba(20, 26, 22, 0.78); color: #fff; font-size: 12.5px; pointer-events: none; }
+.leaflet-container { font-family: var(--font-sans); }
+.leaflet-tooltip { font-size: 12.5px; }
+.howto { font-size: 13px; color: var(--ink-2); margin: 0 0 12px; }
+.howto summary { cursor: pointer; color: var(--ink); }
+.howto ol { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }

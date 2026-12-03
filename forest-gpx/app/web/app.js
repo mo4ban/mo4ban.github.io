@@ -67,7 +67,7 @@
 
   async function openFile(f) {
     if (!/\.(dwg|dxf)$/i.test(f.name)) { toast('DWG 또는 DXF 파일만 열 수 있습니다.'); return; }
-    state.report = null; state.preview = null;
+    state.report = null; state.preview = null; state.epsg = null; state.view = 'drawing';
     ['pick', 'dxf', 'crs', 'jibun', 'gpx'].forEach((s) => setStep(s, 'todo'));
     show(drop, false); show(svg, false); show($('#map'), false); show($('#coord'), false); show($('#busy'), true);
     $('#busyMsg').textContent = '도면을 올리는 중';
@@ -173,42 +173,116 @@
     } catch (e) { toast(e.message); }
   }
 
+  // ---------- 도면 보기: 휠 확대(마우스 위치 기준, 부드럽게), 끌어서 이동, 두 번 눌러 확대 ----------
+  const VB = { cur: null, goal: null, full: null, raf: 0 };
   function draw(pv) {
-    show($('#map'), false); show($('#sheet'), false);
+    show($('#sheet'), false);
     svg.innerHTML = '';
     if (!pv.rings.length) { show(svg, false); return; }
     const [x0, y0, x1, y1] = pv.view;
-    const w = x1 - x0, h = y1 - y0;
-    svg.setAttribute('viewBox', x0 + ' ' + (-y1) + ' ' + w + ' ' + h);
+    VB.full = [x0, -y1, x1 - x0, y1 - y0];
+    if (!VB.keep) VB.cur = VB.goal = VB.full.slice();
+    VB.keep = false;
     svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
     const pts = (a) => a.map((p) => p[0] + ',' + (-p[1])).join(' ');
     const g = (name) => { const e = document.createElementNS(NS, 'g'); e.setAttribute('class', 'layer'); e.dataset.name = name; svg.appendChild(e); return e; };
     const gc = g('cadastre');
     pv.parcels.forEach((p) => { const e = document.createElementNS(NS, 'polygon'); e.setAttribute('points', pts(p)); e.setAttribute('class', 'parcel'); gc.appendChild(e); });
     const gl = g('labels');
-    const fs = Math.max(w, h) / 90;
-    pv.labels.forEach((l) => { const t = document.createElementNS(NS, 'text'); t.setAttribute('x', l.x); t.setAttribute('y', -l.y); t.setAttribute('font-size', fs); t.setAttribute('class', 'label'); t.textContent = l.t; gl.appendChild(t); });
+    pv.labels.forEach((l) => { const t = document.createElementNS(NS, 'text'); t.setAttribute('x', l.x); t.setAttribute('y', -l.y); t.setAttribute('class', 'label'); t.textContent = l.t; gl.appendChild(t); });
     const gb = g('boundary');
     pv.rings.forEach((r, i) => {
       const e = document.createElementNS(NS, 'polygon');
       e.setAttribute('points', pts(r.pts)); e.setAttribute('class', 'bnd drawing'); e.setAttribute('pathLength', '1');
       e.style.animationDelay = Math.min(i * 60, 600) + 'ms';
-      e.style.strokeWidth = (Math.max(w, h) / 320).toFixed(3); // 도면 단위 굵기 (선 그리기 애니메이션과 함께 쓰려고)
       const t = document.createElementNS(NS, 'title'); t.textContent = '구역 ' + (i + 1) + ': ' + r.ha + 'ha (' + r.layer + ')'; e.appendChild(t);
       gb.appendChild(e);
     });
-    document.querySelectorAll('.seg button').forEach((b) => { const L = svg.querySelector('.layer[data-name="' + b.dataset.layer + '"]'); if (L) L.dataset.hidden = String(b.getAttribute('aria-pressed') !== 'true'); });
-    show(svg, true);
-    const c = $('#coord');
-    c.innerHTML = '<span>동 <span class="num">' + Math.round((x0 + x1) / 2).toLocaleString() + '</span></span><span>북 <span class="num">' + Math.round((y0 + y1) / 2).toLocaleString() + '</span></span><span>폭 <span class="num">' + Math.round(w).toLocaleString() + 'm</span></span>';
-    show(c, true);
+    syncLayerToggles();
+    applyVB();
+    applyView();
   }
-  document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => {
-    const on = b.getAttribute('aria-pressed') !== 'true';
-    b.setAttribute('aria-pressed', String(on));
-    const L = svg.querySelector('.layer[data-name="' + b.dataset.layer + '"]');
-    if (L) L.dataset.hidden = String(!on);
+  // 화면 1px 이 도면에서 몇 m 인지 (preserveAspectRatio meet 기준)
+  function unitPerPx(vb) { const r = svg.getBoundingClientRect(); return Math.max(vb[2] / Math.max(r.width, 1), vb[3] / Math.max(r.height, 1)); }
+  function applyVB() {
+    const v = VB.cur; if (!v) return;
+    svg.setAttribute('viewBox', v.join(' '));
+    if (!svg.getBoundingClientRect().width) return; // 숨겨져 있으면 굵기·글자는 보일 때 맞춘다
+    const u = unitPerPx(v);
+    svg.querySelectorAll('.bnd').forEach((e) => { e.style.strokeWidth = (2.6 * u).toFixed(4); });
+    const gl = svg.querySelector('.layer[data-name="labels"]');
+    if (gl) {
+      gl.setAttribute('font-size', (12 * u).toFixed(4));
+      // 지번 글자가 너무 빽빽하면 숨긴다 (확대하면 나타남)
+      const n = (state.preview && state.preview.labels.length) || 0;
+      const frac = Math.min(1, (v[2] * v[3]) / (VB.full[2] * VB.full[3]));
+      const dense = n * frac / Math.max(1, svg.getBoundingClientRect().width * svg.getBoundingClientRect().height / 1e6) > 220;
+      gl.classList.toggle('dense', dense);
+    }
+    const c = $('#coord');
+    c.innerHTML = '<span>동 <span class="num">' + Math.round(v[0] + v[2] / 2).toLocaleString() + '</span></span><span>북 <span class="num">' + Math.round(-(v[1] + v[3] / 2)).toLocaleString() + '</span></span><span>폭 <span class="num">' + Math.round(v[2]).toLocaleString() + 'm</span></span>' +
+      '<button class="mini" type="button" id="fitBtn">전체 보기</button>';
+    $('#fitBtn').addEventListener('click', () => animateTo(VB.full.slice()));
+  }
+  function animateTo(goal) {
+    VB.goal = goal;
+    if (VB.raf) return;
+    const step = () => {
+      const c = VB.cur, g = VB.goal; let done = true;
+      for (let i = 0; i < 4; i++) { const d = g[i] - c[i]; if (Math.abs(d) > Math.abs(g[2]) * 1e-4) { c[i] += d * 0.22; done = false; } else c[i] = g[i]; }
+      applyVB();
+      VB.raf = done ? 0 : requestAnimationFrame(step);
+    };
+    VB.raf = requestAnimationFrame(step);
+  }
+  function svgPoint(ev, vb) {
+    const r = svg.getBoundingClientRect(); const u = unitPerPx(vb);
+    const ox = (r.width - vb[2] / u) / 2, oy = (r.height - vb[3] / u) / 2; // meet 여백
+    return [vb[0] + (ev.clientX - r.left - ox) * u, vb[1] + (ev.clientY - r.top - oy) * u];
+  }
+  function zoomAt(ev, factor) {
+    const g = VB.goal.slice(); const [px, py] = svgPoint(ev, g);
+    const w = Math.min(Math.max(g[2] * factor, 5), VB.full[2] * 8);
+    const k = w / g[2];
+    animateTo([px - (px - g[0]) * k, py - (py - g[1]) * k, g[2] * k, g[3] * k]);
+  }
+  svg.addEventListener('wheel', (e) => { if (!VB.goal) return; e.preventDefault(); zoomAt(e, Math.exp(e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0018))); }, { passive: false });
+  svg.addEventListener('dblclick', (e) => { if (VB.goal) zoomAt(e, e.shiftKey ? 2 : 0.5); });
+  let dragFrom = null;
+  svg.addEventListener('pointerdown', (e) => { if (!VB.goal || e.button !== 0) return; dragFrom = { x: e.clientX, y: e.clientY, vb: VB.goal.slice() }; svg.setPointerCapture(e.pointerId); svg.classList.add('grabbing'); });
+  svg.addEventListener('pointermove', (e) => {
+    if (!dragFrom) return;
+    const u = unitPerPx(dragFrom.vb); const v = dragFrom.vb;
+    VB.goal = VB.cur = [v[0] - (e.clientX - dragFrom.x) * u, v[1] - (e.clientY - dragFrom.y) * u, v[2], v[3]];
+    applyVB();
+  });
+  const endDrag = () => { dragFrom = null; svg.classList.remove('grabbing'); };
+  svg.addEventListener('pointerup', endDrag); svg.addEventListener('pointercancel', endDrag);
+  window.addEventListener('resize', () => { if (VB.cur) applyVB(); });
+
+  function layerOn(name) { const b = document.querySelector('.seg button[data-layer="' + name + '"]'); return !b || b.getAttribute('aria-pressed') === 'true'; }
+  function syncLayerToggles() {
+    ['cadastre', 'labels', 'boundary'].forEach((n) => { const L = svg.querySelector('.layer[data-name="' + n + '"]'); if (L) L.dataset.hidden = String(!layerOn(n)); });
+    if (geo.map) syncGeoLayers();
+  }
+  document.querySelectorAll('.seg button[data-layer]').forEach((b) => b.addEventListener('click', () => {
+    b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+    syncLayerToggles();
   }));
+  // 도면 / 지도 보기 바꾸기
+  document.querySelectorAll('#viewSeg button').forEach((b) => b.addEventListener('click', () => { if (!b.disabled) { state.view = b.dataset.view; applyView(); } }));
+  function applyView() {
+    const canMap = !!state.epsg;
+    const mb = document.querySelector('#viewSeg button[data-view="map"]');
+    mb.disabled = !canMap;
+    if (!canMap && state.view === 'map') state.view = 'drawing';
+    document.querySelectorAll('#viewSeg button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.view === (state.view || 'drawing'))));
+    const onMap = state.view === 'map';
+    $('#baseWrap').hidden = !onMap;
+    if (!state.preview || !state.preview.rings.length) return;
+    show(svg, !onMap); show($('#coord'), !onMap);
+    if (onMap) showGeo(); else { show($('#map'), false); applyVB(); }
+  }
 
   // ---------- 3~6. 점검 ----------
   async function runCheck(epsg) {
@@ -288,8 +362,9 @@
     panel.querySelectorAll('.crs button').forEach((bt) => bt.addEventListener('click', () => runCheck(Number(bt.dataset.epsg))));
     $('#showMap').addEventListener('click', () => showMap(cands, crs.epsg));
     const rr = $('#rerun'); if (rr) rr.addEventListener('click', () => runCheck(crs.epsg));
+    state.epsg = crs['확정'] ? crs.epsg : null;
     if (!crs['확정']) showMap(cands, null);
-    else if (state.preview) draw(state.preview);
+    else if (state.preview) { state.view = 'map'; VB.keep = true; draw(state.preview); }
   }
 
   // ---------- 화면 이동 (홈 / 사업분석 / 경계추출 / 준공사진 / 입찰정보) ----------
@@ -776,48 +851,130 @@
     if (r.report) { refreshPreview().then(() => renderReport(r.report)); } else { renderPick(); refreshPreview(); }
   }
 
-  // ---------- 좌표계 후보 지도 (Leaflet, 필요할 때만 불러옴) ----------
-  let leafletReady;
-  function loadLeaflet() {
-    if (leafletReady) return leafletReady;
-    leafletReady = new Promise((res, rej) => {
-      const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'; document.head.appendChild(css);
-      const s = document.createElement('script'); s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'; s.onload = res; s.onerror = () => rej(new Error('지도 라이브러리를 불러오지 못했습니다.')); document.head.appendChild(s);
-    });
-    return leafletReady;
-  }
-  let map;
-  async function showMap(cands, chosen) {
-    try { await loadLeaflet(); } catch (e) { toast(e.message); return; }
-    const el = $('#map'); show(el, true); show(svg, false); show($('#coord'), false);
-    if (!map) {
-      map = L.map(el, { zoomControl: true });
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; OpenStreetMap' }).addTo(map);
+  // ---------- 지도 (Leaflet): 배경 = 브이월드 위성·일반 / 구글 위성, 위에 브이월드 연속지적도와 사업 경계 ----------
+  const geo = { map: null, base: null, bases: {}, cad: null, cadLbl: null, hyb: null, bnd: null, marks: null, settings: null, gAttr: '' };
+  async function ensureMap() {
+    if (!geo.settings) { try { geo.settings = await api('/api/settings'); } catch (e) { geo.settings = {}; } }
+    const el = $('#map');
+    if (geo.map) return geo.map;
+    // 구글어스처럼: 휠 한 칸에 반 단계씩 부드럽게, 마우스 위치를 중심으로, 끌고 놓으면 미끄러지듯
+    const m = L.map(el, { zoomControl: true, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, wheelDebounceTime: 20,
+      inertia: true, inertiaDeceleration: 2600, easeLinearity: 0.2, maxZoom: 21, minZoom: 6, worldCopyJump: false, preferCanvas: false });
+    m.attributionControl.setPrefix(false);
+    L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(m);
+    const S = geo.settings;
+    const vw = (layer, ext, name) => L.tileLayer('/api/tiles/vworld/' + layer + '/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 21, attribution: '브이월드 (국토교통부)', name });
+    if (S.has_key) { geo.bases['브이월드 위성'] = vw('Satellite', 'jpeg'); geo.bases['브이월드 일반'] = vw('Base', 'png'); geo.bases['브이월드 회색'] = vw('gray', 'png'); }
+    if (S.has_google) {
+      geo.bases['구글 위성'] = L.tileLayer('/api/tiles/google/{z}/{x}/{y}', { maxNativeZoom: 21, maxZoom: 21 }); // 저작권 문구는 googleAttribution()
     }
-    map.eachLayer((l) => { if (l instanceof L.Marker) map.removeLayer(l); });
+    geo.bases['오픈스트리트맵'] = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxNativeZoom: 19, maxZoom: 21, attribution: '&copy; OpenStreetMap' });
+    if (S.has_key) {
+      geo.hyb = L.tileLayer('/api/tiles/vworld/Hybrid/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 21, opacity: 0.9 });
+      geo.cad = L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}', { minZoom: 15, maxNativeZoom: 19, maxZoom: 21, zIndex: 5 });
+      geo.cadLbl = L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?labels=1', { minZoom: 16, maxNativeZoom: 19, maxZoom: 21, zIndex: 6 });
+    }
+    geo.bnd = L.layerGroup().addTo(m); geo.marks = L.layerGroup().addTo(m);
+    const sel = $('#baseSel');
+    sel.innerHTML = Object.keys(geo.bases).map((n) => '<option>' + esc(n) + '</option>').join('');
+    let pick = null; try { pick = localStorage.getItem('fx.base'); } catch (e) { /* 무시 */ }
+    sel.value = geo.bases[pick] ? pick : Object.keys(geo.bases)[0];
+    sel.addEventListener('change', () => { setBase(sel.value); try { localStorage.setItem('fx.base', sel.value); } catch (e) { /* 무시 */ } });
+    geo.map = m; setBase(sel.value);
+    m.on('zoomend', () => { updateMapNote(); });
+    m.on('moveend', googleAttribution);
+    return m;
+  }
+  function setBase(name) {
+    const m = geo.map;
+    if (geo.base) m.removeLayer(geo.base);
+    geo.base = geo.bases[name]; geo.base.addTo(m); geo.base.bringToBack();
+    if (geo.hyb) { if (/위성/.test(name)) geo.hyb.addTo(m); else m.removeLayer(geo.hyb); }
+    googleAttribution();
+  }
+  let gAttrT;
+  function googleAttribution() {
+    clearTimeout(gAttrT);
+    const m = geo.map; if (!m || geo.base !== geo.bases['구글 위성']) { if (geo.gAttr) { m.attributionControl.removeAttribution(geo.gAttr); geo.gAttr = ''; } return; }
+    gAttrT = setTimeout(async () => {
+      const b = m.getBounds();
+      try {
+        const r = await api('/api/tiles/google-attribution?z=' + Math.round(m.getZoom()) + '&north=' + b.getNorth() + '&south=' + b.getSouth() + '&east=' + b.getEast() + '&west=' + b.getWest());
+        if (geo.gAttr) m.attributionControl.removeAttribution(geo.gAttr);
+        geo.gAttr = 'Google' + (r.copyright ? ' · ' + esc(r.copyright) : ''); m.attributionControl.addAttribution(geo.gAttr);
+      } catch (e) { /* 무시 */ }
+    }, 400);
+  }
+  function syncGeoLayers() {
+    const m = geo.map; if (!m) return;
+    const tog = (layer, on) => { if (!layer) return; if (on) layer.addTo(m); else m.removeLayer(layer); };
+    tog(geo.cad, layerOn('cadastre') && !layerOn('labels'));
+    tog(geo.cadLbl, layerOn('labels'));
+    tog(geo.bnd, layerOn('boundary'));
+    updateMapNote();
+  }
+  function updateMapNote() {
+    const m = geo.map; if (!m) return;
+    let t = '';
+    if (!geo.settings.has_key) t = '브이월드 키를 설정에 넣으면 위성지도와 실제 지적도가 나옵니다.';
+    else if ((layerOn('cadastre') || layerOn('labels')) && m.getZoom() < (layerOn('labels') ? 16 : 15)) t = '더 확대하면 브이월드 지적' + (layerOn('labels') ? '·지번' : '') + '이 보입니다.';
+    let n = $('#mapNote');
+    if (!n) { n = document.createElement('div'); n.id = 'mapNote'; n.className = 'map-note'; $('#map').appendChild(n); }
+    n.textContent = t; n.hidden = !t;
+  }
+  async function showGeo() {
+    const el = $('#map'); show(el, true);
+    try { await ensureMap(); } catch (e) { toast(e.message); return; }
+    let pv = state.preview;
+    if (!pv.geo || pv.geo.epsg !== state.epsg) {
+      try {
+        pv = await api('/api/jobs/' + state.id + '/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ boundary: state.sel.boundary, cadastre: [], jibun_text: [], epsg: state.epsg }) });
+        state.preview.geo = pv.geo;
+      } catch (e) { toast(e.message); return; }
+    }
+    const G = state.preview.geo;
+    geo.bnd.clearLayers(); geo.marks.clearLayers();
+    const all = [];
+    G.rings.forEach((r, i) => {
+      const poly = L.polygon([r.pts].concat(r.holes || []), { color: '#E4572E', weight: 3, opacity: 1, fillColor: '#E4572E', fillOpacity: 0.08, lineJoin: 'round' });
+      poly.bindTooltip('구역 ' + (i + 1) + ': ' + r.ha + 'ha', { sticky: true, direction: 'top' });
+      poly.addTo(geo.bnd); all.push(...r.pts);
+    });
+    syncGeoLayers();
+    geo.map.invalidateSize();
+    if (all.length && state.geoFitFor !== state.id + ':' + state.epsg) { geo.map.fitBounds(all, { padding: [40, 40], maxZoom: 17, animate: false }); state.geoFitFor = state.id + ':' + state.epsg; }
+  }
+  // 좌표계 후보 두 곳을 지도에 찍고 고르게 한다
+  async function showMap(cands, chosen) {
+    state.view = 'map';
+    const el = $('#map'); show(el, true); show(svg, false); show($('#coord'), false); $('#baseWrap').hidden = false;
+    try { await ensureMap(); } catch (e) { toast(e.message); return; }
+    geo.marks.clearLayers();
     const pts = cands.map((c) => {
-      const m = L.marker([c.lat, c.lon], { title: 'EPSG:' + c.epsg }).addTo(map);
-      m.bindPopup('<b>EPSG:' + c.epsg + '</b><br>' + esc(c['이름']) + '<br><button type="button" data-pick="' + c.epsg + '">이 위치가 사업지입니다</button>');
-      m.on('popupopen', (ev) => { const bt = ev.popup.getElement().querySelector('button[data-pick]'); if (bt) bt.addEventListener('click', () => { map.closePopup(); runCheck(c.epsg); }); });
-      if (chosen === c.epsg) m.openPopup();
+      const mk = L.marker([c.lat, c.lon], { title: 'EPSG:' + c.epsg }).addTo(geo.marks);
+      mk.bindPopup('<b>EPSG:' + c.epsg + '</b><br>' + esc(c['이름']) + '<br><button type="button" data-pick="' + c.epsg + '">이 위치가 사업지입니다</button>');
+      mk.on('popupopen', (ev) => { const bt = ev.popup.getElement().querySelector('button[data-pick]'); if (bt) bt.addEventListener('click', () => { geo.map.closePopup(); runCheck(c.epsg); }); });
+      if (chosen === c.epsg) mk.openPopup();
       return [c.lat, c.lon];
     });
-    setTimeout(() => { map.invalidateSize(); map.fitBounds(pts, { padding: [60, 60], maxZoom: 9 }); }, 50);
+    setTimeout(() => { geo.map.invalidateSize(); geo.map.fitBounds(pts, { padding: [60, 60], maxZoom: 9 }); }, 50);
     toast('표시된 두 위치 중 실제 사업지를 눌러 고르세요.');
   }
 
   // ---------- 설정 ----------
   const dlg = $('#settings');
   $('#settingsBtn').addEventListener('click', async () => {
-    try { const s = await api('/api/settings'); $('#vdomain').value = s.domain || ''; $('#vkey').placeholder = s.has_key ? '저장됨 (끝자리 ' + s.key_tail + ')' : '브이월드에서 발급받은 키'; $('#kkey').placeholder = s.has_koneps ? '저장됨 (끝자리 ' + s.koneps_tail + ')' : '공공데이터포털 일반 인증키'; } catch (e) { /* 서버가 없어도 창은 연다 */ }
+    try { const s = await api('/api/settings'); $('#vdomain').value = s.domain || ''; $('#vkey').placeholder = s.has_key ? '저장됨 (끝자리 ' + s.key_tail + ')' : '브이월드에서 발급받은 키'; $('#kkey').placeholder = s.has_koneps ? '저장됨 (끝자리 ' + s.koneps_tail + ')' : '공공데이터포털 일반 인증키'; $('#gkey').placeholder = s.has_google ? '저장됨 (끝자리 ' + s.google_tail + ')' : 'AIza로 시작하는 키'; } catch (e) { /* 서버가 없어도 창은 연다 */ }
     $('#settingsMsg').textContent = '';
     dlg.showModal();
   });
   $('#saveKey').addEventListener('click', async () => {
-    const key = $('#vkey').value.trim(); const kk = $('#kkey').value.trim();
-    if (!key && !kk) { $('#settingsMsg').textContent = '키를 입력하세요.'; return; }
-    await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ vworld_key: key, vworld_domain: $('#vdomain').value, koneps_key: kk }) });
-    $('#vkey').value = ''; $('#kkey').value = ''; $('#settingsMsg').textContent = '저장했습니다. 연결 시험을 눌러 확인하세요.';
+    const key = $('#vkey').value.trim(); const kk = $('#kkey').value.trim(); const gk = $('#gkey').value.trim();
+    if (!key && !kk && !gk) { $('#settingsMsg').textContent = '키를 입력하세요.'; return; }
+    await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ vworld_key: key, vworld_domain: $('#vdomain').value, koneps_key: kk, google_key: gk }) });
+    $('#vkey').value = ''; $('#kkey').value = ''; $('#gkey').value = '';
+    if (geo.map) { geo.map.remove(); Object.assign(geo, { map: null, base: null, bases: {}, cad: null, cadLbl: null, hyb: null, settings: null, gAttr: '' }); if (state.view === 'map') applyView(); } $('#settingsMsg').textContent = '저장했습니다. 연결 시험을 눌러 확인하세요.';
   });
   $('#testKey').addEventListener('click', async () => {
     $('#settingsMsg').textContent = '브이월드에 연결하는 중';

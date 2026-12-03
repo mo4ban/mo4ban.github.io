@@ -17,7 +17,7 @@ import zipfile
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from shapely.ops import unary_union
@@ -172,6 +172,7 @@ class PreviewReq(BaseModel):
     boundary: list[str]
     cadastre: list[str] = []
     jibun_text: list[str] = []
+    epsg: int | None = None   # 좌표계를 알면 지도에 얹을 경위도 경계도 같이 준다
 
 
 def _xy(coords, step=1):
@@ -205,9 +206,17 @@ def preview(jid: str, req: PreviewReq):
                 break
     labels = [{"x": round(x, 1), "y": round(y, 1), "t": t} for L, x, y, t in drw.texts
               if L in req.jibun_text and view[0] <= x <= view[2] and view[1] <= y <= view[3]][:1500]
-    return {"view": view, "rings": [{"pts": _xy(r.track_xy()), "ha": str(ha_trunc(r.area)), "layer": r.layer}
-                                    for r in rings],
-            "total_ha": str(ha_trunc(U.area)), "parcels": parcels, "labels": labels, "notes": notes}
+    out = {"view": view, "rings": [{"pts": _xy(r.track_xy()), "ha": str(ha_trunc(r.area)), "layer": r.layer}
+                                   for r in rings],
+           "total_ha": str(ha_trunc(U.area)), "parcels": parcels, "labels": labels, "notes": notes}
+    if req.epsg:
+        from pyproj import Transformer
+        t = Transformer.from_crs(req.epsg, 4326, always_xy=True)
+        ll = lambda pts: [[round(la, 7), round(lo, 7)] for lo, la in (t.transform(x, y) for x, y in pts)]
+        out["geo"] = {"epsg": req.epsg,
+                      "rings": [{"pts": ll(r.track_xy()), "holes": [ll(h) for h in r.tracks()[1:]], "ha": str(ha_trunc(r.area)),
+                                 "layer": r.layer} for r in rings]}
+    return out
 
 
 # ---------- 점검 실행 ----------
@@ -601,6 +610,7 @@ class Settings(BaseModel):
     vworld_key: str = ""
     vworld_domain: str = ""
     koneps_key: str = ""
+    google_key: str = ""
 
 
 @app.get("/api/settings")
@@ -608,9 +618,11 @@ def get_settings():
     from .vworld import load_key
     key, domain = load_key()
     from .koneps import load_key as kk
+    from .tiles import load_google_key as gk
     k2 = kk()
     return {"has_key": bool(key), "key_tail": key[-4:] if key else "", "domain": domain,
-            "has_koneps": bool(k2), "koneps_tail": k2[-4:] if k2 else ""}
+            "has_koneps": bool(k2), "koneps_tail": k2[-4:] if k2 else "",
+            "has_google": bool(gk()), "google_tail": (gk() or "")[-4:]}
 
 
 @app.post("/api/settings")
@@ -618,6 +630,9 @@ def save_settings(s: Settings):
     if s.koneps_key.strip():
         from .koneps import save_key
         save_key(s.koneps_key)
+    if s.google_key.strip():
+        from .tiles import save_google_key
+        save_google_key(s.google_key)
     if not s.vworld_key.strip():  # 브이월드 키를 비워 보내면 기존 키 유지
         return get_settings()
     KEYFILE.parent.mkdir(parents=True, exist_ok=True)
@@ -631,11 +646,55 @@ def save_settings(s: Settings):
 
 @app.post("/api/settings/test")
 def test_settings():
+    from .tiles import TileError, google_test, load_google_key
     from .vworld import VWorldError, self_test
+    msgs, ok = [], True
     try:
-        return {"ok": True, "message": self_test(127.0, 37.5)}
+        msgs.append(self_test(127.0, 37.5))
     except VWorldError as e:
-        return {"ok": False, "message": str(e)}
+        msgs.append(str(e)); ok = False
+    if load_google_key():
+        try:
+            msgs.append(google_test())
+        except TileError as e:
+            msgs.append("구글: " + str(e)); ok = False
+    return {"ok": ok, "message": " / ".join(msgs)}
+
+
+# ---------- 지도 타일 (키는 여기서 붙인다) ----------
+def _tile(fn, *a):
+    from .tiles import TileError
+    try:
+        return fn(*a)
+    except TileError as e:
+        raise HTTPException(e.status if 400 <= e.status < 600 else 502, str(e))
+
+
+@app.get("/api/tiles/vworld/{layer}/{z}/{y}/{x}")
+def tile_vworld(layer: str, z: int, y: int, x: int):
+    from .tiles import vworld_tile
+    data, ctype = _tile(vworld_tile, layer, z, y, x)
+    return Response(data, media_type=ctype, headers={"Cache-Control": "max-age=604800"})
+
+
+@app.get("/api/tiles/cadastral/{z}/{x}/{y}")
+def tile_cadastral(z: int, x: int, y: int, labels: int = 0):
+    from .tiles import cadastral_tile
+    data, ctype = _tile(cadastral_tile, z, x, y, bool(labels))
+    return Response(data, media_type=ctype, headers={"Cache-Control": "max-age=604800"})
+
+
+@app.get("/api/tiles/google/{z}/{x}/{y}")
+def tile_google(z: int, x: int, y: int):
+    from .tiles import google_tile
+    data, ctype, cc = _tile(google_tile, z, x, y)
+    return Response(data, media_type=ctype, headers={"Cache-Control": cc})
+
+
+@app.get("/api/tiles/google-attribution")
+def tile_google_attr(z: int, north: float, south: float, east: float, west: float):
+    from .tiles import google_attribution
+    return {"copyright": _tile(google_attribution, z, north, south, east, west)}
 
 
 app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
