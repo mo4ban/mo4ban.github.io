@@ -74,6 +74,7 @@
       ST.res = await fx().api('/api/bids?' + p.toString());
       ST.rows = ST.res.bids;
       $('#bidMsg').textContent = ST.rows.length + '건' + (ST.res.steps && ST.res.steps.length ? ' (' + ST.res.steps.join(' · ') + ')' : '') + (ST.res.notice_error ? ' — ' + ST.res.notice_error : '') + (ST.res.award_error ? ' (낙찰 결과는 못 불러옴: ' + ST.res.award_error + ' — 낙찰정보서비스도 활용신청이 필요합니다)' : '');
+      if (ST.res.region_relaxed) ST.relaxNote = '입력한 지역 공고는 없어서 나머지 조건에 맞는 공고를 모두 보여 줍니다. 공고마다 참가 지역을 확인하세요.'; else ST.relaxNote = '';
       table(); stats();
     } catch (e) {
       $('#bidMsg').textContent = e.message;
@@ -90,13 +91,13 @@
         const name = r.url ? '<a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(r.name) + '</a>' : esc(r.name);
         return '<tr' + (closed(r.close) ? ' class="past"' : '') + '><td class="nowrap">' + esc(r.kind) + '</td>' +
           '<td>' + name + '<br><span class="state num">' + esc(r.bid_no) + '-' + esc(r.bid_ord) + (r.method ? ' · ' + esc(r.method) : '') + '</span></td>' +
-          '<td>' + esc(r.org) + (r.demand && r.demand !== r.org ? '<br><span class="state">' + esc(r.demand) + '</span>' : '') + '</td>' +
+          '<td>' + esc(r.org) + (r.demand && r.demand !== r.org ? '<br><span class="state">' + esc(r.demand) + '</span>' : '') + (r.region ? '<br><span class="state">참가 지역: ' + esc(r.region) + '</span>' : '') + '</td>' +
           '<td class="nowrap num">' + dt(r.posted) + '</td><td class="nowrap num">' + dt(r.close) + '</td>' +
           '<td class="num">' + won(r.presmpt) + '</td>' +
           '<td>' + (a ? '<b>' + esc(a.winner || '-') + '</b><br><span class="num">' + won(a.amount) + '원 · ' + (a.rate != null ? a.rate + '%' : '-') + '</span>' + (a.participants ? '<br><span class="state">' + a.participants + '곳 참가</span>' : '') : '<span class="state">' + (closed(r.close) ? '결과 대기' : '입찰 중') + '</span>') + '</td>' +
           '<td>' + (a && (a.amount || a.rate) ? '<button class="mini" type="button" data-send="' + i + '">사업분석</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table>';
-    $('#bidContent').innerHTML = h;
+    $('#bidContent').innerHTML = (ST.relaxNote ? '<p class="also"><b>' + esc(ST.relaxNote) + '</b></p>' : '') + h;
     $('#bidContent').querySelectorAll('button[data-send]').forEach((b) => b.addEventListener('click', () => {
       const r = rows[Number(b.dataset.send)];
       fx().setAward(Object.assign({}, r.award, { name: r.name }));

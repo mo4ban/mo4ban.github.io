@@ -259,19 +259,18 @@ def _detail(base: str, op: str, it: dict, key: str) -> list[dict]:
     return _paged(base, op, p, key, rows_per=100, max_pages=1)
 
 
-def _region_ok(base: str, sfx: str, it: dict, stem: str, key: str, budget: list) -> bool:
-    if stem in (str(it.get("ntceInsttNm", "")) + str(it.get("dminsttNm", ""))):
-        return True
-    if stem in _raw_text(it, "rgn"):
-        return True
-    if budget[0] <= 0:
-        return False
+def _region_names(base: str, sfx: str, it: dict, key: str, budget: list, errs: list) -> str:
+    """공고의 참가 가능 지역 이름들 (목록 응답에 있으면 그것, 없으면 공고별로 물어봄)."""
+    txt = _raw_text(it, "rgn")
+    if txt or budget[0] <= 0:
+        return txt
     budget[0] -= 1
     try:
         rows = _detail(base, "getBidPblancListInfoPrtcptPsblRgn" + sfx, it, key)
-    except KonepsError:
-        return False
-    return any(stem in _raw_text(r, "rgn") for r in rows)
+    except KonepsError as e:
+        errs.append(str(e))
+        return ""
+    return " ".join(_raw_text(r, "rgn") for r in rows).strip() or "제한 없음"
 
 
 def _industry_ok(base: str, sfx: str, it: dict, ind: str, key: str, budget: list) -> bool:
@@ -330,6 +329,7 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
     ind = industry.strip()
     stem = _region_stem(region)
     steps = []
+    region_relaxed = False
     broad = not keyword and not org
 
     def fetch(base, sfx, with_ind):
@@ -365,9 +365,19 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
                     steps.append(f"업종 빼고 {len(notes)}건 받아 면허 제한으로 거름")
             budget = [150]
             if stem:
-                before = len(notes)
-                notes = {k: v for k, v in notes.items() if _region_ok(base, sfx, v["_raw"], stem, key, budget)}
-                steps.append(f"지역 '{stem}' {before}건 → {len(notes)}건")
+                derr = []
+                for v in notes.values():
+                    org_hit = stem in (v["org"] + v["demand"])
+                    v["region"] = _region_names(base, sfx, v["_raw"], key, budget, derr) if not org_hit else _raw_text(v["_raw"], "rgn")
+                    v["_rhit"] = org_hit or stem in v["region"]
+                hit = {k: v for k, v in notes.items() if v["_rhit"]}
+                steps.append(f"지역 '{stem}' {len(notes)}건 → {len(hit)}건")
+                if derr:
+                    steps.append(f"참가 지역 조회 실패 {len(derr)}건: {derr[0][:80]}")
+                if hit:
+                    notes = hit
+                elif notes:
+                    region_relaxed = True
             if ind_local:
                 before = len(notes)
                 notes = {k: v for k, v in notes.items() if _industry_ok(base, sfx, v["_raw"], ind, key, budget)}
@@ -412,9 +422,10 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
         except KonepsError as e:  # 낙찰정보 서비스는 따로 활용신청해야 한다
             award_err = str(e)
     for v in notes.values():
-        v.pop("_raw", None)
+        v.pop("_raw", None); v.pop("_rhit", None)
     rows = sorted(notes.values(), key=lambda r: r["posted"], reverse=True)
-    res = {"bids": rows, "base": used, "windows": len(wins), "award_error": award_err, "steps": steps}
+    res = {"bids": rows, "base": used, "windows": len(wins), "award_error": award_err, "steps": steps,
+           "region_relaxed": region_relaxed}
     _CACHE[ck] = (time.time(), res)
     return res
 

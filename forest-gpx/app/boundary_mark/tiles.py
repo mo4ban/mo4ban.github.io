@@ -111,10 +111,12 @@ def _strip_fill(png: bytes) -> bytes:
             return png
         cols, cnt = np.unique(vis, axis=0, return_counts=True)
         fill = cols[cnt.argmax()].astype(int)
-        if cnt.max() < len(flat) * 0.15:  # 바탕이 거의 없는 그림(선만 있는 그림)은 그대로
-            return png
+        if cnt.max() < len(flat) * 0.15:  # 넓게 칠한 한 가지 색이 없으면 반투명만 지운다
+            fill = np.array([-999] * 4)
         near = (np.abs(flat.astype(int) - fill) <= 12).all(axis=1) & (flat[:, 3] > 0)
         flat[near] = 0
+        # 반투명으로 칠한 바탕(지목마다 색이 다를 수 있음)도 지운다. 선·글자는 불투명이라 남는다.
+        flat[flat[:, 3] < 200] = 0
         im = Image.fromarray(a, "RGBA")
         b = io.BytesIO()
         im.save(b, "PNG", optimize=True)
@@ -137,7 +139,7 @@ def cadastral_tile(z: int, x: int, y: int, labels: bool) -> tuple[bytes, str]:
             "EXCEPTIONS": "text/xml", "key": key, "domain": domain})
         data, ctype, _ = _fetch("https://api.vworld.kr/req/wms?" + q, {"Referer": domain})
         return _strip_fill(_image_or_error(data, ctype))
-    return _cached(CACHE / "cadastral2" / ("lbl" if labels else "line") / str(z) / str(x) / f"{y}.png", make), "image/png"
+    return _cached(CACHE / "cadastral3" / ("lbl" if labels else "line") / str(z) / str(x) / f"{y}.png", make), "image/png"
 
 
 # ---------- 구글 위성 (Google Maps Platform · Map Tiles API, 2D 타일) ----------

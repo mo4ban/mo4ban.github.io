@@ -921,8 +921,8 @@
     geo.bases['오픈스트리트맵'] = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxNativeZoom: 19, maxZoom: 21, attribution: '&copy; OpenStreetMap' });
     if (S.has_key) {
       geo.hyb = L.tileLayer('/api/tiles/vworld/Hybrid/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 21, opacity: 0.9 });
-      geo.cad = L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}', { minZoom: 15, maxNativeZoom: 19, maxZoom: 21, zIndex: 5 });
-      geo.cadLbl = L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?labels=1', { minZoom: 16, maxNativeZoom: 19, maxZoom: 21, zIndex: 6 });
+      geo.cad = L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?v=3', { minZoom: 15, maxNativeZoom: 19, maxZoom: 21, zIndex: 5 });
+      geo.cadLbl = L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?labels=1&v=3', { minZoom: 16, maxNativeZoom: 19, maxZoom: 21, zIndex: 6 });
     }
     // 타일을 못 받으면 조용히 비어 있지 않게 이유를 한 번 알려 준다
     const tileErr = (label) => (ev) => {
