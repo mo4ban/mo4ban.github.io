@@ -47,3 +47,14 @@ def test_search_bids_falls_back_to_old_api(monkeypatch):
     monkeypatch.setattr(koneps, "_call", call)
     res = koneps.search_bids("조림", 7, key="k2", now=datetime(2026, 12, 3))
     assert res["bids"] == [] and not res["base"].endswith("02")
+
+
+def test_industry_param(monkeypatch):
+    seen = []
+    def call(base, op, params, key):
+        seen.append(dict(params))
+        return {"response": {"header": {"resultCode": "03"}, "body": {}}}
+    monkeypatch.setattr(koneps, "_call", call)
+    koneps.search_bids("", 7, ("cnstwk",), key="k3", now=datetime(2026, 12, 3), industry="4993", with_awards=False)
+    koneps.search_bids("", 7, ("cnstwk",), key="k4", now=datetime(2026, 12, 3), industry="숲가꾸기및병해충방제업", with_awards=False)
+    assert seen[0]["indstrytyCd"] == "4993" and seen[-1]["indstrytyNm"] == "숲가꾸기및병해충방제업"

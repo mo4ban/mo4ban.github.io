@@ -36,6 +36,7 @@
       '<form id="bidForm"><label class="field">공고명에 들어간 말<input id="bidQ" value="숲가꾸기" spellcheck="false"></label>' +
       '<div class="lay-list">' + ['숲가꾸기', '조림', '방제', '나무주사', '사방', '임도', '산불', '숲길', '산림'].map((k) => '<button class="mini" type="button" data-kw="' + k + '">' + k + '</button>').join('') + '</div>' +
       '<label class="field">공고기관 (선택)<input id="bidOrg" placeholder="예: 철원군" spellcheck="false"></label>' +
+      '<label class="field">업종(종목) 코드 또는 이름 (선택)<input id="bidInd" list="bidIndList" placeholder="예: 숲가꾸기및병해충방제업 또는 업종코드 숫자" spellcheck="false"><datalist id="bidIndList"></datalist></label>' +
       '<label class="field">참가 제한 지역 (시·도 이름, 선택)<input id="bidRegion" placeholder="예: 강원특별자치도" spellcheck="false"></label>' +
       '<div class="grid2"><label class="field">기간<select id="bidDays"><option value="7">최근 7일</option><option value="14">최근 14일</option><option value="30" selected>최근 30일</option><option value="60">최근 60일</option><option value="90">최근 90일</option></select></label>' +
       '<label class="field">구분<select id="bidKind"><option value="all">공사·용역</option><option value="cnstwk">공사</option><option value="servc">용역</option></select></label></div>' +
@@ -46,17 +47,25 @@
       '<p class="also">기간이 길수록 조달청에 묻는 횟수가 늘어납니다 (7일마다 1번씩, 공사·용역 따로). 개발용 키는 하루 1,000번까지입니다.</p></section>';
     $('#bidContent').innerHTML = '<p class="also">오른쪽에서 찾으면 여기에 공고가 나옵니다.</p>';
     document.querySelectorAll('#bidPanel button[data-kw]').forEach((b) => b.addEventListener('click', () => { $('#bidQ').value = b.dataset.kw; search(); }));
+    fillInd();
     $('#bidForm').addEventListener('submit', (e) => { e.preventDefault(); search(); });
     $('#bidOpen').addEventListener('change', (e) => { ST.openOnly = e.target.checked; table(); });
   }
 
+  // 한 번 쓴 업종(종목)은 목록으로 다시 고를 수 있게
+  function fillInd() {
+    let xs = []; try { xs = JSON.parse(localStorage.getItem('fx.bidInd') || '[]'); } catch (e) { /* 무시 */ }
+    const dl = $('#bidIndList'); if (dl) dl.innerHTML = xs.map((x) => '<option value="' + esc(x) + '"></option>').join('');
+  }
   async function search() {
     const q = $('#bidQ').value.trim();
     const btn = $('#bidSearch'); btn.disabled = true;
     $('#bidMsg').textContent = '나라장터에서 찾는 중 (기간이 길면 조금 걸립니다)';
     $('#bidContent').innerHTML = '<p class="also">찾는 중</p>';
     try {
-      const p = new URLSearchParams({ q, days: $('#bidDays').value, kind: $('#bidKind').value, org: $('#bidOrg').value.trim(), region: $('#bidRegion').value.trim() });
+      const ind = $('#bidInd').value.trim();
+      if (ind) { try { const xs = JSON.parse(localStorage.getItem('fx.bidInd') || '[]').filter((x) => x !== ind); xs.unshift(ind); localStorage.setItem('fx.bidInd', JSON.stringify(xs.slice(0, 12))); } catch (e) { /* 무시 */ } fillInd(); }
+      const p = new URLSearchParams({ q, days: $('#bidDays').value, kind: $('#bidKind').value, org: $('#bidOrg').value.trim(), region: $('#bidRegion').value.trim(), industry: ind });
       ST.res = await fx().api('/api/bids?' + p.toString());
       ST.rows = ST.res.bids;
       $('#bidMsg').textContent = ST.rows.length + '건' + (ST.res.award_error ? ' (낙찰 결과는 못 불러옴: ' + ST.res.award_error + ' — 낙찰정보서비스도 활용신청이 필요합니다)' : '');

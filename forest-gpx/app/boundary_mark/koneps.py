@@ -216,13 +216,13 @@ def _notice(kind: str, it: dict) -> dict:
 
 
 def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: str = "", region: str = "",
-                key: str | None = None, with_awards: bool = True, now=None) -> dict:
+                key: str | None = None, with_awards: bool = True, now=None, industry: str = "") -> dict:
     """공고명에 keyword 가 들어간 공사·용역 입찰공고 (최근 days 일). 낙찰 결과가 있으면 붙인다."""
     key = key or load_key()
     if not key:
         raise KonepsError("공공데이터포털 서비스키가 없습니다. 설정에서 넣어 주세요.")
     days = max(1, min(int(days), 92))
-    ck = (keyword, days, tuple(kinds), org, region, with_awards, key[-6:])
+    ck = (keyword, days, tuple(kinds), org, region, industry, with_awards, key[-6:])
     hit = _CACHE.get(ck)
     import time
     if hit and time.time() - hit[0] < 600 and now is None:
@@ -236,6 +236,8 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
                 for bgn, end in wins:
                     p = {"inqryDiv": 1, "inqryBgnDt": bgn, "inqryEndDt": end, "bidNtceNm": keyword or None,
                          "ntceInsttNm": org or None, "prtcptLmtRgnNm": region or None}
+                    if industry:  # 업종(종목): 숫자면 업종코드, 글자면 업종명
+                        p["indstrytyCd" if industry.strip().isdigit() else "indstrytyNm"] = industry.strip()
                     for it in _paged(base, op + sfx, {a: b for a, b in p.items() if b is not None}, key):
                         nt = _notice(kind, it)
                         cur = notes.get(nt["bid_no"])
