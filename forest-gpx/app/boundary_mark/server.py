@@ -722,6 +722,33 @@ def tile_google_attr(z: int, north: float, south: float, east: float, west: floa
     return {"copyright": _tile(google_attribution, z, north, south, east, west)}
 
 
+# 화면 파일은 새 버전을 깔면 바로 바뀌어야 한다.
+# 프로그램 창(WebView2)이 예전 app.js 를 보관해 두고 쓰지 않도록, 파일 주소에 버전을 붙이고 보관하지 말라고 알린다.
+def _index_html() -> Response:
+    from . import __version__
+    html = (Path(WEB) / "index.html").read_text(encoding="utf-8")
+    html = re.sub(r'((?:src|href)="(?!https?:)[^"?]+\.(?:js|css))"', lambda m: f'{m.group(1)}?v={__version__}"', html)
+    return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/", include_in_schema=False)
+def index_page():
+    return _index_html()
+
+
+@app.get("/index.html", include_in_schema=False)
+def index_page2():
+    return _index_html()
+
+
+@app.middleware("http")
+async def _no_stale_web(request, call_next):
+    resp = await call_next(request)
+    if not request.url.path.startswith("/api/") and "Cache-Control" not in resp.headers:
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
 
 

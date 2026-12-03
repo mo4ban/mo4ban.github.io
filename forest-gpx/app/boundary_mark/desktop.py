@@ -85,6 +85,6 @@ def run(headless: bool = False) -> None:
         webview.settings["REMOTE_DEBUGGING_PORT"] = int(os.environ["BOUNDARY_MARK_DEBUG_PORT"])
     store = Path.home() / ".boundary_mark" / "window"
     store.mkdir(parents=True, exist_ok=True)
-    webview.create_window(f"{TITLE} {__version__}", base + "/", js_api=Api(base), width=1440, height=900,
+    webview.create_window(f"{TITLE} {__version__}", base + "/?v=" + __version__, js_api=Api(base), width=1440, height=900,
                           min_size=(1024, 680), maximized=True, text_select=True, confirm_close=False)
     webview.start(private_mode=False, storage_path=str(store), gui="edgechromium" if sys.platform == "win32" else None)
