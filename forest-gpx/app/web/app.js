@@ -507,15 +507,31 @@
     return 1;
   }
   function pctFor(l) { const u = state.use; return Number(u[l.label] != null ? u[l.label] : (u[l.kind] != null ? u[l.kind] : (state.fallback || {})[l.kind] ?? 100)); }
+  // 항목별 낙찰 적용 금액 (서버 cost._applied_amounts 와 같은 방식)
+  // 낙찰금액이 있으면 적용 도급액 = 낙찰금액 (원 단위까지). 부가세는 설계 비율로, 공급가액 끝수는 이윤에.
+  function appliedAmounts(items, r) {
+    const b = state.design.book; const target = state.award.amount && b.contract ? Number(state.award.amount) : 0;
+    const dsum = items.reduce((a, l) => a + l.amount, 0);
+    if (!target || !dsum) return { amts: items.map((l) => Math.floor(l.amount * r)), vat: Math.floor((b.vat || 0) * r) };
+    const vd = b.vat || 0; const vat = vd ? Math.round(target * vd / (dsum + vd)) : 0; const sup = target - vat;
+    const amts = items.map((l) => Math.floor(l.amount * sup / dsum));
+    const rest = sup - amts.reduce((a, x) => a + x, 0);
+    if (rest && amts.length) {
+      let i = items.findIndex((l) => l.kind === 'profit');
+      if (i < 0) i = items.reduce((m, l, j) => (l.amount > items[m].amount ? j : m), 0);
+      amts[i] += rest;
+    }
+    return { amts, vat };
+  }
   function calc() {
     const r = ratio(); const rows = []; let supply = 0, spend = 0, design = 0;
-    for (const l of state.design.book.cost) {
-      if (!KINDS.includes(l.kind)) continue;
-      const applied = Math.floor(l.amount * r); const pct = pctFor(l); const sp = Math.floor(applied * pct / 100);
+    const items = state.design.book.cost.filter((l) => KINDS.includes(l.kind));
+    const { amts, vat } = appliedAmounts(items, r);
+    items.forEach((l, i) => {
+      const applied = amts[i]; const pct = pctFor(l); const sp = Math.floor(applied * pct / 100);
       rows.push({ label: l.label, kind: l.kind, design: l.amount, applied, pct, spend: sp, remain: applied - sp, own: state.use[l.label] != null });
       supply += applied; spend += sp; design += l.amount;
-    }
-    const vat = Math.floor((state.design.book.vat || 0) * r);
+    });
     return { r, rows, supply, spend, design, vat, profit: supply - spend, margin: supply ? (supply - spend) / supply * 100 : 0 };
   }
 

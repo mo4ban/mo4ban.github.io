@@ -30,14 +30,32 @@ def award_ratio(book: DesignBook, award_amount: int | None = None, award_rate: f
     return 1.0, "낙찰 정보 없음: 설계금액 그대로"
 
 
-def analyze(book: DesignBook, ratio: float, use: dict[str, float] | None = None) -> dict:
-    """use: 항목 이름 또는 종류(material…)별 투입률 %. 항목 이름이 종류보다 우선."""
+def _applied_amounts(items: list, ratio: float, book: DesignBook, target: int | None) -> tuple[list[int], int]:
+    """항목별 낙찰 적용 금액과 부가세.
+    낙찰금액(target)이 있으면 적용 도급액이 낙찰금액과 원 단위까지 같게 맞춘다:
+    부가세는 설계서의 공급가액:부가세 비율로 나누고, 공급가액은 항목별로 나눈 뒤 원 단위 끝수를 이윤(없으면 가장 큰 항목)에 붙인다."""
+    design_sum = sum(l.amount for l in items)
+    if not target or not design_sum:
+        return [math.floor(l.amount * ratio) for l in items], math.floor((book.vat or 0) * ratio)
+    vat_d = book.vat or 0
+    vat = round(target * vat_d / (design_sum + vat_d)) if vat_d else 0
+    supply = target - vat
+    applied = [math.floor(l.amount * supply / design_sum) for l in items]
+    rest = supply - sum(applied)
+    if rest and applied:
+        i = next((i for i, l in enumerate(items) if l.kind == "profit"), max(range(len(items)), key=lambda i: items[i].amount))
+        applied[i] += rest
+    return applied, vat
+
+
+def analyze(book: DesignBook, ratio: float, use: dict[str, float] | None = None, target: int | None = None) -> dict:
+    """use: 항목 이름 또는 종류(material…)별 투입률 %. 항목 이름이 종류보다 우선.
+    target: 낙찰금액 (있으면 적용 도급액을 이 금액에 딱 맞춘다)."""
     use = use or {}
     rows, spend_sum, supply_applied = [], 0, 0
-    for l in book.cost:
-        if l.kind not in ITEM_KINDS:
-            continue
-        applied = math.floor(l.amount * ratio)
+    items = [l for l in book.cost if l.kind in ITEM_KINDS]
+    amounts, vat_applied = _applied_amounts(items, ratio, book, target if (target and book.contract) else None)
+    for l, applied in zip(items, amounts):
         pct = float(use.get(l.label, use.get(l.kind, DEFAULT_USE[l.kind])))
         spend = math.floor(applied * pct / 100)
         rows.append({"label": l.label, "kind": l.kind, "kind_name": KIND_NAMES[l.kind], "design": l.amount,
@@ -49,7 +67,6 @@ def analyze(book: DesignBook, ratio: float, use: dict[str, float] | None = None)
         k = by_kind.setdefault(r["kind"], {"name": r["kind_name"], "design": 0, "applied": 0, "spend": 0, "remain": 0})
         for f in ("design", "applied", "spend", "remain"):
             k[f] += r[f]
-    vat_applied = math.floor((book.vat or 0) * ratio)
     profit = supply_applied - spend_sum
     return {"ratio": ratio, "rows": rows, "by_kind": by_kind,
             "design_supply": sum(r["design"] for r in rows), "supply_applied": supply_applied,

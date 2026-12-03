@@ -334,7 +334,7 @@ def analyze_design(did: str, req: AnalyzeReq):
     from .cost import analyze, award_ratio
     book = _design(did)["book"]
     ratio, note = award_ratio(book, req.award_amount, req.award_rate)
-    return {**analyze(book, ratio, req.use), "ratio_note": note}
+    return {**analyze(book, ratio, req.use, req.award_amount), "ratio_note": note}
 
 
 @app.post("/api/design/{did}/export")
@@ -343,7 +343,7 @@ def export_design(did: str, req: AnalyzeReq):
     d = _design(did)
     book = d["book"]
     ratio, note = award_ratio(book, req.award_amount, req.award_rate)
-    res = analyze(book, ratio, req.use)
+    res = analyze(book, ratio, req.use, req.award_amount)
     stem = re.sub(r'[\\/:*?"<>|]', "_", book.project or Path(d["file"]).stem)
     out = export_xlsx(book, res, note, Path(d["folder"]) / f"{stem}_낙찰적용_원가분석.xlsx")
     return FileResponse(out, filename=out.name,
