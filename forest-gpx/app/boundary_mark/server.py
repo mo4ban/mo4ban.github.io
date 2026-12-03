@@ -224,28 +224,72 @@ def _book_out(did: str) -> dict:
     return {"id": did, "file": d["file"], "book": out, "jibun_list": book.jibun_list}
 
 
+DJOBS: dict[str, dict] = {}
+DESIGN_SLOT = threading.Semaphore(1)  # 설계서는 한 번에 하나씩 읽는다 (여러 번 눌러도 순서대로)
+
+
 @app.post("/api/design")
 async def open_design(files: list[UploadFile] = File(...)):
-    """설계서 엑셀 하나 또는 여러 개(원가계산서·필지조서가 다른 파일에 있는 경우)를 한 설계서로."""
-    from .designbook import read_designbook
+    """설계서 엑셀 하나 또는 여러 개(원가계산서·필지조서가 다른 파일에 있는 경우)를 한 설계서로.
+    읽기는 오래 걸릴 수 있어 뒤에서 하고, 화면은 /api/design/job/{jid} 로 파일별 진행을 본다."""
     did = uuid.uuid4().hex[:10]
     folder = HOME / "설계서" / did
     folder.mkdir(parents=True, exist_ok=True)
-    paths = []
+    paths, used = [], set()
     for file in files:
         name = Path(file.filename or "설계서.xlsx").name
         if Path(name).suffix.lower() not in (".xlsx", ".xlsm", ".xls"):
+            shutil.rmtree(folder, ignore_errors=True)
             raise HTTPException(400, f"{name}: 엑셀(.xlsx, .xls) 설계서만 읽을 수 있습니다.")
+        stem, suf, n = Path(name).stem, Path(name).suffix, 2
+        while name.lower() in used:  # 다른 폴더의 같은 이름 파일
+            name, n = f"{stem}({n}){suf}", n + 1
+        used.add(name.lower())
         p = folder / name
         with p.open("wb") as f:
             shutil.copyfileobj(file.file, f)
         paths.append(str(p))
-    try:
-        book = read_designbook(paths)
-    except Exception as e:
-        raise HTTPException(400, f"설계서를 읽지 못했습니다: {e}")
-    DESIGNS[did] = {"book": book, "folder": folder, "file": ", ".join(Path(p).name for p in paths)}
-    return _book_out(did)
+    jid = uuid.uuid4().hex[:10]
+    DJOBS[jid] = {"state": "queued", "did": did, "files": [{"name": Path(p).name, "status": "waiting", "info": ""} for p in paths],
+                  "step": "차례를 기다리는 중", "error": None, "started": time.time()}
+    threading.Thread(target=_read_design, args=(jid, did, folder, paths), daemon=True).start()
+    return {"job": jid, "files": DJOBS[jid]["files"]}
+
+
+def _read_design(jid: str, did: str, folder: Path, paths: list[str]) -> None:
+    from .designbook import read_designbook
+    job = DJOBS[jid]
+
+    def prog(i, name, status, info):
+        job["files"][i].update(status=status, info=info)
+        job["step"] = f"{name} 읽는 중" if status == "reading" else job["step"]
+
+    with DESIGN_SLOT:
+        job["state"] = "running"
+        try:
+            book = read_designbook(paths, progress=prog)
+            job["step"] = "원가계산서·필지표 정리 중"
+            DESIGNS[did] = {"book": book, "folder": folder, "file": ", ".join(Path(p).name for p in paths), "lock": threading.Lock()}
+            job["state"] = "done"
+        except Exception as e:
+            job.update(state="failed", error=f"설계서를 읽지 못했습니다: {e}")
+            return
+    try:  # 공정·장비·사진은 화면을 먼저 보여 준 뒤 이어서 미리 뽑아 둔다
+        design_extras(did)
+    except Exception:
+        pass
+
+
+@app.get("/api/design/job/{jid}")
+def design_job(jid: str):
+    job = DJOBS.get(jid)
+    if not job:
+        raise HTTPException(404, "읽기 작업이 없습니다. 설계서를 다시 열어 주세요.")
+    out = {k: job[k] for k in ("state", "files", "step", "error")}
+    out["elapsed"] = round(time.time() - job["started"])
+    if job["state"] == "done":
+        out["design"] = _book_out(job["did"])
+    return out
 
 
 class TableReq(BaseModel):
@@ -364,7 +408,7 @@ def design_extras(did: str):
     from .design_extras import extras
     d = _design(did)
     if "extras" not in d:
-        with LOCK:
+        with d.setdefault("lock", threading.Lock()):
             if "extras" not in d:
                 paths = d["book"].path.split(";")
                 d["extras"] = extras(paths, Path(d["folder"]) / "_사진")

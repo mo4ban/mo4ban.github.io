@@ -99,6 +99,17 @@ def _sheets(path: str) -> list[tuple[str, list[list]]]:
     return out
 
 
+def _why(e: Exception) -> str:
+    t = str(e)
+    if "password" in t.lower() or "encrypt" in t.lower() or "CompDoc" in t:
+        return "암호가 걸렸거나 엑셀에서 '다른 이름으로 저장'이 필요한 파일입니다"
+    if isinstance(e, PermissionError):
+        return "다른 프로그램(엑셀)이 파일을 열고 있습니다. 엑셀을 닫고 다시 넣어 주세요"
+    if "zip" in t.lower() or "Unsupported format" in t or "not a valid" in t.lower():
+        return "엑셀 파일이 아니거나 깨진 파일입니다"
+    return t[:160]
+
+
 def _s(v) -> str:
     return re.sub(r"\s+", "", str(v)) if v is not None else ""
 
@@ -400,16 +411,29 @@ def _project_name(sheets) -> str | None:
     return None
 
 
-def read_designbook(path: str | list[str]) -> DesignBook:
-    """설계서 엑셀 하나 또는 여러 개(원가계산서와 필지조서가 다른 파일에 있는 경우)."""
+def read_designbook(path: str | list[str], progress=None) -> DesignBook:
+    """설계서 엑셀 하나 또는 여러 개(원가계산서와 필지조서가 다른 파일에 있는 경우).
+    progress(i, 이름, 상태, 설명): 파일마다 '읽는 중' → '읽음'/'실패' 를 알린다."""
     paths = [path] if isinstance(path, str) else list(path)
-    sheets = []
-    for p in paths:
+    sheets, failed = [], []
+    for i, p in enumerate(paths):
+        name = Path(p).name
+        if progress:
+            progress(i, name, "reading", "")
         try:
-            sheets += [(f"{Path(p).name}:{n}" if len(paths) > 1 else n, rows) for n, rows in _sheets(p)]
-        except Exception as e:
-            sheets.append((Path(p).name, []))
+            got = _sheets(p)
+            sheets += [(f"{name}:{n}" if len(paths) > 1 else n, rows) for n, rows in got]
+            if progress:
+                progress(i, name, "done", f"시트 {len(got)}개")
+        except Exception as e:  # 한 파일이 깨져도 나머지는 읽고, 어느 파일이 왜 안 됐는지 남긴다
+            failed.append(name)
+            if progress:
+                progress(i, name, "failed", _why(e))
+    if paths and len(failed) == len(paths):
+        raise ValueError("엑셀 파일을 하나도 열지 못했습니다 (" + ", ".join(failed) + ")")
     book = DesignBook(";".join(paths), sheets=[n for n, _ in sheets])
+    if failed:
+        book.notes.append("열지 못한 파일: " + ", ".join(failed))
     book.project = _project_name(sheets)
     scored = sorted(((n, rows, _cost_sheet_score(rows)) for n, rows in sheets), key=lambda t: -t[2])
     scored = [t for t in scored if t[2] > 0]

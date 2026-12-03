@@ -439,3 +439,14 @@ a.card:active { transform: scale(0.99); }
 .bidtable td { vertical-align: top; }
 .bidtable tr.past td { color: var(--ink-2); }
 .bidtable a { color: inherit; text-underline-offset: 2px; }
+/* 설계서 읽기 진행 */
+.file-prog { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; max-width: 720px; }
+.file-prog li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--rule); border-radius: var(--r-1); background: var(--sheet); font-size: 13.5px; }
+.file-prog b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-prog .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rule); }
+.file-prog li[data-st="reading"] .dot { background: var(--pine); animation: pulse 900ms ease-in-out infinite alternate; }
+.file-prog li[data-st="done"] .dot { background: var(--pine); }
+.file-prog li[data-st="failed"] { border-color: var(--bad, #b3412e); }
+.file-prog li[data-st="failed"] .dot { background: var(--bad, #b3412e); }
+@keyframes pulse { from { opacity: 0.35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .file-prog li[data-st="reading"] .dot { animation: none; } }

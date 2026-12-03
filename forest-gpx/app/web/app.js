@@ -326,19 +326,47 @@
     if (!state.preset) { state.preset = r.default; state.use = Object.assign({}, r.fallback, presetUse(r.default)); }
   }
   function presetUse(name) { const p = state.presets || {}; return (p.builtin || {})[name] || (p.user || {})[name] || {}; }
+  // 설계서 읽기: 파일을 올리면 뒤에서 읽고, 파일마다 진행 상황을 보여 준다.
+  let designSeq = 0;
+  const FST = { waiting: '기다리는 중', reading: '읽는 중', done: '읽음', failed: '못 읽음' };
+  function designProgress(files, step, sec) {
+    if ($('#view-analysis').hidden) return;
+    acontent.innerHTML = '<h3>설계서를 읽는 중</h3><p class="also" role="status" aria-live="polite">' + esc(step || '') + (sec ? ' · ' + sec + '초' : '') + ' (파일이 크면 1분 넘게 걸릴 수 있습니다)</p>' +
+      '<ul class="file-prog">' + files.map((f) => '<li data-st="' + f.status + '"><span class="dot" aria-hidden="true"></span><b>' + esc(f.name) + '</b><span class="state">' + FST[f.status] + (f.info ? ' · ' + esc(f.info) : '') + '</span></li>').join('') + '</ul>';
+  }
   async function uploadDesign(fs) {
+    if (state.designBusy) { toast('앞의 설계서를 아직 읽고 있습니다. 끝나면 다시 넣어 주세요.'); designInput.value = ''; return; }
+    const bad = fs.filter((f) => !/\.(xlsx|xlsm|xls)$/i.test(f.name));
+    if (bad.length) { toast('엑셀 파일만 넣을 수 있습니다: ' + bad.map((f) => f.name).join(', ')); designInput.value = ''; return; }
+    const seq = ++designSeq; state.designBusy = true;
+    designInput.value = '';
+    $('#aFile').textContent = '설계서 ' + fs.length + '개를 올리는 중';
+    designProgress(fs.map((f) => ({ name: f.name, status: 'waiting' })), '파일을 올리는 중');
     try {
-      $('#aFile').textContent = '설계서를 읽는 중 (큰 파일은 1분 정도 걸립니다)';
       const fd = new FormData(); fs.forEach((f) => fd.append('files', f));
-      const r = await api('/api/design', { method: 'POST', body: fd });
+      const start = await api('/api/design', { method: 'POST', body: fd });
+      let j;
+      for (;;) {
+        j = await api('/api/design/job/' + start.job);
+        if (seq !== designSeq) return;
+        $('#aFile').textContent = '설계서를 읽는 중: ' + j.files.filter((f) => f.status === 'done' || f.status === 'failed').length + ' / ' + j.files.length;
+        designProgress(j.files, j.step, j.elapsed);
+        if (j.state === 'done' || j.state === 'failed') break;
+        await new Promise((r) => setTimeout(r, 600));
+      }
+      if (j.state === 'failed') throw new Error(j.error);
+      const r = j.design;
       state.design = r; state.extras = null;
       await loadPresets();
       if ($('#pname') && !$('#pname').value.trim() && r.book.project) { $('#pname').value = r.book.project; state.autoName = false; }
-      toast('설계서를 읽었습니다: 원가 항목 ' + r.book.cost.length + '개, 필지 ' + r.book.parcels.length + '개');
+      const failed = j.files.filter((f) => f.status === 'failed');
+      toast('설계서를 읽었습니다: 원가 항목 ' + r.book.cost.length + '개, 필지 ' + r.book.parcels.length + '개' + (failed.length ? ' (못 읽은 파일 ' + failed.length + '개: 설계서 칸을 보세요)' : ''));
       if (!$('#view-analysis').hidden) renderAnalysisAll(); else if (state.info && !state.report) renderPick();
       loadExtras();
-    } catch (e) { toast(e.message); $('#aFile').textContent = '설계서를 읽지 못했습니다'; }
-    designInput.value = '';
+    } catch (e) {
+      toast(e.message); $('#aFile').textContent = '설계서를 읽지 못했습니다';
+      if (!$('#view-analysis').hidden) acontent.innerHTML = '<p class="also bad">' + esc(e.message) + '</p>';
+    } finally { if (seq === designSeq) state.designBusy = false; }
   }
   async function loadExtras() {
     if (!state.design || state.extras) return;
@@ -392,34 +420,67 @@
   }
 
   // --- 원가·수익률 ---
+  // 원가표: 처음 한 번 그리고, 투입률을 적는 동안에는 숫자 칸만 바꾼다 (입력 칸을 다시 그리면 글자가 날아감)
   function renderCost() {
-    const focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.use : null;
     const c = calc(); const b = state.design.book;
     if (!c.rows.length) { acontent.innerHTML = '<p class="also">이 설계서에서 원가계산서를 찾지 못했습니다. 원가계산서가 들어 있는 엑셀도 함께 열어 주세요.</p>'; return; }
+    const cell = (f, attr) => '<td class="num" ' + attr + ' data-f="' + f + '"></td>';
     let body = '';
     for (const k of KINDS) {
-      const rs = c.rows.filter((r) => r.kind === k);
-      if (!rs.length) continue;
-      rs.forEach((r) => {
-        body += '<tr data-changed="' + r.own + '"><td>' + KIND[k] + '</td><td>' + esc(r.label) + '</td><td class="num">' + won(r.design) + '</td><td class="num">' + won(r.applied) + '</td>' +
-          '<td class="num"><input type="number" min="0" max="200" step="1" data-use="' + esc(r.label) + '" value="' + r.pct + '" aria-label="' + esc(r.label) + ' 투입률"></td>' +
-          '<td class="num">' + won(r.spend) + '</td><td class="num">' + won(r.remain) + '</td></tr>';
+      const idx = c.rows.map((r, i) => (r.kind === k ? i : -1)).filter((i) => i >= 0);
+      if (!idx.length) continue;
+      idx.forEach((i) => {
+        const r = c.rows[i];
+        body += '<tr data-i="' + i + '"><td>' + KIND[k] + '</td><td>' + esc(r.label) + '</td>' + cell('design', 'data-i="' + i + '"') + cell('applied', 'data-i="' + i + '"') +
+          '<td class="num"><input type="text" inputmode="decimal" autocomplete="off" data-use="' + esc(r.label) + '" data-i="' + i + '" aria-label="' + esc(r.label) + ' 투입률(%)"></td>' +
+          cell('spend', 'data-i="' + i + '"') + cell('remain', 'data-i="' + i + '"') + '</tr>';
       });
-      if (rs.length < 2) continue;
-      const s = rs.reduce((a, r) => ({ d: a.d + r.design, ap: a.ap + r.applied, sp: a.sp + r.spend, re: a.re + r.remain }), { d: 0, ap: 0, sp: 0, re: 0 });
-      body += '<tr class="sub"><td>' + KIND[k] + ' 계</td><td></td><td class="num">' + won(s.d) + '</td><td class="num">' + won(s.ap) + '</td><td></td><td class="num">' + won(s.sp) + '</td><td class="num">' + won(s.re) + '</td></tr>';
+      if (idx.length < 2) continue;
+      body += '<tr class="sub"><td>' + KIND[k] + ' 계</td><td></td>' + ['design', 'applied'].map((f) => cell(f, 'data-sub="' + k + '"')).join('') + '<td></td>' + ['spend', 'remain'].map((f) => cell(f, 'data-sub="' + k + '"')).join('') + '</tr>';
     }
-    body += '<tr class="total"><td>공급가액</td><td>총원가</td><td class="num">' + won(c.design) + '</td><td class="num">' + won(c.supply) + '</td><td></td><td class="num">' + won(c.spend) + '</td><td class="num">' + won(c.profit) + '</td></tr>' +
-      '<tr><td>부가세</td><td>받아서 내는 돈이라 수익에서 뺌</td><td class="num">' + won(b.vat) + '</td><td class="num">' + won(c.vat) + '</td><td></td><td></td><td></td></tr>' +
-      '<tr class="total"><td>도급액</td><td></td><td class="num">' + won(b.contract) + '</td><td class="num">' + won(c.supply + c.vat) + '</td><td></td><td></td><td></td></tr>' +
+    body += '<tr class="total"><td>공급가액</td><td>총원가</td>' + cell('design', 'data-tot="1"') + cell('supply', 'data-tot="1"') + '<td></td>' + cell('spend', 'data-tot="1"') + cell('profit', 'data-tot="1"') + '</tr>' +
+      '<tr><td>부가세</td><td>받아서 내는 돈이라 수익에서 뺌</td><td class="num">' + won(b.vat) + '</td>' + cell('vat', 'data-tot="1"') + '<td></td><td></td><td></td></tr>' +
+      '<tr class="total"><td>도급액</td><td></td><td class="num">' + won(b.contract) + '</td>' + cell('contract', 'data-tot="1"') + '<td></td><td></td><td></td></tr>' +
       (b.govt ? '<tr><td>관급자재대</td><td>발주처가 직접 사서 주는 자재 (도급액·수익에서 제외)</td><td class="num">' + won(b.govt) + '</td><td></td><td></td><td></td><td></td></tr>' : '');
-    acontent.innerHTML = '<table class="btable atable"><thead><tr><th>구분</th><th>항목</th><th class="num">설계금액</th><th class="num">낙찰 적용</th><th class="num">투입률(%)</th><th class="num">예상 지출</th><th class="num">남는 금액</th></tr></thead><tbody>' + body + '</tbody></table>';
-    acontent.querySelectorAll('input[data-use]').forEach((el) => el.addEventListener('input', () => {
-      const v = el.value === '' ? null : Number(el.value);
-      if (v == null || isNaN(v)) delete state.use[el.dataset.use]; else state.use[el.dataset.use] = v;
-      renderCost(); updateSummary();
-    }));
-    if (focus) { const el = acontent.querySelector('input[data-use="' + CSS.escape(focus) + '"]'); if (el) el.focus(); }
+    acontent.innerHTML = '<table class="btable atable"><thead><tr><th>구분</th><th>항목</th><th class="num">설계금액</th><th class="num">낙찰 적용</th><th class="num">투입률(%)</th><th class="num">예상 지출</th><th class="num">남는 금액</th></tr></thead><tbody>' + body + '</tbody></table>' +
+      '<p class="also">투입률 칸을 비우면 오른쪽 종류별 투입률을 따릅니다.</p>';
+    acontent.querySelectorAll('input[data-use]').forEach((el) => {
+      el.addEventListener('focus', () => el.select());
+      el.addEventListener('input', () => {
+        const v = pctValue(el.value);
+        if (v != null) state.use[el.dataset.use] = v;          // 다 지우고 새로 적는 중이면 값은 그대로 둔다
+        refreshCost(); updateSummary();
+      });
+      el.addEventListener('change', () => {
+        if (el.value.trim() === '') delete state.use[el.dataset.use];
+        refreshCost(true); updateSummary();
+      });
+      el.addEventListener('keydown', (e) => { if (e.key === 'Enter') el.blur(); });
+    });
+    refreshCost(true);
+  }
+  function pctValue(t) {
+    const v = Number(String(t).replace(/[,\s%]/g, ''));
+    return String(t).trim() === '' || isNaN(v) || v < 0 || v > 300 ? null : v;
+  }
+  // 숫자 칸과 (지금 적고 있지 않은) 투입률 칸만 새 값으로
+  function refreshCost(all) {
+    const c = calc(); const t = acontent.querySelector('table.atable'); if (!t) return;
+    const active = document.activeElement;
+    c.rows.forEach((r, i) => {
+      t.querySelectorAll('[data-i="' + i + '"][data-f]').forEach((td) => { td.textContent = won(r[td.dataset.f]); });
+      const inp = t.querySelector('input[data-i="' + i + '"]');
+      if (inp && (all || inp !== active)) inp.value = r.pct;
+      if (inp) inp.closest('tr').dataset.changed = r.own;
+    });
+    KINDS.forEach((k) => {
+      const rs = c.rows.filter((r) => r.kind === k);
+      const sum = { design: 0, applied: 0, spend: 0, remain: 0 };
+      rs.forEach((r) => { for (const f in sum) sum[f] += r[f]; });
+      t.querySelectorAll('[data-sub="' + k + '"]').forEach((td) => { td.textContent = won(sum[td.dataset.f]); });
+    });
+    const tot = { design: c.design, supply: c.supply, spend: c.spend, profit: c.profit, vat: c.vat, contract: c.supply + c.vat };
+    t.querySelectorAll('[data-tot]').forEach((td) => { td.textContent = won(tot[td.dataset.f]); });
   }
   function updateSummary() {
     if (!state.design || !$('#profitBig')) return;
@@ -442,7 +503,7 @@
     h += '<section class="sec"><div class="sec-head"><h3>투입률 프리셋</h3></div>' +
       '<p class="also">기본 제공</p><div class="preset-list">' + Object.keys(P.builtin || {}).map((n) => presetBtn(n)).join('') + '</div>' +
       (Object.keys(P.user || {}).length ? '<p class="also">내 프리셋</p><div class="preset-list">' + Object.keys(P.user).map((n) => presetBtn(n, true)).join('') + '</div>' : '') +
-      '<div class="grid2">' + KINDS.map((k) => '<label class="field">' + KIND[k] + ' 투입률(%)<input type="number" min="0" max="200" data-kind="' + k + '" value="' + (state.use[k] ?? (state.fallback || {})[k] ?? 100) + '"></label>').join('') + '</div>' +
+      '<div class="grid2">' + KINDS.map((k) => '<label class="field">' + KIND[k] + ' 투입률(%)<input type="text" inputmode="decimal" autocomplete="off" data-kind="' + k + '" value="' + (state.use[k] ?? (state.fallback || {})[k] ?? 100) + '"></label>').join('') + '</div>' +
       '<p class="also">표에서 항목별로 바꾼 값(테두리 표시)이 종류별 값보다 우선합니다. 기본 제공 값은 예시이니 회사 기준으로 고쳐 내 프리셋으로 저장하세요.</p>' +
       '<label class="field">내 프리셋 이름<input id="presetName" value="' + esc(P.builtin && P.builtin[state.preset] ? '' : (state.preset || '')) + '" placeholder="예: 우리 회사 숲가꾸기"></label>' +
       '<div class="links"><button class="ghost" type="button" id="savePreset">지금 값을 내 프리셋으로 저장</button><button class="ghost" type="button" id="defPreset">선택한 프리셋을 처음 값으로</button>' +
@@ -456,8 +517,8 @@
       try { state.design = await api('/api/design/' + state.design.id + '/table', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sheet: ts.value }) });
         toast('필지표를 바꿨습니다: ' + ts.value.split(':').pop()); } catch (e) { toast(e.message); }
     });
-    $('#awAmt').addEventListener('input', (e) => { state.award.amount = num(e.target.value); renderCost(); updateSummary(); });
-    $('#awRate').addEventListener('input', (e) => { state.award.rate = num(e.target.value); renderCost(); updateSummary(); });
+    $('#awAmt').addEventListener('input', (e) => { state.award.amount = num(e.target.value); refreshCost(true); updateSummary(); });
+    $('#awRate').addEventListener('input', (e) => { state.award.rate = num(e.target.value); refreshCost(true); updateSummary(); });
     $('#findAward').addEventListener('click', async () => {
       const no = $('#bidNo').value.trim(); if (!no) { toast('공고번호를 입력하세요.'); return; }
       $('#awardInfo').textContent = '나라장터에서 찾는 중';
@@ -472,7 +533,11 @@
       state.preset = bt.dataset.preset; state.use = Object.assign({}, state.fallback, presetUse(state.preset));
       renderCost(); renderCostPanel();
     }));
-    apanel.querySelectorAll('input[data-kind]').forEach((el) => el.addEventListener('input', () => { const v = num(el.value); if (v != null) state.use[el.dataset.kind] = v; renderCost(); updateSummary(); }));
+    apanel.querySelectorAll('input[data-kind]').forEach((el) => {
+      el.addEventListener('focus', () => el.select());
+      el.addEventListener('input', () => { const v = pctValue(el.value); if (v != null) state.use[el.dataset.kind] = v; refreshCost(); updateSummary(); });
+      el.addEventListener('change', () => { if (pctValue(el.value) == null) el.value = state.use[el.dataset.kind] ?? (state.fallback || {})[el.dataset.kind] ?? 100; refreshCost(true); updateSummary(); });
+    });
     const call = async (url, name, use) => { const r = await api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, use: use || {} }) }); state.presets = Object.assign(r, { fallback: state.fallback }); };
     $('#savePreset').addEventListener('click', async () => {
       const name = $('#presetName').value.trim();
