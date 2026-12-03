@@ -20,7 +20,14 @@ KEYFILE_NAME = "koneps.key"
 
 
 class KonepsError(RuntimeError):
-    pass
+    code = ""      # 조달청 결과코드 (07 = 입력범위값 초과 등)
+    status = 0
+
+
+def _too_long(e: Exception) -> bool:
+    """조회 기간이 길어서 난 오류인가 (2026-11 개편 뒤 7일 이상이면 07 입력범위값 초과)."""
+    t = str(e)
+    return getattr(e, "code", "") == "07" or "입력범위" in t or "INPUT_RANGE" in t.upper() or "범위값" in t
 
 
 @dataclass
@@ -160,13 +167,18 @@ def _call(base: str, op: str, params: dict, key: str) -> dict:
             if "SERVICE_KEY_IS_NOT_REGISTERED" in msg or "SERVICE ACCESS DENIED" in msg.upper():
                 last = KonepsError(f"서비스키가 '{_svc_name(base)}'에 등록되지 않았습니다 ({msg}). 공공데이터포털에서 이 API 활용신청·승인을 확인하세요.")
                 continue
-            raise KonepsError("조달청 API 오류: " + msg)
+            err = KonepsError("조달청 API 오류: " + msg)
+            mc = re.search(r"<(?:returnReasonCode|resultCode)>\s*(\d+)", raw)
+            err.code = mc.group(1) if mc else ""
+            raise err
         data = json.loads(raw)
         head = (data.get("response") or {}).get("header") or {}
         if head.get("resultCode") == "03":  # 데이터 없음
             return {"response": {"header": head, "body": {"items": [], "totalCount": 0}}}
         if head.get("resultCode") not in (None, "00", "0"):
-            raise KonepsError(f"조달청 API 오류 {head.get('resultCode')}: {head.get('resultMsg')}")
+            err = KonepsError(f"조달청 API 오류 {head.get('resultCode')}: {head.get('resultMsg')}")
+            err.code = str(head.get("resultCode"))
+            raise err
         return data
     raise last
 
@@ -204,9 +216,9 @@ BID_APIS = [
 ]
 BID_OPS = {"cnstwk": ("공사", "getBidPblancListInfoCnstwkPPSSrch"), "servc": ("용역", "getBidPblancListInfoServcPPSSrch")}
 AWARD_SEARCH_OPS = {"cnstwk": "getScsbidListSttusCnstwkPPSSrch", "servc": "getScsbidListSttusServcPPSSrch"}
-WINDOW_DAYS = 6       # 조달청은 7일 꽉 찬 구간을 안 받는 것으로 보여 6일씩 나눠 묻는다
+WINDOW_DAYS = 6       # 2026-11-10 개편: 최대 7일 (7일이면 07 입력범위값 초과) → 6일씩. 그래도 07 이면 스스로 반씩 줄임
 MAX_PAGES = 5          # 7일 한 구간에 100건씩 최대 5쪽 (산림 공고는 보통 훨씬 적다)
-SPAN = {"limit": None, "ok": None, "gave_up": False}  # 조달청이 받는 조회 구간 길이 (프로그램이 켜져 있는 동안 기억)
+SPAN = {"limit": None}  # 조달청이 받는 조회 구간 길이 (프로그램이 켜져 있는 동안 기억)
 _CACHE: dict = {}      # 같은 조건을 10분 안에 다시 찾으면 다시 묻지 않는다 (하루 호출 수 제한)
 
 
@@ -348,7 +360,6 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
     region_relaxed = False
 
     region_org = (region.replace(",", " ").split() or [""])[-1]
-    SPAN["gave_up"] = False
 
     def fetch(base, sfx, k, with_ind, org_name=None):
         from datetime import timedelta
@@ -374,29 +385,22 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
             return out
 
         def one(w):
-            """조달청이 긴 구간에 오류 대신 '데이터 없음'을 주는 일이 있어, 구간 길이를 스스로 맞춘다.
-            빈 구간은 반으로 나눠 다시 묻고(하루까지), 되는 길이를 알아내면 그 뒤로는 그 길이로 묻는다."""
+            """조달청이 '입력범위값 초과(07)'를 주면 그 구간을 반으로 나눠 다시 묻고, 되는 길이를 기억한다."""
             from datetime import datetime
             bgn, end = w
             b, e = datetime.strptime(bgn, "%Y%m%d%H%M"), datetime.strptime(end, "%Y%m%d%H%M")
             span = e - b + timedelta(minutes=1)
             if SPAN["limit"] and span > SPAN["limit"]:
                 return [x for c in chunks(bgn, end, SPAN["limit"]) for x in one(c)]
-            items = ask(bgn, end)
-            if items:
-                SPAN["ok"] = max(SPAN["ok"] or span, span)
-                return items
-            # 비었다: 이 길이로 된 적이 있으면 진짜 없는 것. 반으로 나눠 본 적이 있는데도 못 찾았으면 더 쪼개지 않는다
-            if span <= timedelta(days=1) or (SPAN["ok"] and span <= SPAN["ok"]) or (SPAN["gave_up"] and not SPAN["limit"]):
-                return []
+            try:
+                return ask(bgn, end)
+            except KonepsError as err:
+                if not _too_long(err) or span <= timedelta(hours=12):
+                    raise
             half = span / 2
-            got = [x for c in chunks(bgn, end, half) for x in one(c)]
-            if got and not (SPAN["ok"] and SPAN["ok"] >= span):
-                SPAN["limit"] = min(SPAN["limit"] or half, half)  # 긴 구간은 안 된다는 것을 배웠다
-                steps.append(f"조달청이 {span.days}일 구간을 안 받아 {half.total_seconds() / 86400:.1f}일씩 나눠 물었습니다")
-            elif not got and span > timedelta(days=1) and not SPAN["ok"]:
-                SPAN["gave_up"] = True
-            return got
+            SPAN["limit"] = min(SPAN["limit"] or half, half)
+            steps.append(f"조달청이 {span.total_seconds() / 86400:.1f}일 구간을 안 받아 {half.total_seconds() / 86400:.1f}일씩 나눠 물었습니다")
+            return [x for c in chunks(bgn, end, half) for x in one(c)]
 
         results = [one(w) for w in wins]  # 앞 구간에서 배운 길이를 뒤 구간에 쓰도록 차례로 묻는다
         for items in results:
@@ -459,11 +463,17 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
             if budget[0] <= 0:
                 steps.append("확인할 공고가 많아 150건까지만 자세히 봤습니다. 공고명이나 기관을 넣어 좁혀 주세요.")
             used = base
+            if not sfx:
+                steps.append("새 주소(02) 키가 승인되지 않아 개편 전 옛 주소로 찾았습니다. 옛 주소는 11월 개편 무렵 자료에서 멈춰 최근 공고가 안 나올 수 있습니다. "
+                             "공공데이터포털에서 새 '조달청_나라장터 입찰공고정보서비스' 승인을 확인하세요.")
             break
         except KonepsError as e:
             errs.append(str(e))
             notes = {}
             steps = []
+            if not ("승인" in str(e) or "등록되지" in str(e) or "404" in str(e) or getattr(e, "status", 0) == 404
+                    or getattr(e, "code", "") in ("20", "30", "31")):
+                raise  # 키 문제가 아니면 옛 주소로 넘어가지 않는다 (옛 주소는 11월 개편 무렵 자료에서 멈춰 있음)
     if used is None:
         auth = [e for e in errs if "승인" in e or "등록되지" in e]
         if auth and with_awards:

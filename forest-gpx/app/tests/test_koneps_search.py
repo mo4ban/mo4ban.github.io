@@ -153,29 +153,31 @@ def test_cnstwk_industry_fallback_per_kind(tmp_path, monkeypatch):
     assert seen_org and all(o == "철원군" for o in seen_org)  # 전국을 다 받지 않고 공고기관으로 좁힘
 
 
-def test_empty_long_windows_are_split(tmp_path, monkeypatch):
-    """조달청이 3일 넘는 구간에 '데이터 없음'을 주는 경우에도 최근 공고(12/02 철원)를 찾는다."""
+def test_too_long_window_error_07_is_split_not_old_api(tmp_path, monkeypatch):
+    """새 주소(02)가 7일 구간에 07 입력범위값 초과를 주면, 옛 주소(11월 자료에서 멈춤)로 넘어가지 않고 구간을 나눠 다시 묻는다."""
     from datetime import datetime
 
     from boundary_mark import koneps
     monkeypatch.setenv("HOME", str(tmp_path)); monkeypatch.setenv("USERPROFILE", str(tmp_path))
-    koneps._CACHE.clear(); koneps.SPAN.update(limit=None, ok=None, gave_up=False)
+    koneps._CACHE.clear(); koneps.SPAN.update(limit=None)
+    monkeypatch.setattr(koneps, "WINDOW_DAYS", 7)
     calls = []
 
     def call(base, op, params, key):
-        calls.append(params)
+        calls.append(base)
+        if not base.endswith("02"):
+            return {"response": {"header": {"resultCode": "00"}, "body": {"items": [{"bidNtceNo": "OLD", "bidNtceNm": "옛 자료"}], "totalCount": 1}}}
         b = datetime.strptime(params["inqryBgnDt"], "%Y%m%d%H%M"); e = datetime.strptime(params["inqryEndDt"], "%Y%m%d%H%M")
-        none = {"response": {"header": {"resultCode": "03"}, "body": {}}}
-        if (e - b).days >= 3 or "Servc" in op:
-            return none
-        posted = datetime(2026, 12, 2, 18, 20)
-        if not (b <= posted <= e):
-            return none
-        it = {"bidNtceNo": "R26BK01874859", "bidNtceNm": "2026년 산불예방숲가꾸기(신철원외 1개소)",
-              "ntceInsttNm": "강원특별자치도 철원군", "bidNtceDt": "2026-12-02 18:20:00"}
-        return {"response": {"header": {"resultCode": "00"}, "body": {"items": [it], "totalCount": 1}}}
+        if (e - b).total_seconds() >= 6.5 * 86400:
+            err = koneps.KonepsError("조달청 API 오류 07: 입력범위값 초과 에러"); err.code = "07"; raise err
+        if b <= datetime(2026, 12, 2, 18, 20) <= e and "Cnstwk" in op:
+            it = {"bidNtceNo": "R26BK01874859", "bidNtceNm": "2026년 산불예방숲가꾸기(신철원외 1개소)",
+                  "ntceInsttNm": "강원특별자치도 철원군", "bidNtceDt": "2026-12-02 18:20:00"}
+            return {"response": {"header": {"resultCode": "00"}, "body": {"items": [it], "totalCount": 1}}}
+        return {"response": {"header": {"resultCode": "03"}, "body": {}}}
     monkeypatch.setattr(koneps, "_call", call)
-    res = koneps.search_bids("", 30, ("cnstwk", "servc"), region="철원군", key="kB", industry="1475",
+    res = koneps.search_bids("", 30, ("cnstwk",), region="철원군", key="kB", industry="1475",
                              now=datetime(2026, 12, 3, 10, 0), with_awards=False)
     assert [b["bid_no"] for b in res["bids"]] == ["R26BK01874859"], res["steps"]
-    assert len(calls) < 80, len(calls)
+    assert all(c.endswith("02") for c in calls) and len(calls) < 20
+    assert any("나눠 물었습니다" in s for s in res["steps"])
