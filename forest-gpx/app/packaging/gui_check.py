@@ -1,0 +1,82 @@
+"""빌드 점검: 실제 exe 창(WebView2)을 띄우고, 설계서 엑셀 여러 개를 '설계서 열기'로 넣어 본다.
+WebView2 원격 디버깅 포트로 창 안 화면에 붙어(Playwright connect_over_cdp) 사람이 누르는 것처럼 시험한다."""
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import openpyxl
+from playwright.sync_api import sync_playwright
+
+exe = next(Path("dist").rglob("*.exe"))
+tmp = Path(tempfile.mkdtemp())
+
+
+def book(name, cost=True, parcels=True):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    if cost:
+        ws.title = "원가계산서"
+        ws.append(["공사명", "2026 시험 숲가꾸기사업"]); ws.append([]); ws.append(["비목", "", "구분", "금액"])
+        for a, b, c, amt in [("순공사원가", "재료비", "재료비", 1_000_000), ("", "노무비", "직접노무비", 5_000_000),
+                             ("", "", "간접노무비", 500_000), ("", "", "노무비계", 5_500_000), ("", "경비", "산재보험료", 200_000),
+                             ("", "", "기타경비", 300_000), ("", "", "경비계", 500_000), ("일반관리비", "", "일반관리비", 420_000),
+                             ("이윤", "", "이윤", 580_000), ("총원가", "", "총원가", 8_000_000), ("부가가치세", "", "부가가치세", 800_000),
+                             ("도급액", "", "도급액", 8_800_000)]:
+            ws.append([a, b, c, amt])
+        ws = wb.create_sheet("필지조서") if parcels else None
+    elif parcels:
+        ws.title = "필지조서"
+    if ws is not None and parcels:
+        ws.append(["소재지", "지번", "지목", "지적면적(㎡)", "사업면적(ha)"])
+        ws.append(["시험리", "산12-3", "임", 12000, 0.55]); ws.append(["", "산13", "임", 9000, 0.7])
+    p = tmp / name
+    wb.save(p)
+    return str(p)
+
+
+files = [book("00.설계서(원가).xlsx", parcels=False), book("01.필지별내역서.xlsx", cost=False), book("02.기타 시트.xlsx")]
+env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9333")
+proc = subprocess.Popen([str(exe)], env=env)
+ok = False
+try:
+    with sync_playwright() as pw:
+        for _ in range(60):
+            try:
+                br = pw.chromium.connect_over_cdp("http://127.0.0.1:9333")
+                break
+            except Exception:
+                time.sleep(1)
+        else:
+            raise SystemExit("WebView2 디버깅 포트에 붙지 못했습니다")
+        page = None
+        for _ in range(30):
+            pages = [p for c in br.contexts for p in c.pages if p.url.startswith("http://127.0.0.1")]
+            if pages:
+                page = pages[0]; break
+            time.sleep(1)
+        logs = []
+        page.on("console", lambda m: logs.append(f"{m.type}: {m.text}"))
+        page.on("pageerror", lambda e: logs.append(f"pageerror: {e}"))
+        page.wait_for_selector(".home", timeout=30000)
+        page.evaluate("location.hash = '#/analysis'")
+        page.wait_for_selector("#pickDesign", timeout=15000)
+        page.set_input_files("#designInput", files)
+        try:
+            page.wait_for_selector("table.atable", timeout=90000)
+            ok = True
+        except Exception as e:
+            print("표가 안 나옴:", e)
+        print("toast:", page.text_content("#toast"))
+        print("aFile:", page.text_content("#aFile"))
+        print("content:", (page.text_content("#acontent") or "")[:500])
+        print("logs:", logs)
+        page.screenshot(path="gui_check.png")
+finally:
+    proc.kill()
+    log = Path.home() / ".boundary_mark" / "오류기록.txt"
+    if log.exists():
+        print("오류기록:", log.read_text(encoding="utf-8"))
+sys.exit(0 if ok else 1)

@@ -72,6 +72,18 @@ jobs:
           if (Test-Path $log) { Get-Content $log; throw "프로그램 창을 여는 중 오류" }
           if (-not $alive) { throw "프로그램이 바로 꺼졌습니다" }
 
+      - name: 실행 점검 (실제 창에서 설계서 여러 개 넣기)
+        run: |
+          pip install playwright==1.48.0
+          python packaging/gui_check.py
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gui-check
+          path: forest-gpx/app/gui_check.png
+          if-no-files-found: ignore
+
       - name: 설치 파일 만들기 (Inno Setup)
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
