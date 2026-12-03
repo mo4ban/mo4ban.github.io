@@ -18,6 +18,7 @@ class CostLine:
     label: str      # 원가계산서에 적힌 이름 (예: 직접노무비)
     amount: int     # 원
     kind: str       # material, labor, expense, overhead, profit, vat, total
+    blank: bool = False  # 원가계산서에 금액이 빈칸인 항목 (예: 국민건강보험료) — 빈칸 그대로 보여 준다
 
 
 @dataclass
@@ -188,7 +189,18 @@ def parse_cost(rows) -> tuple[list[CostLine], dict]:
             nums = [_num(c) for c in r if _num(c) is not None]
             amt = max(nums, key=abs) if nums else None
             labels = [_s(c) for c in r if _s(c) and _num(c) is None]
-        if amt is None or not labels:
+        if not labels:
+            continue
+        if amt is None:
+            # 금액 칸이 빈 항목(국민건강보험료 등)도 목록에서 없애지 않고 빈칸 줄로 남긴다
+            if col is None or after_supply:
+                continue
+            label = next((l for l in reversed(labels) if _kind(l) in ("material", "labor", "expense")), None)
+            if (not label or any(k in label for k in SKIP) or re.sub(r"\s", "", label) in ("재료비", "노무비", "경비")
+                    or (label, None) in seen):
+                continue
+            seen.add((label, None))
+            lines.append(CostLine(label, 0, _kind(label), blank=True))
             continue
         label = labels[-1] if _kind(labels[-1]) else next((l for l in reversed(labels) if _kind(l)), labels[-1])
         if any(k in label for k in SKIP):

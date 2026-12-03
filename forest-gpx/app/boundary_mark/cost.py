@@ -1,7 +1,7 @@
 """낙찰률 적용 원가계산서와 예상수익.
 
 - 낙찰 적용 비율 = 낙찰금액 ÷ 설계 도급액 (낙찰금액을 모르면 입력한 비율을 그대로 씀)
-- 항목별 낙찰 적용 금액 = 설계 금액 × 비율 (원 단위 버림)
+- 항목별 낙찰 적용 금액: 착수계 방식 (직접비만 비율로 줄이고 나머지는 요율로 다시 계산, applied_amounts 참고)
 - 예상 지출 = 낙찰 적용 금액 × 투입률(%)   ← 사용자가 '재료비 90% 사용'처럼 미리 정함
 - 예상수익 = 낙찰 적용 공급가액 - 예상 지출 합계  (부가가치세는 받아서 내는 돈이라 수익에서 뺌)
 """
@@ -30,31 +30,138 @@ def award_ratio(book: DesignBook, award_amount: int | None = None, award_rate: f
     return 1.0, "낙찰 정보 없음: 설계금액 그대로"
 
 
-def _vat_of(supply: int, book: DesignBook, design_sum: int) -> int:
-    """부가세 = 공급가액 × (설계서 부가세 ÷ 설계서 공급가액), 원 미만 버림 (보통 10%)."""
-    vat_d = book.vat or 0
-    return supply * vat_d // design_sum if vat_d and design_sum else 0
+# ---------- 낙찰 적용 원가계산 (착수계 방식) ----------
+# 직접비(직접재료비·직접노무비·기계경비 등)만 같은 비율 k 로 줄이고,
+# 간접비·보험료·일반관리비·이윤은 줄인 금액을 바탕으로 설계서와 같은 요율로 다시 계산한다 (원 미만 버림).
+# 국민건강·국민연금·노인장기요양보험료, 산업안전보건관리비는 원설계금액 그대로 (사용자 지시, 착수계와 같음).
+# 낙찰금액이 있으면 총원가 + 부가세 = 낙찰금액 이 되도록 k 를 찾고, 남는 끝수는 이윤으로 맞춘다.
+FIXED_WORDS = ("건강보험", "국민연금", "노인장기요양", "산업안전보건관리비", "안전관리비")
+# (항목 이름에 들어간 말, 계산 바탕)  M=재료비 L=노무비 E=경비 O=일반관리비, dm/dl = 직접재료비/직접노무비
+RATE_RULES = (("간접재료", "dm"), ("간접노무", "dl"), ("산업재해", "L"), ("산재", "L"), ("고용보험", "L"),
+              ("석면", "L"), ("임금채권", "L"), ("퇴직공제", "dl"), ("기타경비", "ML"), ("기타법정", "ML"),
+              ("환경보전", "ML"))
 
 
-def _applied_amounts(items: list, ratio: float, book: DesignBook, target: int | None) -> tuple[list[int], int]:
-    """항목별 낙찰 적용 금액과 부가세.
-    낙찰금액(target)이 있으면 적용 도급액(공급가액 + 부가세)이 낙찰금액과 원 단위까지 같게 맞춘다.
-    이윤을 뺀 항목은 비율대로(원 미만 버림), 부가세는 공급가액에 설계서 비율로 계산하고,
-    맞지 않는 끝수는 부가세·공급가액 계산을 바꾸지 않고 이윤으로 조절한다 (사용자 지시)."""
-    design_sum = sum(l.amount for l in items)
-    applied = [math.floor(l.amount * ratio) for l in items]
-    if not target or not design_sum or not applied:
-        return applied, math.floor((book.vat or 0) * ratio)
-    pi = next((i for i, l in enumerate(items) if l.kind == "profit"), max(range(len(items)), key=lambda i: items[i].amount))
-    vat_d = book.vat or 0
-    s0 = target * design_sum // (design_sum + vat_d) if vat_d else target
-    supply = next((x for x in sorted(range(s0 - 3, s0 + 4), key=lambda x: abs(x - s0))
-                   if x + _vat_of(x, book, design_sum) == target), None)
-    if supply is None:  # 부가세 끝수 때문에 딱 맞는 공급가액이 없으면 가장 가까운 값
-        supply = s0
-    vat = target - supply
-    applied[pi] = supply - (sum(applied) - applied[pi])
-    return applied, vat
+def _sig3(x: float) -> float:
+    """요율을 설계서에 적힌 모양(18.4%, 5.86%, 0.006% …)으로: 유효숫자 3자리."""
+    if x <= 0:
+        return 0.0
+    return float(f"{x:.3g}")
+
+
+def _role(l) -> tuple[str, str | None]:
+    if l.kind == "overhead":
+        return "rate", "MLE"
+    if l.kind == "profit":
+        return "rate", "LEO"
+    if any(w in l.label for w in FIXED_WORDS):
+        return "fixed", None
+    for w, base in RATE_RULES:
+        if w in l.label:
+            return "rate", base
+    return "direct", None
+
+
+def _recalc(items: list, roles: list, rates: list, direct: list[float]) -> tuple[list[int], int]:
+    """직접비 금액(direct, 항목 순서대로)으로 나머지를 요율로 다시 계산. (항목별 금액, 총원가)"""
+    amt = [0] * len(items)
+    for i, (role, _) in enumerate(roles):
+        if role == "direct":
+            amt[i] = math.floor(direct[i])
+        elif role == "fixed":
+            amt[i] = items[i].amount
+
+    def total(kind):
+        return sum(amt[i] for i, l in enumerate(items) if l.kind == kind)
+
+    def dsum(kind):
+        return sum(amt[i] for i, l in enumerate(items) if l.kind == kind and roles[i][0] == "direct")
+
+    # 재료비·노무비 안의 간접비 → 경비 안의 요율 항목 → 일반관리비 → 이윤 차례로
+    for stage in (("material", "labor"), ("expense",), ("overhead",), ("profit",)):
+        for i, l in enumerate(items):
+            if l.kind not in stage or roles[i][0] != "rate":
+                continue
+            base = roles[i][1]
+            b = {"dm": dsum("material"), "dl": dsum("labor"), "L": total("labor"),
+                 "ML": total("material") + total("labor"),
+                 "MLE": total("material") + total("labor") + total("expense"),
+                 "LEO": total("labor") + total("expense") + total("overhead")}[base]
+            amt[i] = math.floor(b * rates[i] + 1e-6)
+    return amt, sum(amt)
+
+
+def _plan(items: list):
+    """항목마다 역할(직접비/고정/요율)과 설계서에서 거꾸로 구한 요율. 설계서를 다시 계산해 안 맞는 항목은 직접비처럼 비율로."""
+    roles = [_role(l) for l in items]
+    rates = [0.0] * len(items)
+    d_amt = [l.amount for l in items]
+
+    def base_of(base, amt):
+        t = lambda k: sum(amt[i] for i, l in enumerate(items) if l.kind == k)  # noqa: E731
+        d = lambda k: sum(amt[i] for i, l in enumerate(items) if l.kind == k and roles[i][0] == "direct")  # noqa: E731
+        return {"dm": d("material"), "dl": d("labor"), "L": t("labor"), "ML": t("material") + t("labor"),
+                "MLE": t("material") + t("labor") + t("expense"), "LEO": t("labor") + t("expense") + t("overhead")}[base]
+    # 요율 구하기 → 설계 금액 그대로 넣어 다시 계산 → 1원 넘게 다른 항목은 요율 대신 비율(직접비)로 바꾸고 요율을 처음부터 다시
+    for _ in range(len(items) + 1):
+        for i, (role, base) in enumerate(roles):
+            if role != "rate":
+                continue
+            b = base_of(base, d_amt)
+            if b <= 0 or not items[i].amount:
+                roles[i] = ("direct", None) if items[i].amount else ("rate", base)
+                rates[i] = 0.0
+            else:
+                rates[i] = _sig3(items[i].amount / b)
+        amt, _ = _recalc(items, roles, rates, [float(x) for x in d_amt])
+        bad = [i for i, (role, _) in enumerate(roles) if role == "rate" and abs(amt[i] - items[i].amount) > 1]
+        if not bad:
+            break
+        for i in bad:
+            roles[i] = ("direct", None)
+            rates[i] = 0.0
+    return roles, rates
+
+
+def applied_amounts(book: DesignBook, ratio: float, target: int | None = None) -> tuple[list, list[int], int, float, str]:
+    """(항목들, 낙찰 적용 금액들, 부가세, 직접비 비율 k, 경고)."""
+    items = [l for l in book.cost if l.kind in ITEM_KINDS]
+    if not items:
+        return items, [], 0, ratio, ""
+    if not target and ratio != 1.0 and book.contract:
+        # 낙찰률만 알면 낙찰금액 = 설계 도급액 × 낙찰률 로 보고 같은 방식으로 (직접비에만 낙찰률을 곱하면 도급액이 더 커짐)
+        target = math.floor(book.contract * ratio)
+    design_supply = sum(l.amount for l in items)
+    vat_rate = _sig3((book.vat or 0) / design_supply) if design_supply and book.vat else 0.0
+    roles, rates = _plan(items)
+
+    def run(k):
+        amt, sup = _recalc(items, roles, rates, [l.amount * k for l in items])
+        return amt, sup, math.floor(sup * vat_rate + 1e-6)
+    if target and book.contract:
+        warn = ""
+        if sum(run(0.0)[1:]) > target:
+            warn = "낙찰금액이 고정 항목(산업안전보건관리비 등)만으로도 모자랄 만큼 작습니다. 낙찰금액을 확인하세요."
+        elif sum(run(2.0)[1:]) < target:
+            warn = "낙찰금액이 설계 도급액의 2배가 넘습니다. 낙찰금액을 확인하세요."
+        lo, hi = 0.0, 2.0
+        for _ in range(60):  # 총원가 + 부가세 가 낙찰금액을 넘지 않는 가장 큰 k
+            mid = (lo + hi) / 2
+            _, sup, vat = run(mid)
+            if sup + vat <= target:
+                lo = mid
+            else:
+                hi = mid
+        k = lo
+        amt, sup, vat = run(k)
+        # 끝수: 부가세·공급가액 계산은 그대로 두고 이윤으로 맞춘다
+        want = next((x for x in sorted(range(sup - 5, sup + 15), key=lambda x: abs(x - sup))
+                     if x + math.floor(x * vat_rate + 1e-6) == target), target - vat)
+        pi = next((i for i, l in enumerate(items) if l.kind == "profit"),
+                  max(range(len(items)), key=lambda i: items[i].amount))
+        amt[pi] += want - sup
+        return items, amt, target - want, k, warn
+    return items, [l.amount for l in items], book.vat or 0, 1.0, ""
 
 
 def analyze(book: DesignBook, ratio: float, use: dict[str, float] | None = None, target: int | None = None) -> dict:
@@ -62,22 +169,21 @@ def analyze(book: DesignBook, ratio: float, use: dict[str, float] | None = None,
     target: 낙찰금액 (있으면 적용 도급액을 이 금액에 딱 맞춘다)."""
     use = use or {}
     rows, spend_sum, supply_applied = [], 0, 0
-    items = [l for l in book.cost if l.kind in ITEM_KINDS]
-    amounts, vat_applied = _applied_amounts(items, ratio, book, target if (target and book.contract) else None)
+    items, amounts, vat_applied, k, warn = applied_amounts(book, ratio, target if (target and book.contract) else None)
     for l, applied in zip(items, amounts):
         pct = float(use.get(l.label, use.get(l.kind, DEFAULT_USE[l.kind])))
         spend = math.floor(applied * pct / 100)
         rows.append({"label": l.label, "kind": l.kind, "kind_name": KIND_NAMES[l.kind], "design": l.amount,
-                     "applied": applied, "use_pct": pct, "spend": spend, "remain": applied - spend})
+                     "blank": getattr(l, "blank", False), "applied": applied, "use_pct": pct, "spend": spend, "remain": applied - spend})
         spend_sum += spend
         supply_applied += applied
     by_kind = {}
     for r in rows:
-        k = by_kind.setdefault(r["kind"], {"name": r["kind_name"], "design": 0, "applied": 0, "spend": 0, "remain": 0})
+        bk = by_kind.setdefault(r["kind"], {"name": r["kind_name"], "design": 0, "applied": 0, "spend": 0, "remain": 0})
         for f in ("design", "applied", "spend", "remain"):
-            k[f] += r[f]
+            bk[f] += r[f]
     profit = supply_applied - spend_sum
-    return {"ratio": ratio, "rows": rows, "by_kind": by_kind,
+    return {"ratio": ratio, "direct_ratio": k, "warning": warn, "rows": rows, "by_kind": by_kind,
             "design_supply": sum(r["design"] for r in rows), "supply_applied": supply_applied,
             "vat_applied": vat_applied, "contract_applied": supply_applied + vat_applied,
             "spend": spend_sum, "profit": profit,
@@ -161,7 +267,10 @@ def export_xlsx(book: DesignBook, res: dict, ratio_note: str, out: Path) -> Path
         c.font = Font(bold=True)
         c.fill = PatternFill("solid", fgColor="DDE8DF")
     for r in res["rows"]:
-        ws.append([r["kind_name"], r["label"], r["design"], r["applied"], r["use_pct"], r["spend"], r["remain"]])
+        if r["blank"]:  # 원가계산서에서 빈칸인 항목은 빈칸 그대로
+            ws.append([r["kind_name"], r["label"], None, None, None, None, None])
+        else:
+            ws.append([r["kind_name"], r["label"], r["design"], r["applied"], r["use_pct"], r["spend"], r["remain"]])
     ws.append([])
     ws.append(["", "공급가액(총원가)", res["design_supply"], res["supply_applied"], "", res["spend"], res["profit"]])
     ws.append(["", "부가가치세", book.vat or 0, res["vat_applied"]])

@@ -507,33 +507,92 @@
     return 1;
   }
   function pctFor(l) { const u = state.use; return Number(u[l.label] != null ? u[l.label] : (u[l.kind] != null ? u[l.kind] : (state.fallback || {})[l.kind] ?? 100)); }
-  // 항목별 낙찰 적용 금액 (서버 cost._applied_amounts 와 같은 방식)
-  // 낙찰금액이 있으면 적용 도급액 = 낙찰금액 (원 단위까지). 부가세는 공급가액 × 설계 비율, 끝수는 이윤으로 조절.
+  // 항목별 낙찰 적용 금액 — 서버 cost.applied_amounts 와 똑같은 계산 (착수계 방식, tests/test_cost_parity.py 가 확인)
+  // 직접비만 비율 k 로 줄이고 간접비·보험료·일반관리비·이윤은 설계서 요율로 다시 계산 (원 미만 버림).
+  // 국민건강·국민연금·노인장기요양보험료, 산업안전보건관리비는 원설계금액 그대로. 끝수는 이윤으로 맞춘다.
+  const COST_FIXED = ['건강보험', '국민연금', '노인장기요양', '산업안전보건관리비', '안전관리비'];
+  const COST_RATE = [['간접재료', 'dm'], ['간접노무', 'dl'], ['산업재해', 'L'], ['산재', 'L'], ['고용보험', 'L'], ['석면', 'L'], ['임금채권', 'L'],
+    ['퇴직공제', 'dl'], ['기타경비', 'ML'], ['기타법정', 'ML'], ['환경보전', 'ML']];
+  const sig3 = (x) => (x <= 0 ? 0 : Number(x.toPrecision(3)));
+  function costRole(l) {
+    if (l.kind === 'overhead') return ['rate', 'MLE'];
+    if (l.kind === 'profit') return ['rate', 'LEO'];
+    if (COST_FIXED.some((w) => l.label.includes(w))) return ['fixed', null];
+    const r = COST_RATE.find(([w]) => l.label.includes(w));
+    return r ? ['rate', r[1]] : ['direct', null];
+  }
+  function costBase(items, roles, amt, base) {
+    const t = (k) => items.reduce((a, l, i) => a + (l.kind === k ? amt[i] : 0), 0);
+    const d = (k) => items.reduce((a, l, i) => a + (l.kind === k && roles[i][0] === 'direct' ? amt[i] : 0), 0);
+    return { dm: () => d('material'), dl: () => d('labor'), L: () => t('labor'), ML: () => t('material') + t('labor'),
+      MLE: () => t('material') + t('labor') + t('expense'), LEO: () => t('labor') + t('expense') + t('overhead') }[base]();
+  }
+  function costRecalc(items, roles, rates, direct) {
+    const amt = items.map((l, i) => (roles[i][0] === 'direct' ? Math.floor(direct[i]) : roles[i][0] === 'fixed' ? l.amount : 0));
+    for (const stage of [['material', 'labor'], ['expense'], ['overhead'], ['profit']]) {
+      items.forEach((l, i) => {
+        if (!stage.includes(l.kind) || roles[i][0] !== 'rate') return;
+        amt[i] = Math.floor(costBase(items, roles, amt, roles[i][1]) * rates[i] + 1e-6);
+      });
+    }
+    return { amt, sup: amt.reduce((a, x) => a + x, 0) };
+  }
+  function costPlan(items) {
+    const roles = items.map(costRole); const rates = items.map(() => 0); const d = items.map((l) => l.amount);
+    for (let n = 0; n <= items.length; n++) {
+      roles.forEach(([role, base], i) => {
+        if (role !== 'rate') return;
+        const b = costBase(items, roles, d, base);
+        if (b <= 0 || !items[i].amount) { roles[i] = items[i].amount ? ['direct', null] : ['rate', base]; rates[i] = 0; }
+        else rates[i] = sig3(items[i].amount / b);
+      });
+      const { amt } = costRecalc(items, roles, rates, d);
+      const bad = roles.map((r, i) => (r[0] === 'rate' && Math.abs(amt[i] - items[i].amount) > 1 ? i : -1)).filter((i) => i >= 0);
+      if (!bad.length) break;
+      bad.forEach((i) => { roles[i] = ['direct', null]; rates[i] = 0; });
+    }
+    return { roles, rates };
+  }
   function appliedAmounts(items, r) {
-    const b = state.design.book; const target = state.award.amount && b.contract ? Number(state.award.amount) : 0;
+    const b = state.design.book; let target = state.award.amount && b.contract ? Number(state.award.amount) : 0;
+    if (!items.length) return { amts: [], vat: 0, k: r, warn: '' };
+    // 낙찰률만 알면 낙찰금액 = 설계 도급액 × 낙찰률 로 보고 같은 방식으로
+    if (!target && r !== 1 && b.contract) target = Math.floor(b.contract * r);
     const dsum = items.reduce((a, l) => a + l.amount, 0);
-    const amts = items.map((l) => Math.floor(l.amount * r));
-    if (!target || !dsum || !amts.length) return { amts, vat: Math.floor((b.vat || 0) * r) };
-    const vd = b.vat || 0;
-    const vatOf = (x) => (vd ? Math.floor(x * vd / dsum) : 0);
-    const s0 = vd ? Math.floor(target * dsum / (dsum + vd)) : target;
-    let sup = s0;
-    for (const d of [0, 1, -1, 2, -2, 3, -3]) { if (s0 + d + vatOf(s0 + d) === target) { sup = s0 + d; break; } }
-    let pi = items.findIndex((l) => l.kind === 'profit');
-    if (pi < 0) pi = items.reduce((m, l, j) => (l.amount > items[m].amount ? j : m), 0);
-    amts[pi] = sup - (amts.reduce((a, x) => a + x, 0) - amts[pi]);
-    return { amts, vat: target - sup };
+    const vr = dsum && b.vat ? sig3(b.vat / dsum) : 0;
+    const { roles, rates } = costPlan(items);
+    const run = (k) => { const { amt, sup } = costRecalc(items, roles, rates, items.map((l) => l.amount * k)); return { amt, sup, vat: Math.floor(sup * vr + 1e-6) }; };
+    if (target) {
+      const tot = (x) => x.sup + x.vat;
+      const warn = tot(run(0)) > target ? '낙찰금액이 고정 항목(산업안전보건관리비 등)만으로도 모자랄 만큼 작습니다. 낙찰금액을 확인하세요.'
+        : tot(run(2)) < target ? '낙찰금액이 설계 도급액의 2배가 넘습니다. 낙찰금액을 확인하세요.' : '';
+      let lo = 0, hi = 2;
+      for (let n = 0; n < 60; n++) { const mid = (lo + hi) / 2; const x = run(mid); if (x.sup + x.vat <= target) lo = mid; else hi = mid; }
+      const { amt, sup, vat } = run(lo);
+      let want = null;
+      for (let d = 0; d <= 15 && want == null; d++) {
+        for (const x of d ? [sup - d, sup + d] : [sup]) {
+          if (x >= sup - 5 && x < sup + 15 && x + Math.floor(x * vr + 1e-6) === target) { want = x; break; }
+        }
+      }
+      if (want == null) want = target - vat;
+      let pi = items.findIndex((l) => l.kind === 'profit');
+      if (pi < 0) pi = items.reduce((m, l, j) => (l.amount > items[m].amount ? j : m), 0);
+      amt[pi] += want - sup;
+      return { amts: amt, vat: target - want, k: lo, warn };
+    }
+    return { amts: items.map((l) => l.amount), vat: b.vat || 0, k: 1, warn: '' };
   }
   function calc() {
     const r = ratio(); const rows = []; let supply = 0, spend = 0, design = 0;
     const items = state.design.book.cost.filter((l) => KINDS.includes(l.kind));
-    const { amts, vat } = appliedAmounts(items, r);
+    const { amts, vat, k, warn } = appliedAmounts(items, r);
     items.forEach((l, i) => {
       const applied = amts[i]; const pct = pctFor(l); const sp = Math.floor(applied * pct / 100);
-      rows.push({ label: l.label, kind: l.kind, design: l.amount, applied, pct, spend: sp, remain: applied - sp, own: state.use[l.label] != null });
+      rows.push({ label: l.label, kind: l.kind, blank: !!l.blank, design: l.amount, applied, pct, spend: sp, remain: applied - sp, own: state.use[l.label] != null });
       supply += applied; spend += sp; design += l.amount;
     });
-    return { r, rows, supply, spend, design, vat, profit: supply - spend, margin: supply ? (supply - spend) / supply * 100 : 0 };
+    return { r, k, warn, rows, supply, spend, design, vat, profit: supply - spend, margin: supply ? (supply - spend) / supply * 100 : 0 };
   }
 
   function renderAnalysisAll() {
@@ -608,9 +667,10 @@
     const c = calc(); const t = acontent.querySelector('table.atable'); if (!t) return;
     const active = document.activeElement;
     c.rows.forEach((r, i) => {
-      t.querySelectorAll('[data-i="' + i + '"][data-f]').forEach((td) => { td.textContent = won(r[td.dataset.f]); });
+      t.querySelectorAll('[data-i="' + i + '"][data-f]').forEach((td) => { td.textContent = r.blank ? '' : won(r[td.dataset.f]); });
       const inp = t.querySelector('input[data-i="' + i + '"]');
-      if (inp && (all || inp !== active)) inp.value = r.pct;
+      if (inp && (all || inp !== active)) inp.value = r.blank ? '' : r.pct;
+      if (inp) inp.hidden = r.blank;  // 원가계산서에서 빈칸인 항목은 빈칸 그대로
       if (inp) inp.closest('tr').dataset.changed = r.own;
     });
     KINDS.forEach((k) => {
@@ -627,7 +687,9 @@
     const c = calc();
     $('#profitBig').textContent = won(c.profit) + '원';
     $('#profitNote').textContent = '수익률 ' + c.margin.toFixed(1) + '% (낙찰 적용 공급가액 ' + won(c.supply) + '원 중 예상 지출 ' + won(c.spend) + '원)';
-    $('#ratioNote').textContent = '적용 비율 ' + (c.r * 100).toFixed(3) + '%' + (state.award.amount && state.design.book.contract ? ' = 낙찰금액 ÷ 설계 도급액' : (state.award.rate ? ' = 입력한 낙찰률 (예정가격 대비라 근사치)' : ' (낙찰 정보 없음)'));
+    $('#ratioNote').textContent = '적용 비율 ' + (c.r * 100).toFixed(3) + '%' + (state.award.amount && state.design.book.contract ? ' = 낙찰금액 ÷ 설계 도급액' : (state.award.rate ? ' = 입력한 낙찰률 (예정가격 대비라 근사치)' : ' (낙찰 정보 없음)')) +
+      (c.k !== 1 ? ' · 직접비 적용 비율 ' + (c.k * 100).toFixed(6) + '% (착수계처럼 직접비만 줄이고 나머지는 요율로 다시 계산)' : '') +
+      (c.warn ? ' · ' + c.warn : '');
   }
   function renderCostPanel() {
     const b = state.design.book; const P = state.presets || { builtin: {}, user: {} };
