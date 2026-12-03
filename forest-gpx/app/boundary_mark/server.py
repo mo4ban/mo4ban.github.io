@@ -31,7 +31,7 @@ WEB = Path(getattr(__import__("sys"), "_MEIPASS", Path(__file__).resolve().paren
 HOME = Path(os.environ.get("BOUNDARY_MARK_HOME", Path.home() / "경계목"))
 KEYFILE = Path.home() / ".boundary_mark" / "vworld.key"
 
-app = FastAPI(title="경계목")
+app = FastAPI(title="산림사업 통합 프로그램")
 JOBS: dict[str, dict] = {}
 LOCK = threading.Lock()
 OPEN_SLOT = threading.Semaphore(1)  # 큰 도면 여러 개를 동시에 변환하면 메모리가 모자라므로 하나씩
@@ -309,20 +309,63 @@ def award(bid_no: str):
 @app.get("/api/presets")
 def presets():
     from .cost import DEFAULT_USE, load_presets
-    return {"presets": load_presets(), "default": DEFAULT_USE}
+    return {**load_presets(), "fallback": DEFAULT_USE}
 
 
 class PresetReq(BaseModel):
     name: str
-    use: dict[str, float]
+    use: dict[str, float] = {}
 
 
 @app.post("/api/presets")
 def put_preset(req: PresetReq):
     from .cost import save_preset
     if not req.name.strip():
-        raise HTTPException(400, "설정 이름을 입력하세요.")
-    return {"presets": save_preset(req.name.strip(), req.use)}
+        raise HTTPException(400, "프리셋 이름을 입력하세요.")
+    try:
+        return save_preset(req.name.strip(), req.use)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/presets/delete")
+def del_preset(req: PresetReq):
+    from .cost import delete_preset
+    try:
+        return delete_preset(req.name)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/presets/default")
+def default_preset(req: PresetReq):
+    from .cost import set_default_preset
+    try:
+        return set_default_preset(req.name)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/design/{did}/extras")
+def design_extras(did: str):
+    """공정·장비·설명/시방·사진. 처음 한 번만 뽑아 두고 다시 쓴다."""
+    from .design_extras import extras
+    d = _design(did)
+    if "extras" not in d:
+        with LOCK:
+            if "extras" not in d:
+                paths = d["book"].path.split(";")
+                d["extras"] = extras(paths, Path(d["folder"]) / "_사진")
+    return d["extras"]
+
+
+@app.get("/api/design/{did}/photo/{name}")
+def design_photo(did: str, name: str):
+    d = _design(did)
+    p = Path(d["folder"]) / "_사진" / Path(name).name
+    if not p.is_file():
+        raise HTTPException(404, "사진이 없습니다.")
+    return FileResponse(p)
 
 
 class RunReq(BaseModel):
@@ -472,7 +515,7 @@ def main(port: int = 8765, open_browser: bool = True) -> None:
     url = f"http://127.0.0.1:{port}"
     if open_browser:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
-    print(f"경계목 실행 중: {url}  (끝내려면 이 창을 닫으세요)")
+    print(f"산림사업 통합 프로그램 실행 중: {url}  (끝내려면 이 창을 닫으세요)")
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
 
 

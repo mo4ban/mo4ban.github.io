@@ -1,4 +1,4 @@
-name: 경계목 윈도우 빌드
+name: 산림사업 통합 윈도우 빌드
 
 on:
   workflow_dispatch:
@@ -58,10 +58,10 @@ jobs:
           if (-not $ok) { throw "exe 실행 후 화면 서버가 뜨지 않았습니다" }
 
       - name: 압축
-        run: Compress-Archive -Path dist/* -DestinationPath boundary-mark-windows.zip
+        run: Compress-Archive -Path dist/* -DestinationPath forest-suite-windows.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: boundary-mark-windows
-          path: forest-gpx/app/boundary-mark-windows.zip
+          name: forest-suite-windows
+          path: forest-gpx/app/forest-suite-windows.zip
           retention-days: 30

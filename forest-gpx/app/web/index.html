@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>경계목</title>
-<meta name="description" content="산림사업 설계도면에서 사업대상지 경계를 뽑아 원도면·좌표계·지번을 점검하고 GPX 로 내보냅니다.">
+<title>산림사업 통합 프로그램</title>
+<meta name="description" content="산림사업 사업분석, 경계추출(GPX), 준공사진, 나라장터 입찰정보를 한 곳에서 다루는 회사 내부 프로그램입니다.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- 글꼴은 인터넷이 없어도 화면이 멈추지 않도록 비동기로 불러온다 -->
@@ -14,22 +14,51 @@
 <body>
 
 <header class="bar">
-  <div class="mark">
+  <a class="mark" href="#/" aria-label="산림사업 통합 홈">
     <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 15 L7 5 L15 4 L19 11 L13 18 L6 18 Z" fill="none" stroke="var(--boundary)" stroke-width="2" stroke-linejoin="round"/><path d="M11 4 V18" stroke="var(--cadastre)" stroke-width="1"/></svg>
-    경계목
+    산림사업 통합
+  </a>
+  <nav class="modnav" aria-label="프로그램">
+    <a href="#/analysis" data-mod="analysis">사업분석</a>
+    <a href="#/boundary" data-mod="boundary">경계추출</a>
+    <a href="#/photos" data-mod="photos">준공사진</a>
+    <a href="#/bids" data-mod="bids">입찰정보</a>
+  </nav>
+  <div class="bar-actions">
+    <input type="file" id="designInput" accept=".xlsx,.xlsm,.xls" multiple hidden>
+    <button class="ghost" type="button" id="settingsBtn">설정</button>
   </div>
+</header>
+
+<main class="view home" id="view-home" hidden>
+  <div class="home-in">
+    <h1>산림사업 통합 프로그램</h1>
+    <p class="lede">설계서와 도면을 넣으면 사업을 분석하고, 경계를 뽑아 GPX 로 만들고, 준공사진과 입찰정보까지 한 곳에서 봅니다.</p>
+    <div class="cards">
+      <a class="card" href="#/analysis"><span class="card-k">사업분석</span><b>원가·수익률부터 필지 소유자까지</b>
+        <span>낙찰 적용 원가계산서와 예상수익, 작업공정, 투입 장비, 작업방법·유의사항, 대상지 사진, 필지·소유자 목록</span></a>
+      <a class="card" href="#/boundary"><span class="card-k">경계추출 (경계목)</span><b>도면에서 GPX 까지</b>
+        <span>DWG 사업대상지 경계 → DXF 2007, 원도면·좌표계·지번 위치 점검, 사업명 GPX, 일괄 처리</span></a>
+      <a class="card" href="#/photos"><span class="card-k">준공사진</span><b>회사 NAS 준공사진 서버</b>
+        <span>현장별 작업 전·중·후 사진과 위치를 사업과 함께 봅니다</span></a>
+      <a class="card" href="#/bids"><span class="card-k">나라장터 입찰정보</span><b>산림사업 공고와 낙찰 결과</b>
+        <span>숲가꾸기·조림·방제 공고 찾기, 낙찰금액·낙찰률을 사업분석으로 보내기</span></a>
+      <div class="card card-empty"><span class="card-k">추가 예정</span><b>새 프로그램 자리</b>
+        <span>필요한 기능을 같은 방식으로 붙일 수 있게 비워 둔 자리입니다</span></div>
+    </div>
+  </div>
+</main>
+
+<div class="view" id="view-boundary" hidden>
+<div class="subbar">
+  <span class="subbar-title">경계추출</span>
   <div class="project">
     <label for="pname">사업명</label>
     <input id="pname" name="pname" autocomplete="off" spellcheck="false" list="nameList" placeholder="예: 2026 ○○군 숲가꾸기 ○○지구">
     <datalist id="nameList"></datalist>
   </div>
-  <div class="bar-actions">
-    <button class="ghost" type="button" id="analysisBtn">사업 분석</button>
-    <button class="ghost" type="button" id="openBtn">다른 도면 열기</button>
-    <input type="file" id="designInput" accept=".xlsx,.xlsm,.xls" multiple hidden>
-    <button class="ghost" type="button" id="settingsBtn">설정</button>
-  </div>
-</header>
+  <button class="ghost" type="button" id="openBtn">다른 도면 열기</button>
+</div>
 
 <main class="bench">
   <nav class="steps" aria-label="작업 단계">
@@ -72,7 +101,6 @@
       <div class="coord" id="coord" hidden></div>
       <div class="map" id="map" hidden></div>
       <div class="batch" id="batch" hidden></div>
-      <div class="batch" id="analysis" hidden></div>
       <div class="sheet" id="sheet" hidden><img id="sheetImg" alt="배치(인쇄 화면) 그림"><p class="also" id="sheetMsg" role="status" aria-live="polite"></p></div>
     </div>
   </section>
@@ -84,6 +112,48 @@
     </section>
   </aside>
 </main>
+
+</div>
+
+<div class="view" id="view-analysis" hidden>
+<div class="subbar">
+  <span class="subbar-title">사업분석</span>
+  <span class="subbar-note" id="aFile">설계서를 열어 주세요</span>
+  <button class="ghost" type="button" id="aOpen">설계서 열기</button>
+</div>
+<main class="bench">
+  <nav class="steps" aria-label="분석 항목">
+    <h2>분석 항목</h2>
+    <ol id="atabs">
+      <li><button class="step tab" type="button" data-tab="cost" aria-current="step"><strong>원가·수익률</strong><span>낙찰 적용, 투입률 프리셋</span></button></li>
+      <li><button class="step tab" type="button" data-tab="works"><strong>작업공정</strong><span>공종, 단위작업, 공정표</span></button></li>
+      <li><button class="step tab" type="button" data-tab="equip"><strong>투입 장비</strong><span>장비, 규격, 단가</span></button></li>
+      <li><button class="step tab" type="button" data-tab="parcels"><strong>필지·소유자</strong><span>지번, 면적, 소유자, 연락처</span></button></li>
+      <li><button class="step tab" type="button" data-tab="photos"><strong>대상지 사진</strong><span>설계서 현장사진</span></button></li>
+      <li><button class="step tab" type="button" data-tab="notes"><strong>작업방법·유의사항</strong><span>설명서, 시방서, 도면 글</span></button></li>
+    </ol>
+  </nav>
+  <section class="acontent" id="acontent" aria-live="polite"></section>
+  <aside class="panel" id="apanel" aria-label="분석 설정"></aside>
+</main>
+</div>
+
+<div class="view" id="view-photos" hidden>
+<div class="subbar"><span class="subbar-title">준공사진</span><span class="subbar-note" id="phStatus">회사 준공사진 서버에 로그인하세요</span></div>
+<main class="bench">
+  <nav class="steps" aria-label="연도·현장"><h2>현장</h2><div id="phSites" class="sitelist"><p class="also">로그인하면 연도별 현장이 나옵니다.</p></div></nav>
+  <section class="acontent" id="phContent"></section>
+  <aside class="panel" id="phPanel"></aside>
+</main>
+</div>
+
+<div class="view" id="view-bids" hidden>
+<div class="subbar"><span class="subbar-title">나라장터 입찰정보</span><span class="subbar-note" id="bidStatus">공공데이터포털 서비스키가 있어야 조회됩니다</span></div>
+<main class="bench bench-2">
+  <section class="acontent" id="bidContent"></section>
+  <aside class="panel" id="bidPanel"></aside>
+</main>
+</div>
 
 <dialog id="settings" aria-labelledby="settingsTitle">
   <form method="dialog" id="settingsForm">
@@ -103,6 +173,8 @@
 </dialog>
 
 <div class="toast" role="status" aria-live="polite" id="toast"></div>
+<script src="photos.js"></script>
+<script src="bids.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

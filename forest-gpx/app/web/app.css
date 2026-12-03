@@ -366,3 +366,59 @@ dialog { border: 1px solid var(--rule); border-radius: var(--r-2); background: v
 dialog::backdrop { background: rgba(20, 28, 24, 0.35); }
 dialog h2 { margin: 0 0 4px; font-size: 17px; font-weight: 600; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+
+/* ---------- 통합 프로그램 틀 ---------- */
+a.mark { color: inherit; text-decoration: none; border-radius: var(--r-1); }
+.modnav { display: flex; gap: 4px; flex-wrap: wrap; }
+.modnav a { padding: 8px 12px; border-radius: var(--r-1); color: var(--ink-2); text-decoration: none; font-size: 14.5px;
+  transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out); }
+.modnav a:hover { background: var(--paper-2); color: var(--ink); }
+.modnav a[aria-current="page"] { background: var(--paper-2); color: var(--ink); font-weight: 500; box-shadow: inset 0 -2px 0 var(--pine); }
+.subbar { display: flex; align-items: center; gap: 16px; padding: 8px 20px; min-height: 52px; border-bottom: 1px solid var(--rule); background: var(--paper); }
+.subbar-title { font-weight: 600; font-size: 15px; white-space: nowrap; }
+.subbar-note { color: var(--ink-2); font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.subbar .project { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; max-width: 560px; }
+.subbar .project label { color: var(--ink-2); font-size: 13px; white-space: nowrap; }
+.subbar .project input { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--rule); border-radius: var(--r-1); background: var(--sheet); }
+.view .bench { height: calc(100vh - 59px - 53px); min-height: 520px; }
+.view .panel { max-height: calc(100vh - 59px - 53px); }
+.bench-2 { grid-template-columns: minmax(0, 1fr) 360px; }
+.acontent { overflow: auto; padding: 16px 20px; background: var(--sheet); min-width: 0; }
+.acontent h3 { font-size: 15px; font-weight: 600; margin: 20px 0 8px; }
+.acontent h3:first-child { margin-top: 0; }
+
+.home { min-height: calc(100vh - 59px); }
+.home-in { max-width: 1120px; margin: 0 auto; padding: 48px 24px; }
+.home h1 { font-size: 28px; font-weight: 600; margin: 0 0 8px; text-wrap: balance; }
+.lede { color: var(--ink-2); margin: 0 0 32px; max-width: 64ch; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.card { display: grid; gap: 8px; align-content: start; padding: 20px; border: 1px solid var(--rule); border-radius: var(--r-2);
+  background: var(--sheet); color: var(--ink); text-decoration: none;
+  transition: border-color 160ms var(--ease-out), transform 160ms var(--ease-out); }
+a.card:hover { border-color: var(--pine); transform: translateY(-2px); }
+a.card:active { transform: scale(0.99); }
+.card b { font-size: 17px; font-weight: 600; }
+.card span:last-child { color: var(--ink-2); font-size: 13.5px; }
+.card-k { color: var(--pine); font-size: 13px; font-weight: 500; }
+.card-empty { border-style: dashed; background: transparent; }
+.card-empty .card-k { color: var(--ink-2); }
+
+.notes-list { margin: 0; padding-left: 18px; font-size: 13.5px; }
+.notes-list li { margin: 4px 0; }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.photo-grid figure { margin: 0; border: 1px solid var(--rule); border-radius: var(--r-2); overflow: hidden; background: var(--paper); }
+.photo-grid img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--paper-2); }
+.photo-grid figcaption { padding: 8px; font-size: 12.5px; color: var(--ink-2); }
+.sitelist { display: grid; gap: 2px; }
+.preset-list { display: grid; gap: 4px; margin: 0 0 12px; }
+.preset-list button { text-align: left; }
+.preset-list button[aria-pressed="true"] { border-color: var(--pine); box-shadow: inset 0 0 0 1px var(--pine); }
+@media (max-width: 760px) {
+  .modnav { order: 3; flex-basis: 100%; }
+  .subbar { flex-wrap: wrap; }
+  .view .bench { height: auto; }
+}
+/* 분석 항목은 순서가 아니라서 번호를 달지 않음 */
+.step.tab { grid-template-columns: 1fr; }
+.step.tab::before { display: none; }
+.btable td.nowrap { white-space: nowrap; }

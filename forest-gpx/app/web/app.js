@@ -292,31 +292,62 @@
     else if (state.preview) draw(state.preview);
   }
 
-  // ---------- 사업 분석 (설계서 엑셀, 낙찰 적용, 예상수익) ----------
+  // ---------- 화면 이동 (홈 / 사업분석 / 경계추출 / 준공사진 / 입찰정보) ----------
+  const VIEWS = ['home', 'analysis', 'boundary', 'photos', 'bids'];
+  function route() {
+    const m = (location.hash.match(/^#\/(\w+)/) || [])[1];
+    const v = VIEWS.includes(m) ? m : 'home';
+    VIEWS.forEach((x) => show($('#view-' + x), x === v));
+    document.querySelectorAll('.modnav a').forEach((a) => { if (a.dataset.mod === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    document.title = ({ home: '산림사업 통합 프로그램', analysis: '사업분석', boundary: '경계추출', photos: '준공사진', bids: '입찰정보' })[v] + (v === 'home' ? '' : ' - 산림사업 통합');
+    if (v === 'analysis') openAnalysis();
+    if (v === 'photos' && window.FXPhotos) window.FXPhotos.open();
+    if (v === 'bids' && window.FXBids) window.FXBids.open();
+  }
+  window.addEventListener('hashchange', route);
+
+  // ---------- 사업분석 (설계서 엑셀) ----------
   const KIND = { material: '재료비', labor: '노무비', expense: '경비', overhead: '일반관리비', profit: '이윤' };
   const KINDS = Object.keys(KIND);
   const won = (n) => (n == null ? '-' : Math.round(n).toLocaleString('ko-KR'));
-  state.design = null; state.use = {}; state.award = { amount: null, rate: null, info: null }; state.presets = null; state.preset = '기본';
+  const haTxt = (m2) => (m2 == null ? '-' : (Math.floor(m2 / 100) / 100).toFixed(2) + 'ha');
+  Object.assign(state, { design: null, extras: null, use: {}, award: { amount: null, rate: null, info: null }, presets: null, preset: null, atab: 'cost' });
   const designInput = $('#designInput');
-  $('#analysisBtn').addEventListener('click', openAnalysis);
+  const acontent = $('#acontent');
+  const apanel = $('#apanel');
+  $('#aOpen').addEventListener('click', () => designInput.click());
   designInput.addEventListener('change', () => { if (designInput.files.length) uploadDesign([...designInput.files]); });
-  async function loadPresets() {
-    if (state.presets) return;
+  document.querySelectorAll('#atabs .tab').forEach((b) => b.addEventListener('click', () => { state.atab = b.dataset.tab; renderAnalysisAll(); }));
+
+  async function loadPresets(force) {
+    if (state.presets && !force) return;
     const r = await api('/api/presets');
-    state.presets = r.presets; state.defaultUse = r.default;
-    state.use = Object.assign({}, r.default, r.presets[state.preset] || {});
+    state.presets = r; state.fallback = r.fallback;
+    if (!state.preset) { state.preset = r.default; state.use = Object.assign({}, r.fallback, presetUse(r.default)); }
   }
+  function presetUse(name) { const p = state.presets || {}; return (p.builtin || {})[name] || (p.user || {})[name] || {}; }
   async function uploadDesign(fs) {
     try {
-      const fd = new FormData(); (Array.isArray(fs) ? fs : [fs]).forEach((f) => fd.append('files', f));
+      $('#aFile').textContent = '설계서를 읽는 중 (큰 파일은 1분 정도 걸립니다)';
+      const fd = new FormData(); fs.forEach((f) => fd.append('files', f));
       const r = await api('/api/design', { method: 'POST', body: fd });
-      state.design = r;
+      state.design = r; state.extras = null;
       await loadPresets();
-      if (!$('#pname').value.trim() && r.book.project) { $('#pname').value = r.book.project; state.autoName = false; }
+      if ($('#pname') && !$('#pname').value.trim() && r.book.project) { $('#pname').value = r.book.project; state.autoName = false; }
       toast('설계서를 읽었습니다: 원가 항목 ' + r.book.cost.length + '개, 필지 ' + r.book.parcels.length + '개');
-      if (!$('#analysis').hidden) { renderAnalysis(); renderAnalysisPanel(); } else if (state.info && !state.report) renderPick();
-    } catch (e) { toast(e.message); }
+      if (!$('#view-analysis').hidden) renderAnalysisAll(); else if (state.info && !state.report) renderPick();
+      loadExtras();
+    } catch (e) { toast(e.message); $('#aFile').textContent = '설계서를 읽지 못했습니다'; }
     designInput.value = '';
+  }
+  async function loadExtras() {
+    if (!state.design || state.extras) return;
+    try { state.extras = await api('/api/design/' + state.design.id + '/extras'); if (!$('#view-analysis').hidden) renderAnalysisAll(); }
+    catch (e) { state.extras = { error: e.message }; }
+  }
+  async function openAnalysis() {
+    try { await loadPresets(); } catch (e) { toast(e.message); }
+    renderAnalysisAll();
   }
   function ratio() {
     const b = state.design && state.design.book;
@@ -324,7 +355,7 @@
     if (state.award.rate) return state.award.rate > 1.5 ? state.award.rate / 100 : state.award.rate;
     return 1;
   }
-  function pctFor(l) { const u = state.use; return Number(u[l.label] != null ? u[l.label] : (u[l.kind] != null ? u[l.kind] : (state.defaultUse || {})[l.kind] ?? 100)); }
+  function pctFor(l) { const u = state.use; return Number(u[l.label] != null ? u[l.label] : (u[l.kind] != null ? u[l.kind] : (state.fallback || {})[l.kind] ?? 100)); }
   function calc() {
     const r = ratio(); const rows = []; let supply = 0, spend = 0, design = 0;
     for (const l of state.design.book.cost) {
@@ -336,32 +367,35 @@
     const vat = Math.floor((state.design.book.vat || 0) * r);
     return { r, rows, supply, spend, design, vat, profit: supply - spend, margin: supply ? (supply - spend) / supply * 100 : 0 };
   }
-  async function openAnalysis() {
-    show(drop, false); show(svg, false); show($('#map'), false); show($('#coord'), false); show($('#busy'), false); show($('#batch'), false); show($('#sheet'), false);
-    show($('#analysis'), true);
-    $('#fileNote').textContent = '사업 분석';
-    try { await loadPresets(); } catch (e) { toast(e.message); }
-    renderAnalysis(); renderAnalysisPanel();
+
+  function renderAnalysisAll() {
+    document.querySelectorAll('#atabs .tab').forEach((b) => { if (b.dataset.tab === state.atab) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+    const b = state.design && state.design.book;
+    $('#aFile').textContent = state.design ? (b.project || state.design.file) + '  (' + state.design.file + ')' : '설계서를 열어 주세요';
+    if (!state.design) { renderDesignDrop(); apanel.innerHTML = '<section class="sec"><div class="sec-head"><h3>사업분석</h3></div><p class="also">설계서 엑셀을 열면 원가계산서, 내역서, 단가산출서, 필지조서, 설명서·시방서, 현장사진을 읽어 항목별로 정리합니다. 원가계산서와 필지조서가 다른 파일에 있으면 함께 고르세요.</p><button class="primary" type="button" id="pickDesign">설계서 열기</button></section>'; $('#pickDesign').addEventListener('click', () => designInput.click()); return; }
+    if (state.atab === 'cost') { renderCost(); renderCostPanel(); return; }
+    apanel.innerHTML = '<section class="sec"><div class="sec-head"><h3>설계서</h3></div><p class="facts"><b>' + esc(b.project || '') + '</b></p><p class="facts">' + esc(state.design.file) + '</p>' +
+      (b.notes || []).map((n) => '<p class="also">' + esc(n.replace(/^[^:]*:'?/, (m) => m)) + '</p>').join('') + '</section>';
+    if (state.atab === 'parcels') { renderParcels(); return; }
+    if (!state.extras) { acontent.innerHTML = '<p class="also">설계서에서 공정·장비·사진·시방 내용을 뽑는 중입니다.</p>'; loadExtras(); return; }
+    if (state.extras.error) { acontent.innerHTML = '<p class="also bad">' + esc(state.extras.error) + '</p>'; return; }
+    ({ works: renderWorks, equip: renderEquip, photos: renderPhotos, notes: renderNotes })[state.atab]();
   }
-  function closeAnalysis() {
-    show($('#analysis'), false);
-    if (state.batch && state.batchIdx == null) showBatch();
-    else if (state.info) { $('#fileNote').textContent = state.info.file; if (state.report) renderReport(state.report); else { renderPick(); refreshPreview(); } }
-    else { show(drop, true); panel.innerHTML = ''; }
+  function renderDesignDrop() {
+    acontent.innerHTML = '<div class="drop" style="position:static;min-height:360px" id="designDrop" tabindex="0" role="button"><strong>설계서(엑셀)를 여기에 끌어다 놓으세요</strong><span>.xlsx / .xls, 파일이 나뉘어 있으면 함께 놓으세요</span></div>';
+    const d = $('#designDrop');
+    d.addEventListener('click', () => designInput.click());
+    d.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); designInput.click(); } });
+    ['dragenter', 'dragover'].forEach((ev) => d.addEventListener(ev, (e) => { e.preventDefault(); d.dataset.over = 'true'; }));
+    d.addEventListener('dragleave', () => { d.dataset.over = 'false'; });
+    d.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files.length) uploadDesign([...e.dataTransfer.files]); });
   }
-  function renderAnalysis() {
-    const box = $('#analysis');
-    if (!state.design) {
-      box.innerHTML = '<div class="drop" style="position:static;min-height:320px" id="designDrop"><strong>설계서(엑셀)를 여기에 끌어다 놓으세요</strong><span>원가계산서와 필지조서가 들어 있는 .xlsx / .xls, 파일이 나뉘어 있으면 함께 놓으세요</span></div>';
-      const d = $('#designDrop');
-      d.addEventListener('click', () => designInput.click());
-      ['dragenter', 'dragover'].forEach((ev) => d.addEventListener(ev, (e) => { e.preventDefault(); d.dataset.over = 'true'; }));
-      d.addEventListener('dragleave', () => { d.dataset.over = 'false'; });
-      d.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files.length) uploadDesign([...e.dataTransfer.files]); });
-      return;
-    }
+
+  // --- 원가·수익률 ---
+  function renderCost() {
     const focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.use : null;
     const c = calc(); const b = state.design.book;
+    if (!c.rows.length) { acontent.innerHTML = '<p class="also">이 설계서에서 원가계산서를 찾지 못했습니다. 원가계산서가 들어 있는 엑셀도 함께 열어 주세요.</p>'; return; }
     let body = '';
     for (const k of KINDS) {
       const rs = c.rows.filter((r) => r.kind === k);
@@ -371,7 +405,7 @@
           '<td class="num"><input type="number" min="0" max="200" step="1" data-use="' + esc(r.label) + '" value="' + r.pct + '" aria-label="' + esc(r.label) + ' 투입률"></td>' +
           '<td class="num">' + won(r.spend) + '</td><td class="num">' + won(r.remain) + '</td></tr>';
       });
-      if (rs.length < 2) continue;  // 항목이 하나뿐이면 소계 줄은 생략
+      if (rs.length < 2) continue;
       const s = rs.reduce((a, r) => ({ d: a.d + r.design, ap: a.ap + r.applied, sp: a.sp + r.spend, re: a.re + r.remain }), { d: 0, ap: 0, sp: 0, re: 0 });
       body += '<tr class="sub"><td>' + KIND[k] + ' 계</td><td></td><td class="num">' + won(s.d) + '</td><td class="num">' + won(s.ap) + '</td><td></td><td class="num">' + won(s.sp) + '</td><td class="num">' + won(s.re) + '</td></tr>';
     }
@@ -379,18 +413,13 @@
       '<tr><td>부가세</td><td>받아서 내는 돈이라 수익에서 뺌</td><td class="num">' + won(b.vat) + '</td><td class="num">' + won(c.vat) + '</td><td></td><td></td><td></td></tr>' +
       '<tr class="total"><td>도급액</td><td></td><td class="num">' + won(b.contract) + '</td><td class="num">' + won(c.supply + c.vat) + '</td><td></td><td></td><td></td></tr>' +
       (b.govt ? '<tr><td>관급자재대</td><td>발주처가 직접 사서 주는 자재 (도급액·수익에서 제외)</td><td class="num">' + won(b.govt) + '</td><td></td><td></td><td></td><td></td></tr>' : '');
-    let parcels = '';
-    if (b.parcels.length) {
-      parcels = '<h3 style="margin:24px 0 8px;font-size:15px">필지조서 (' + b.parcels.length + '필지, 경계 점검의 설계 지번으로 씀)</h3><table class="btable"><thead><tr><th>소재지</th><th>지번</th><th>지목</th><th class="num">필지면적</th><th class="num">사업면적</th></tr></thead><tbody>' +
-        b.parcels.map((p) => '<tr><td>' + esc(p.address) + '</td><td>' + esc(p.label) + '</td><td>' + esc(p.jimok) + '</td><td class="num">' + (p.parcel_m2 != null ? won(p.parcel_m2) + '㎡' : '-') + '</td><td class="num">' + (p.work_m2 != null ? (Math.floor(p.work_m2 / 100) / 100).toFixed(2) + 'ha' : '-') + '</td></tr>').join('') + '</tbody></table>';
-    }
-    box.innerHTML = '<table class="btable atable"><thead><tr><th>구분</th><th>항목</th><th class="num">설계금액</th><th class="num">낙찰 적용</th><th class="num">투입률(%)</th><th class="num">예상 지출</th><th class="num">남는 금액</th></tr></thead><tbody>' + body + '</tbody></table>' + parcels;
-    box.querySelectorAll('input[data-use]').forEach((el) => el.addEventListener('input', () => {
+    acontent.innerHTML = '<table class="btable atable"><thead><tr><th>구분</th><th>항목</th><th class="num">설계금액</th><th class="num">낙찰 적용</th><th class="num">투입률(%)</th><th class="num">예상 지출</th><th class="num">남는 금액</th></tr></thead><tbody>' + body + '</tbody></table>';
+    acontent.querySelectorAll('input[data-use]').forEach((el) => el.addEventListener('input', () => {
       const v = el.value === '' ? null : Number(el.value);
       if (v == null || isNaN(v)) delete state.use[el.dataset.use]; else state.use[el.dataset.use] = v;
-      renderAnalysis(); updateSummary();
+      renderCost(); updateSummary();
     }));
-    if (focus) { const el = box.querySelector('input[data-use="' + CSS.escape(focus) + '"]'); if (el) { el.focus(); const n = el.value.length; try { el.setSelectionRange(n, n); } catch (e) { /* number 입력은 커서 위치를 못 바꿈 */ } } }
+    if (focus) { const el = acontent.querySelector('input[data-use="' + CSS.escape(focus) + '"]'); if (el) el.focus(); }
   }
   function updateSummary() {
     if (!state.design || !$('#profitBig')) return;
@@ -399,49 +428,36 @@
     $('#profitNote').textContent = '수익률 ' + c.margin.toFixed(1) + '% (낙찰 적용 공급가액 ' + won(c.supply) + '원 중 예상 지출 ' + won(c.spend) + '원)';
     $('#ratioNote').textContent = '적용 비율 ' + (c.r * 100).toFixed(3) + '%' + (state.award.amount && state.design.book.contract ? ' = 낙찰금액 ÷ 설계 도급액' : (state.award.rate ? ' = 입력한 낙찰률 (예정가격 대비라 근사치)' : ' (낙찰 정보 없음)'));
   }
-  function renderAnalysisPanel() {
-    let h = '<section class="sec"><button class="ghost" type="button" id="closeAnalysis">도면 작업으로 돌아가기</button></section>';
-    if (!state.design) {
-      h += '<section class="sec"><div class="sec-head"><h3>사업 분석</h3></div><p class="also">설계서 엑셀을 올리면 원가계산서와 필지조서를 읽습니다. 낙찰 결과를 넣으면 낙찰률을 적용한 원가계산서와, 항목별 투입률로 계산한 예상수익을 보여줍니다.</p>' +
-        '<button class="primary" type="button" id="pickDesign">설계서 열기</button></section>';
-    } else {
-      const b = state.design.book;
-      h += '<section class="sec"><div class="sec-head"><h3>설계서</h3></div><p class="facts"><b>' + esc(b.project || state.design.file) + '</b></p>' +
-        '<p class="facts">설계 도급액 <b class="num">' + won(b.contract) + '원</b>, 공급가액 <b class="num">' + won(b.supply) + '원</b>' + (b.govt ? ', 관급자재 ' + won(b.govt) + '원 (제외)' : '') + '</p>' +
-        (b.parcel_tables && b.parcel_tables.length > 1 ? '<label class="field">필지표 (도면을 열면 경계 아래 지번으로 자동 선택)<select id="tableSel">' +
-          b.parcel_tables.map((t) => '<option value="' + esc(t.sheet) + '"' + (t.sheet === b.parcel_sheet ? ' selected' : '') + '>' + esc(t.sheet.split(':').pop()) + ' (' + t.count + '필지, ' + t.work_ha + 'ha' + (t.region ? ', ' + esc(t.region) : '') + ')</option>').join('') + '</select></label>'
-          : '<p class="facts">필지 ' + b.parcels.length + '개</p>') +
-        (b.notes || []).filter((n) => /다릅니다|찾지 못/.test(n)).map((n) => '<p class="also bad">' + esc(n) + '</p>').join('') +
-        '<button class="ghost" type="button" id="pickDesign">다른 설계서 열기</button></section>';
-      h += '<section class="sec"><div class="sec-head"><h3>낙찰 정보</h3></div>' +
-        '<div class="bidrow"><label class="field">나라장터 공고번호<input id="bidNo" placeholder="예: 20261234567-00" autocomplete="off"></label><button class="mini" type="button" id="findAward">불러오기</button></div>' +
-        '<div class="grid2">' +
-        '<label class="field">낙찰금액(원)<input id="awAmt" inputmode="numeric" value="' + (state.award.amount || '') + '"></label>' +
-        '<label class="field">또는 낙찰률(%)<input id="awRate" inputmode="decimal" value="' + (state.award.rate || '') + '"></label></div>' +
-        '<p class="also" id="awardInfo">' + (state.award.info ? esc(state.award.info) : '공고번호로 불러오거나 직접 넣으세요. 낙찰금액이 있으면 설계 도급액 대비 비율로 적용합니다.') + '</p>' +
-        '<p class="facts" id="ratioNote"></p></section>';
-      const kindInputs = KINDS.map((k) => '<label class="field">' + KIND[k] + ' 투입률(%)<input type="number" min="0" max="200" data-kind="' + k + '" value="' + (state.use[k] ?? (state.defaultUse || {})[k] ?? 100) + '"></label>').join('');
-      const ps = Object.keys(state.presets || {});
-      h += '<section class="sec"><div class="sec-head"><h3>투입률 설정</h3></div><p class="also">종류별 값은 그 종류의 모든 항목에 들어갑니다. 표에서 항목별로 바꾼 값(테두리 표시)이 우선합니다.</p>' +
-        '<div class="grid2">' + kindInputs + '</div>' +
-        '<div class="grid2" style="margin-top:8px"><label class="field">저장된 설정<select id="presetSel">' + ps.map((n) => '<option' + (n === state.preset ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></label>' +
-        '<label class="field">이 설정 저장 이름<input id="presetName" value="' + esc(state.preset) + '"></label></div>' +
-        '<div class="links"><button class="ghost" type="button" id="savePreset">설정 저장</button><button class="ghost" type="button" id="resetItems">항목별 값 지우기</button></div></section>';
-      h += '<section class="sec"><div class="sec-head"><h3>예상수익</h3></div><p class="big num" id="profitBig"></p><p class="also" id="profitNote"></p>' +
-        '<button class="primary" type="button" id="exportX">낙찰 적용 원가계산서 엑셀로 저장</button></section>';
-    }
-    panel.innerHTML = h;
-    $('#closeAnalysis').addEventListener('click', closeAnalysis);
-    $('#pickDesign').addEventListener('click', () => designInput.click());
-    if (!state.design) return;
+  function renderCostPanel() {
+    const b = state.design.book; const P = state.presets || { builtin: {}, user: {} };
+    const presetBtn = (n, own) => '<button class="mini" type="button" data-preset="' + esc(n) + '" aria-pressed="' + (n === state.preset) + '">' + esc(n) + (n === P.default ? ' (기본)' : '') + '</button>';
+    let h = '<section class="sec"><div class="sec-head"><h3>설계서</h3></div><p class="facts">설계 도급액 <b class="num">' + won(b.contract) + '원</b>, 공급가액 <b class="num">' + won(b.supply) + '원</b>' + (b.govt ? ', 관급자재 ' + won(b.govt) + '원 (제외)' : '') + '</p>' +
+      (b.parcel_tables && b.parcel_tables.length > 1 ? '<label class="field">필지표 (도면을 열면 경계 아래 지번으로 자동 선택)<select id="tableSel">' +
+        b.parcel_tables.map((t) => '<option value="' + esc(t.sheet) + '"' + (t.sheet === b.parcel_sheet ? ' selected' : '') + '>' + esc(t.sheet.split(':').pop()) + ' (' + t.count + '필지, ' + t.work_ha + 'ha' + (t.region ? ', ' + esc(t.region) : '') + ')</option>').join('') + '</select></label>' : '') + '</section>';
+    h += '<section class="sec"><div class="sec-head"><h3>낙찰 정보</h3></div>' +
+      '<div class="bidrow"><label class="field">나라장터 공고번호<input id="bidNo" placeholder="예: 20261234567-00" autocomplete="off"></label><button class="mini" type="button" id="findAward">불러오기</button></div>' +
+      '<div class="grid2"><label class="field">낙찰금액(원)<input id="awAmt" inputmode="numeric" value="' + (state.award.amount || '') + '"></label>' +
+      '<label class="field">또는 낙찰률(%)<input id="awRate" inputmode="decimal" value="' + (state.award.rate || '') + '"></label></div>' +
+      '<p class="also" id="awardInfo">' + esc(state.award.info || '공고번호로 불러오거나 직접 넣으세요. 낙찰금액이 있으면 설계 도급액 대비 비율로 적용합니다.') + '</p><p class="facts" id="ratioNote"></p></section>';
+    h += '<section class="sec"><div class="sec-head"><h3>투입률 프리셋</h3></div>' +
+      '<p class="also">기본 제공</p><div class="preset-list">' + Object.keys(P.builtin || {}).map((n) => presetBtn(n)).join('') + '</div>' +
+      (Object.keys(P.user || {}).length ? '<p class="also">내 프리셋</p><div class="preset-list">' + Object.keys(P.user).map((n) => presetBtn(n, true)).join('') + '</div>' : '') +
+      '<div class="grid2">' + KINDS.map((k) => '<label class="field">' + KIND[k] + ' 투입률(%)<input type="number" min="0" max="200" data-kind="' + k + '" value="' + (state.use[k] ?? (state.fallback || {})[k] ?? 100) + '"></label>').join('') + '</div>' +
+      '<p class="also">표에서 항목별로 바꾼 값(테두리 표시)이 종류별 값보다 우선합니다. 기본 제공 값은 예시이니 회사 기준으로 고쳐 내 프리셋으로 저장하세요.</p>' +
+      '<label class="field">내 프리셋 이름<input id="presetName" value="' + esc(P.builtin && P.builtin[state.preset] ? '' : (state.preset || '')) + '" placeholder="예: 우리 회사 숲가꾸기"></label>' +
+      '<div class="links"><button class="ghost" type="button" id="savePreset">지금 값을 내 프리셋으로 저장</button><button class="ghost" type="button" id="defPreset">선택한 프리셋을 처음 값으로</button>' +
+      ((P.user || {})[state.preset] ? '<button class="ghost" type="button" id="delPreset">선택한 내 프리셋 지우기</button>' : '') + '<button class="ghost" type="button" id="resetItems">항목별 값 지우기</button></div></section>';
+    h += '<section class="sec"><div class="sec-head"><h3>예상수익</h3></div><p class="big num" id="profitBig"></p><p class="also" id="profitNote"></p>' +
+      '<button class="primary" type="button" id="exportX">낙찰 적용 원가계산서 엑셀로 저장</button></section>';
+    apanel.innerHTML = h;
+    const num = (v) => { const n = Number(String(v).replace(/[,\s원%]/g, '')); return v === '' || isNaN(n) ? null : n; };
     const ts = $('#tableSel');
     if (ts) ts.addEventListener('change', async () => {
       try { state.design = await api('/api/design/' + state.design.id + '/table', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sheet: ts.value }) });
-        renderAnalysis(); toast('필지표를 바꿨습니다: ' + ts.value.split(':').pop()); } catch (e) { toast(e.message); }
+        toast('필지표를 바꿨습니다: ' + ts.value.split(':').pop()); } catch (e) { toast(e.message); }
     });
-    const num = (v) => { const n = Number(String(v).replace(/[,\s원%]/g, '')); return v === '' || isNaN(n) ? null : n; };
-    $('#awAmt').addEventListener('input', (e) => { state.award.amount = num(e.target.value); renderAnalysis(); updateSummary(); });
-    $('#awRate').addEventListener('input', (e) => { state.award.rate = num(e.target.value); renderAnalysis(); updateSummary(); });
+    $('#awAmt').addEventListener('input', (e) => { state.award.amount = num(e.target.value); renderCost(); updateSummary(); });
+    $('#awRate').addEventListener('input', (e) => { state.award.rate = num(e.target.value); renderCost(); updateSummary(); });
     $('#findAward').addEventListener('click', async () => {
       const no = $('#bidNo').value.trim(); if (!no) { toast('공고번호를 입력하세요.'); return; }
       $('#awardInfo').textContent = '나라장터에서 찾는 중';
@@ -449,25 +465,22 @@
         const r = await api('/api/award?bid_no=' + encodeURIComponent(no));
         const a = r.awards.find((x) => x.amount) || r.awards[0];
         if (!a) { $('#awardInfo').textContent = '낙찰 결과가 없습니다. 아직 개찰 전이거나 공고번호가 다를 수 있습니다.'; return; }
-        state.award.amount = a.amount; state.award.rate = a.rate;
-        state.award.info = a.name + ' / 낙찰 ' + (a.winner || '-') + ' / ' + won(a.amount) + '원, 낙찰률 ' + (a.rate != null ? a.rate + '%' : '-') + ' (' + a.date + ')';
-        renderAnalysisPanel(); renderAnalysis();
+        setAward(a);
       } catch (e) { $('#awardInfo').textContent = e.message; }
     });
-    panel.querySelectorAll('input[data-kind]').forEach((el) => el.addEventListener('input', () => { const v = num(el.value); if (v != null) state.use[el.dataset.kind] = v; renderAnalysis(); updateSummary(); }));
-    $('#presetSel').addEventListener('change', (e) => {
-      state.preset = e.target.value;
-      state.use = Object.assign({}, state.defaultUse, state.presets[state.preset] || {});
-      renderAnalysisPanel(); renderAnalysis();
-    });
+    apanel.querySelectorAll('button[data-preset]').forEach((bt) => bt.addEventListener('click', () => {
+      state.preset = bt.dataset.preset; state.use = Object.assign({}, state.fallback, presetUse(state.preset));
+      renderCost(); renderCostPanel();
+    }));
+    apanel.querySelectorAll('input[data-kind]').forEach((el) => el.addEventListener('input', () => { const v = num(el.value); if (v != null) state.use[el.dataset.kind] = v; renderCost(); updateSummary(); }));
+    const call = async (url, name, use) => { const r = await api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, use: use || {} }) }); state.presets = Object.assign(r, { fallback: state.fallback }); };
     $('#savePreset').addEventListener('click', async () => {
       const name = $('#presetName').value.trim();
-      try { const r = await api('/api/presets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, use: state.use }) });
-        state.presets = r.presets; state.preset = name; renderAnalysisPanel(); toast('투입률 설정을 "' + name + '"(으)로 저장했습니다.'); } catch (e) { toast(e.message); }
+      try { await call('/api/presets', name, state.use); state.preset = name; renderCostPanel(); toast('"' + name + '" 프리셋으로 저장했습니다.'); } catch (e) { toast(e.message); }
     });
-    $('#resetItems').addEventListener('click', () => {
-      const keep = {}; KINDS.forEach((k) => { if (state.use[k] != null) keep[k] = state.use[k]; }); state.use = keep; renderAnalysis(); updateSummary();
-    });
+    $('#defPreset').addEventListener('click', async () => { try { await call('/api/presets/default', state.preset); renderCostPanel(); toast('"' + state.preset + '"을(를) 처음 값으로 정했습니다.'); } catch (e) { toast(e.message); } });
+    const dp = $('#delPreset'); if (dp) dp.addEventListener('click', async () => { try { const n = state.preset; await call('/api/presets/delete', n); state.preset = state.presets.default; state.use = Object.assign({}, state.fallback, presetUse(state.preset)); renderCost(); renderCostPanel(); toast('"' + n + '" 프리셋을 지웠습니다.'); } catch (e) { toast(e.message); } });
+    $('#resetItems').addEventListener('click', () => { const keep = {}; KINDS.forEach((k) => { if (state.use[k] != null) keep[k] = state.use[k]; }); state.use = keep; renderCost(); updateSummary(); });
     $('#exportX').addEventListener('click', async () => {
       try {
         const r = await fetch('/api/design/' + state.design.id + '/export', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -480,6 +493,64 @@
     });
     updateSummary();
   }
+  function setAward(a) {
+    state.award.amount = a.amount; state.award.rate = a.rate;
+    state.award.info = a.name + ' / 낙찰 ' + (a.winner || '-') + ' / ' + won(a.amount) + '원, 낙찰률 ' + (a.rate != null ? a.rate + '%' : '-') + (a.date ? ' (' + a.date + ')' : '');
+    if (!$('#view-analysis').hidden && state.design) { renderCost(); renderCostPanel(); }
+  }
+
+  // --- 작업공정 ---
+  function renderWorks() {
+    const w = state.extras.works;
+    let h = '';
+    if (w.period.length) h += '<h3>공정·작업기간</h3><ul class="notes-list">' + w.period.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ul>';
+    if (w.items.length) h += '<h3>설계내역 공종</h3><table class="btable"><thead><tr><th>임소반</th><th>공종</th><th class="num">수량</th><th>단위</th><th class="num">금액</th><th>시트</th></tr></thead><tbody>' +
+      w.items.map((i) => '<tr><td>' + esc(i.code || '') + '</td><td>' + esc(i.name) + '</td><td class="num">' + (i.qty != null ? (+i.qty).toLocaleString('ko-KR', { maximumFractionDigits: 2 }) : '-') + '</td><td>' + esc(i.unit) + '</td><td class="num">' + won(i.amount) + '</td><td class="state">' + esc(i.sheet) + '</td></tr>').join('') + '</tbody></table>';
+    if (w.steps.length) h += '<h3>단위작업과 투입 인원 (단가산출서)</h3><table class="btable"><thead><tr><th>단위작업</th><th>투입 인원</th><th>시트</th></tr></thead><tbody>' +
+      w.steps.map((s) => '<tr><td>' + esc(s.step) + '</td><td>' + (s.labor.length ? esc(s.labor.join(', ')) : '-') + '</td><td class="state">' + esc(s.sheet) + '</td></tr>').join('') + '</tbody></table>';
+    acontent.innerHTML = h || '<p class="also">설계서에서 공정 정보를 찾지 못했습니다 (설계내역서·단가산출서·공정표 시트).</p>';
+  }
+  // --- 투입 장비 ---
+  function renderEquip() {
+    const eq = state.extras.equipment;
+    acontent.innerHTML = eq.length ? '<h3>설계상 투입 장비</h3><table class="btable"><thead><tr><th>장비</th><th>규격·단가 (설계서 표기)</th><th class="num">언급</th><th>나온 시트</th></tr></thead><tbody>' +
+      eq.map((e) => '<tr><td><b>' + esc(e.name) + '</b></td><td>' + (e.specs.length ? e.specs.map((s) => esc(s.item) + (s.spec ? ' / ' + esc(s.spec) : '') + (s.price ? ' / ' + won(s.price) + '원' : '')).join('<br>') : '-') + '</td><td class="num">' + e.mentions + '</td><td class="state">' + esc(e.sheets.slice(0, 4).join(', ')) + (e.sheets.length > 4 ? ' 외' : '') + '</td></tr>').join('') +
+      '</tbody></table><p class="also">설계서에 장비 이름이 나오는 줄을 모았습니다. 다른 사업에서 남은 시트에 나온 장비가 섞일 수 있으니 나온 시트를 함께 확인하세요.</p>'
+      : '<p class="also">설계서에서 장비 이름을 찾지 못했습니다.</p>';
+  }
+  // --- 필지·소유자 ---
+  function renderParcels() {
+    const ps = state.design.book.parcels;
+    if (!ps.length) { acontent.innerHTML = '<p class="also">필지조서(지번·면적 표)를 찾지 못했습니다.</p>'; return; }
+    const tot = ps.reduce((a, p) => a + (p.work_m2 || 0), 0);
+    acontent.innerHTML = '<h3>필지 목록 (' + ps.length + '필지, 사업면적 ' + haTxt(tot) + ')</h3><p class="also">' + esc((state.design.book.parcel_sheet || '').split(':').pop()) + ' 시트</p>' +
+      '<table class="btable"><thead><tr><th>소재지</th><th>지번</th><th>지목</th><th class="num">필지면적</th><th class="num">사업면적</th><th>소유자</th><th>주소</th><th>연락처</th><th>비고</th></tr></thead><tbody>' +
+      ps.map((p) => '<tr><td>' + esc(p.address) + '</td><td class="nowrap">' + esc(p.label) + '</td><td>' + esc(p.jimok) + '</td><td class="num">' + (p.parcel_m2 != null ? won(p.parcel_m2) + '㎡' : '-') + '</td><td class="num">' + haTxt(p.work_m2) + '</td><td>' + esc(p.owner) + '</td><td>' + esc(p.owner_addr) + '</td><td class="nowrap">' + (p.contact ? '<a href="tel:' + esc(p.contact.replace(/[^0-9+]/g, '')) + '">' + esc(p.contact) + '</a>' : '') + '</td><td>' + esc(p.memo) + '</td></tr>').join('') + '</tbody></table>';
+  }
+  // --- 대상지 사진 ---
+  function renderPhotos() {
+    const ph = state.extras.photos;
+    if (!ph.length) { acontent.innerHTML = '<p class="also">설계서 엑셀에 붙은 사진이 없습니다. (옛 .xls 파일의 사진은 꺼낼 수 없습니다)</p>'; return; }
+    const fig = (p, i) => '<figure><a href="/api/design/' + state.design.id + '/photo/' + encodeURIComponent(p.file) + '" target="_blank" rel="noopener"><img loading="lazy" alt="' + esc(p.caption || p.sheet) + '" src="/api/design/' + state.design.id + '/photo/' + encodeURIComponent(p.file) + '"></a><figcaption>' + esc(p.caption || (p.sheet + ' ' + (i + 1))) + '</figcaption></figure>';
+    const site = ph.filter((p) => p.kind === '현장사진'); const other = ph.filter((p) => p.kind !== '현장사진');
+    acontent.innerHTML = (site.length ? '<h3>현장사진 (' + site.length + '장)</h3><div class="photo-grid">' + site.map(fig).join('') + '</div>' : '<p class="also">현장사진 시트가 없습니다.</p>') +
+      (other.length ? '<details><summary class="also" style="margin-top:16px;cursor:pointer">기타 그림 ' + other.length + '개 (표지·견적서의 로고·도장 등)</summary><div class="photo-grid" style="margin-top:8px">' + other.map(fig).join('') + '</div></details>' : '');
+  }
+  // --- 작업방법·유의사항 ---
+  function renderNotes() {
+    const ns = state.extras.notes; const dn = (state.report && state.report['도면 노트']) || null;
+    let h = '';
+    const KEY = /작업\s*방법|유의|주의|특이|안전|금지|반드시|하여야|해야|※/;
+    // 작업상세·소반별 시방서·작업방법을 먼저, 계약 일반 조항이 많은 일반시방서는 뒤로
+    const rank = (sh) => (/일반시방/.test(sh) ? 4 : /작업|상세|방법|소반|핵심|일반구역|\d-\d/.test(sh) ? 0 : /특별|전문/.test(sh) ? 1 : /설명/.test(sh) ? 2 : 3);
+    const hot = [];
+    ns.slice().sort((a, b) => rank(a.sheet) - rank(b.sheet)).forEach((n) => n.lines.forEach((l) => { if (KEY.test(l) && l.length > 8 && hot.length < 30) hot.push({ s: n.sheet, l }); }));
+    if (hot.length) h += '<h3>먼저 볼 내용 (작업방법·유의·안전)</h3><ul class="notes-list">' + hot.map((x) => '<li>' + esc(x.l) + ' <span class="state">(' + esc(x.s) + ')</span></li>').join('') + '</ul>';
+    ns.forEach((n) => { h += '<details><summary><h3 style="display:inline">' + esc(n.sheet) + '</h3> <span class="state">' + n.lines.length + '줄</span></summary><ul class="notes-list">' + n.lines.map((l) => '<li>' + esc(l) + '</li>').join('') + '</ul></details>'; });
+    if (dn) h += '<h3>도면에 적힌 작업방법·유의사항</h3><ul class="notes-list">' + dn.map((l) => '<li>' + esc(l) + '</li>').join('') + '</ul>';
+    acontent.innerHTML = h || '<p class="also">설계서에서 설명서·시방서·작업방법 시트를 찾지 못했습니다.</p>';
+  }
+  window.FX = { state, api, esc, toast, won, setAward, go: (h) => { location.hash = h; } };
 
   // ---------- 배치 그림 ----------
   function showSheet(i) {
@@ -688,4 +759,5 @@
     const r = await api('/api/settings/test', { method: 'POST' });
     $('#settingsMsg').textContent = r.message;
   });
+  route();
 })();

@@ -58,20 +58,64 @@ def analyze(book: DesignBook, ratio: float, use: dict[str, float] | None = None)
             "margin_pct": (profit / supply_applied * 100) if supply_applied else 0.0}
 
 
-# ---------- 투입률 설정 저장 (이름 붙여 여러 개) ----------
-def load_presets() -> dict:
+# ---------- 투입률 프리셋 ----------
+# 기본 제공 프리셋 (예시 값 — 회사 실정에 맞게 고쳐 '내 프리셋'으로 저장해 쓴다). 지우거나 덮어쓸 수 없음.
+BUILTIN_PRESETS = {
+    "설계 그대로 (100%)": {"material": 100, "labor": 100, "expense": 100, "overhead": 100, "profit": 0},
+    "보수적": {"material": 100, "labor": 95, "expense": 95, "overhead": 60, "profit": 0},
+    "보통": {"material": 95, "labor": 85, "expense": 85, "overhead": 30, "profit": 0},
+    "적극적": {"material": 90, "labor": 75, "expense": 75, "overhead": 10, "profit": 0},
+}
+
+
+def _user_presets() -> dict:
     try:
-        return json.loads(PRESET_FILE.read_text(encoding="utf-8"))
+        data = json.loads(PRESET_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
     except Exception:
-        return {"기본": dict(DEFAULT_USE)}
+        return {}
+
+
+def _write(data: dict) -> None:
+    PRESET_FILE.parent.mkdir(parents=True, exist_ok=True)
+    PRESET_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def load_presets() -> dict:
+    """{'builtin': {...}, 'user': {...}, 'default': 이름}"""
+    data = _user_presets()
+    user = {k: v for k, v in data.items() if not k.startswith("_") and k not in BUILTIN_PRESETS}
+    default = data.get("_default") if data.get("_default") in {**BUILTIN_PRESETS, **user} else "보통"
+    return {"builtin": BUILTIN_PRESETS, "user": user, "default": default}
 
 
 def save_preset(name: str, use: dict[str, float]) -> dict:
-    ps = load_presets()
-    ps[name] = {k: float(v) for k, v in use.items()}
-    PRESET_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PRESET_FILE.write_text(json.dumps(ps, ensure_ascii=False, indent=2), encoding="utf-8")
-    return ps
+    if name in BUILTIN_PRESETS:
+        raise ValueError("기본 제공 프리셋과 같은 이름은 쓸 수 없습니다. 다른 이름으로 저장하세요.")
+    data = _user_presets()
+    data[name] = {k: float(v) for k, v in use.items()}
+    _write(data)
+    return load_presets()
+
+
+def delete_preset(name: str) -> dict:
+    if name in BUILTIN_PRESETS:
+        raise ValueError("기본 제공 프리셋은 지울 수 없습니다.")
+    data = _user_presets()
+    data.pop(name, None)
+    if data.get("_default") == name:
+        data.pop("_default")
+    _write(data)
+    return load_presets()
+
+
+def set_default_preset(name: str) -> dict:
+    data = _user_presets()
+    if name not in BUILTIN_PRESETS and name not in data:
+        raise ValueError("없는 프리셋입니다.")
+    data["_default"] = name
+    _write(data)
+    return load_presets()
 
 
 def export_xlsx(book: DesignBook, res: dict, ratio_note: str, out: Path) -> Path:
