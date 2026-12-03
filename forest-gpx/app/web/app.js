@@ -73,7 +73,7 @@
 
   async function openFile(f) {
     if (!/\.(dwg|dxf)$/i.test(f.name)) { toast('DWG 또는 DXF 파일만 열 수 있습니다.'); return; }
-    state.report = null; state.preview = null; state.epsg = null; state.mapEpsg = null; state.view = 'drawing';
+    state.report = null; state.preview = null; state.epsg = null; state.mapEpsg = null; state.view = 'map'; // 경계가 있으면 지도를 먼저 보여 준다 (없으면 applyView 가 도면으로)
     ['pick', 'dxf', 'crs', 'jibun', 'gpx'].forEach((s) => setStep(s, 'todo'));
     show(drop, false); show(svg, false); show($('#map'), false); show($('#coord'), false); show($('#busy'), true);
     $('#busyMsg').textContent = '도면을 올리는 중';
@@ -183,7 +183,7 @@
   const VB = { cur: null, goal: null, full: null, raf: 0 };
   function draw(pv) {
     show($('#sheet'), false);
-    svg.innerHTML = '';
+    svg.innerHTML = ''; VB.sw = null;
     if (!pv.rings.length) { show(svg, false); return; }
     const [x0, y0, x1, y1] = pv.view;
     VB.full = [x0, -y1, x1 - x0, y1 - y0];
@@ -215,13 +215,21 @@
     svg.setAttribute('viewBox', v.join(' '));
     if (!svg.getBoundingClientRect().width) return; // 숨겨져 있으면 굵기·글자는 보일 때 맞춘다
     const u = unitPerPx(v);
-    svg.querySelectorAll('.bnd').forEach((e) => { e.style.strokeWidth = (2.6 * u).toFixed(4); });
+    const sw = (2.6 * u).toFixed(4);
+    if (VB.sw !== sw) { VB.sw = sw; svg.querySelectorAll('.bnd').forEach((e) => { e.style.strokeWidth = sw; }); }
     const gl = svg.querySelector('.layer[data-name="labels"]');
-    if (gl) { gl.setAttribute('font-size', (12 * u).toFixed(4)); scheduleDeclutter(); }
+    if (gl) { const fs = (12 * u).toFixed(4); if (gl.getAttribute('font-size') !== fs) gl.setAttribute('font-size', fs); scheduleDeclutter(); }
+    // 좌표 글: 칸은 한 번만 만들고 숫자만 바꾼다 (확대·이동 중 매 프레임 다시 만들면 버벅임)
     const c = $('#coord');
-    c.innerHTML = '<span>동 <span class="num">' + Math.round(v[0] + v[2] / 2).toLocaleString() + '</span></span><span>북 <span class="num">' + Math.round(-(v[1] + v[3] / 2)).toLocaleString() + '</span></span><span>폭 <span class="num">' + Math.round(v[2]).toLocaleString() + 'm</span></span>' +
-      '<button class="mini" type="button" id="fitBtn">전체 보기</button>';
-    $('#fitBtn').addEventListener('click', () => animateTo(VB.full.slice()));
+    if (!c._n) {
+      c.innerHTML = '<span>동 <span class="num"></span></span><span>북 <span class="num"></span></span><span>폭 <span class="num"></span></span>' +
+        '<button class="mini" type="button" id="fitBtn">전체 보기</button>';
+      c._n = c.querySelectorAll('.num');
+      $('#fitBtn').addEventListener('click', () => animateTo(VB.full.slice()));
+    }
+    c._n[0].textContent = Math.round(v[0] + v[2] / 2).toLocaleString();
+    c._n[1].textContent = Math.round(-(v[1] + v[3] / 2)).toLocaleString();
+    c._n[2].textContent = Math.round(v[2]).toLocaleString() + 'm';
   }
   // 지번 글자 정리: 화면에서 서로 겹치면 뒤의 것을 숨긴다. 사업 경계에 가까운 지번부터 자리를 준다.
   let declT;
@@ -248,7 +256,8 @@
         for (let gx = Math.floor(px / cell); gx <= Math.floor((px + w) / cell); gx++) for (let gy = Math.floor((py - h) / cell); gy <= Math.floor(py / cell); gy++) { const k = gx + ':' + gy; if (occ.has(k)) { ok = false; break; } keys.push(k); }
       }
       if (ok) { keys.forEach((k) => occ.add(k)); shown++; }
-      t.style.display = ok ? '' : 'none';
+      const disp = ok ? '' : 'none';
+      if (t.style.display !== disp) t.style.display = disp;  // 바뀐 글자만 건드려 다시 그리는 양을 줄인다
     }
     gl.dataset.shown = shown;
   }
@@ -319,9 +328,9 @@
     const canMap = !!(state.preview && state.preview.rings && state.preview.rings.length);
     const mb = document.querySelector('#viewSeg button[data-view="map"]');
     mb.disabled = !canMap;
-    if (!canMap && state.view === 'map') state.view = 'drawing';
-    document.querySelectorAll('#viewSeg button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.view === (state.view || 'drawing'))));
-    const onMap = state.view === 'map';
+    // 경계를 아직 안 골랐으면 잠시 도면을 보여 주되, 고르면 바로 지도로 (기본 보기 = 지도)
+    const onMap = canMap && state.view === 'map';
+    document.querySelectorAll('#viewSeg button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.view === (onMap ? 'map' : 'drawing'))));
     // 경계를 고르면 도면 보기에서도 좌표계·배경지도 고르기를 늘 보여 준다 (누르면 지도로 넘어감)
     $('#baseWrap').hidden = !canMap; $('#crsSeg').hidden = !canMap; document.querySelector('.sheet-wrap').dataset.view = onMap ? 'map' : 'drawing';
     const ep = mapEpsg();
@@ -638,7 +647,7 @@
       body += '<tr class="sub"><td>' + KIND[k] + ' 계</td><td></td>' + ['design', 'applied'].map((f) => cell(f, 'data-sub="' + k + '"')).join('') + '<td></td>' + ['spend', 'remain'].map((f) => cell(f, 'data-sub="' + k + '"')).join('') + '</tr>';
     }
     body += '<tr class="total"><td>공급가액</td><td>총원가</td>' + cell('design', 'data-tot="1"') + cell('supply', 'data-tot="1"') + '<td></td>' + cell('spend', 'data-tot="1"') + cell('profit', 'data-tot="1"') + '</tr>' +
-      '<tr><td>부가세</td><td>받아서 내는 돈이라 수익에서 뺌</td><td class="num">' + won(b.vat) + '</td>' + cell('vat', 'data-tot="1"') + '<td></td><td></td><td></td></tr>' +
+      '<tr><td>부가세</td><td>부가가치세</td><td class="num">' + won(b.vat) + '</td>' + cell('vat', 'data-tot="1"') + '<td></td><td></td><td></td></tr>' +
       '<tr class="total"><td>도급액</td><td></td><td class="num">' + won(b.contract) + '</td>' + cell('contract', 'data-tot="1"') + '<td></td><td></td><td></td></tr>' +
       (b.govt ? '<tr><td>관급자재대</td><td>발주처가 직접 사서 주는 자재 (도급액·수익에서 제외)</td><td class="num">' + won(b.govt) + '</td><td></td><td></td><td></td><td></td></tr>' : '');
     acontent.innerHTML = '<table class="btable atable"><thead><tr><th>구분</th><th>항목</th><th class="num">설계금액</th><th class="num">낙찰 적용</th><th class="num">투입률(%)</th><th class="num">예상 지출</th><th class="num">남는 금액</th></tr></thead><tbody>' + body + '</tbody></table>' +
@@ -699,6 +708,8 @@
         b.parcel_tables.map((t) => '<option value="' + esc(t.sheet) + '"' + (t.sheet === b.parcel_sheet ? ' selected' : '') + '>' + esc(t.sheet.split(':').pop()) + ' (' + t.count + '필지, ' + t.work_ha + 'ha' + (t.region ? ', ' + esc(t.region) : '') + ')</option>').join('') + '</select></label>' : '') + '</section>';
     h += '<section class="sec"><div class="sec-head"><h3>낙찰 정보</h3></div>' +
       '<div class="bidrow"><label class="field">나라장터 공고번호<input id="bidNo" placeholder="예: 20261234567-00" autocomplete="off" value="' + esc(state.award.bidNo || '') + '"></label><button class="mini" type="button" id="findAward">불러오기</button></div>' +
+      '<div class="bidrow"><span class="also" style="flex:1">공고번호를 모르면 설계서 사업명으로 나라장터에서 찾습니다 (참가제한지역·업종은 입찰정보 검색 조건, 처음 값 철원군·1475)</span><button class="mini" type="button" id="findByName">사업명으로 찾기</button></div>' +
+      '<div id="nameCands"></div>' +
       '<div class="grid2"><label class="field">낙찰금액(원)<input id="awAmt" inputmode="numeric" value="' + (state.award.amount || '') + '"></label>' +
       '<label class="field">또는 낙찰률(%)<input id="awRate" inputmode="decimal" value="' + (state.award.rate || '') + '"></label></div>' +
       '<p class="also" id="awardInfo">' + esc(state.award.info || '공고번호로 불러오거나 직접 넣으세요. 낙찰금액이 있으면 설계 도급액 대비 비율로 적용합니다.') + '</p><p class="facts" id="ratioNote"></p></section>';
@@ -721,6 +732,9 @@
     });
     $('#awAmt').addEventListener('input', (e) => { state.award.amount = num(e.target.value); refreshCost(true); updateSummary(); });
     $('#awRate').addEventListener('input', (e) => { state.award.rate = num(e.target.value); refreshCost(true); updateSummary(); });
+    $('#findByName').addEventListener('click', () => findAwardByName(true));
+    if (!state.award.amount && !state.award.rate && state.design.book.project && state.nameSearchFor !== state.design.id) findAwardByName(false);
+    else renderNameCands();
     $('#findAward').addEventListener('click', async () => {
       const no = $('#bidNo').value.trim(); if (!no) { toast('공고번호를 입력하세요.'); return; }
       $('#awardInfo').textContent = '나라장터에서 찾는 중';
@@ -760,6 +774,39 @@
     });
     updateSummary();
   }
+  // 사업명으로 낙찰 찾기: 설계서를 열고 처음 원가 화면을 볼 때 한 번 자동으로, 이후엔 버튼으로
+  async function findAwardByName(manual) {
+    const b = state.design && state.design.book; if (!b || !b.project) { if (manual) toast('설계서에 사업명이 없습니다.'); return; }
+    let f = {}; try { f = JSON.parse(localStorage.getItem('fx.bidForm') || '{}'); } catch (e) { /* 무시 */ }
+    const region = ((f.bidSido != null ? f.bidSido : '강원특별자치도') + ' ' + (f.bidSgg != null ? f.bidSgg : '철원군')).trim();
+    const industry = f.bidInd != null && f.bidInd !== '' ? f.bidInd : '1475';
+    const did = state.design.id; state.nameSearchFor = did;
+    state.nameCands = { busy: true, region, industry };
+    renderNameCands();
+    try {
+      const r = await api('/api/award/by-name?' + new URLSearchParams({ name: b.project, region, industry }).toString());
+      if (!state.design || state.design.id !== did) return;
+      state.nameCands = { ...r, region, industry };
+      const best = r.candidates[0];
+      // 아주 비슷한 공고 하나에 낙찰금액까지 있으면 바로 넣는다 (직접 넣은 값이 있으면 건드리지 않음)
+      if (best && best.score >= 0.9 && best.award && best.award.amount && !state.award.amount && !state.award.rate) { setAward(best.award); return; }
+    } catch (e) { state.nameCands = { error: e.message }; }
+    renderNameCands();
+  }
+  function renderNameCands() {
+    const el = $('#nameCands'); const c = state.nameCands; if (!el || !c) return;
+    if (c.busy) { el.innerHTML = '<p class="also">나라장터에서 "' + esc(state.design.book.project) + '" 공고를 찾는 중 (' + esc(c.region) + ', 업종 ' + esc(c.industry) + ')</p>'; return; }
+    if (c.error) { el.innerHTML = '<p class="also bad">' + esc(c.error) + '</p>'; return; }
+    if (!c.candidates.length) { el.innerHTML = '<p class="also">비슷한 이름의 공고를 찾지 못했습니다 (' + esc(c.region) + ', 업종 ' + esc(c.industry) + ', ' + esc(c.range) + ', 공고 ' + c.searched + '건 확인). 공고번호를 직접 넣어 주세요.</p>'; return; }
+    el.innerHTML = '<ul class="cands">' + c.candidates.map((x, i) => '<li><button class="ghost" type="button" data-cand="' + i + '"><b>' + esc(x.name) + '</b><span class="also">' + esc(x.bid_no + '-' + x.bid_ord) + ' · ' + esc(x.posted) +
+      (x.award && x.award.amount ? ' · 낙찰 ' + won(x.award.amount) + '원' + (x.award.winner ? ' (' + esc(x.award.winner) + ')' : '') : '') + '</span></button></li>').join('') + '</ul>' +
+      (c.award_error ? '<p class="also">' + esc(c.award_error) + '</p>' : '') + '<p class="also">눌러서 고르면 낙찰 결과를 불러옵니다.</p>';
+    el.querySelectorAll('button[data-cand]').forEach((bt) => bt.addEventListener('click', async () => {
+      const x = c.candidates[Number(bt.dataset.cand)];
+      if (x.award && x.award.amount) { setAward(x.award); return; }
+      $('#bidNo').value = x.bid_no + '-' + x.bid_ord; $('#findAward').click();
+    }));
+  }
   function setAward(a) {
     state.award.amount = a.amount; state.award.rate = a.rate; if (a.bid_no) state.award.bidNo = a.bid_no + (a.bid_ord ? '-' + String(a.bid_ord).slice(-2) : '');
     state.award.info = a.name + ' / 낙찰 ' + (a.winner || '-') + ' / ' + won(a.amount) + '원, 낙찰률 ' + (a.rate != null ? a.rate + '%' : '-') + (a.date ? ' (' + a.date + ')' : '');
@@ -769,20 +816,49 @@
   // --- 작업공정 ---
   function renderWorks() {
     const w = state.extras.works;
+    const n1 = (v) => (v == null ? '-' : (+v).toLocaleString('ko-KR', { maximumFractionDigits: 1 }));
     let h = '';
-    if (w.period.length) h += '<h3>공정·작업기간</h3><ul class="notes-list">' + w.period.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ul>';
-    if (w.items.length) h += '<h3>설계내역 공종</h3><table class="btable"><thead><tr><th>임소반</th><th>공종</th><th class="num">수량</th><th>단위</th><th class="num">금액</th><th>시트</th></tr></thead><tbody>' +
-      w.items.map((i) => '<tr><td>' + esc(i.code || '') + '</td><td>' + esc(i.name) + '</td><td class="num">' + (i.qty != null ? (+i.qty).toLocaleString('ko-KR', { maximumFractionDigits: 2 }) : '-') + '</td><td>' + esc(i.unit) + '</td><td class="num">' + won(i.amount) + '</td><td class="state">' + esc(i.sheet) + '</td></tr>').join('') + '</tbody></table>';
-    if (w.steps.length) h += '<h3>단위작업과 투입 인원 (단가산출서)</h3><table class="btable"><thead><tr><th>단위작업</th><th>투입 인원</th><th>시트</th></tr></thead><tbody>' +
-      w.steps.map((s) => '<tr><td>' + esc(s.step) + '</td><td>' + (s.labor.length ? esc(s.labor.join(', ')) : '-') + '</td><td class="state">' + esc(s.sheet) + '</td></tr>').join('') + '</tbody></table>';
-    acontent.innerHTML = h || '<p class="also">설계서에서 공정 정보를 찾지 못했습니다 (설계내역서·단가산출서·공정표 시트).</p>';
+    // 핵심 숫자: 작업기간, 총 소요인원, 1일 소요인원 (= 총 소요인원 ÷ 작업기간)
+    if (w.days || w.total_people) {
+      h += '<div class="kpis">' +
+        '<div class="kpi"><span>작업기간</span><b class="num">' + (w.days ? w.days + '일' : '-') + '</b></div>' +
+        '<div class="kpi"><span>총 소요인원</span><b class="num">' + (w.total_people ? n1(w.total_people) + '명' : '-') + '</b></div>' +
+        '<div class="kpi"><span>1일 소요인원</span><b class="num">' + (w.daily_people ? n1(w.daily_people) + '명' : '-') + '</b>' +
+        (w.daily_people ? '<em>' + n1(w.total_people) + '명 ÷ ' + w.days + '일</em>' : '') + '</div>' +
+        (w.team ? '<div class="kpi"><span>영림단 평균인원</span><b class="num">' + n1(w.team) + '명</b></div>' : '') + '</div>';
+    }
+    if (w.procs.length) {
+      const maxD = Math.max(1, ...w.procs.map((p) => p.days || 0));
+      h += '<h3>예정공정</h3><ol class="procs">' + w.procs.map((p) =>
+        '<li><span class="pn">' + esc(p.name) + '</span>' +
+        (p.people != null ? '<span class="pp num">' + n1(p.people) + '인 × ' + n1(p.days) + '일</span><span class="pbar"><i style="width:' + Math.max(2, (p.days || 0) / maxD * 100) + '%"></i></span>' : '') + '</li>').join('') + '</ol>';
+    }
+    if (w.items.length) h += '<h3>설계 공종</h3><table class="btable"><thead><tr><th>공종</th><th>임소반</th><th class="num">수량</th><th class="num">금액</th></tr></thead><tbody>' +
+      w.items.map((i) => '<tr' + (i.group ? ' class="sub"' : '') + '><td' + (i.sub ? ' style="padding-left:24px"' : '') + '>' + (i.group ? '<b>' + esc(i.name) + '</b>' : esc(i.name)) + '</td><td>' + esc(i.code || '') + '</td><td class="num">' + (i.qty != null ? n1(i.qty) + ' ' + esc(i.unit) : '') + '</td><td class="num">' + won(i.amount) + '</td></tr>').join('') + '</tbody></table>';
+    if (w.steps.length) h += '<h3>단위작업과 투입 인원 (단가산출서)</h3><table class="btable"><thead><tr><th>단위작업</th><th>ha당 투입 인원</th></tr></thead><tbody>' +
+      w.steps.map((s) => '<tr><td>' + esc(s.step) + '</td><td>' + esc(s.labor.join(', ')) + '</td></tr>').join('') + '</tbody></table>';
+    acontent.innerHTML = h || '<p class="also">설계서에서 공정 정보를 찾지 못했습니다 (예정공정표·작업기간 산출내역서·총괄 설계내역서 시트).</p>';
   }
   // --- 투입 장비 ---
+  // 장비 아이콘 (24×24 선 그림)
+  const EQ_ICON = {
+    '엔진톱(체인톱)': '<rect x="2" y="9" width="8" height="7" rx="1.5"/><path d="M10 11h11a1.5 1.5 0 0 1 0 3H10"/><path d="M4 9V7h4v2"/><path d="M12 11v-1M15 11v-1M18 11v-1M12 15v1M15 15v1M18 15v1"/>',
+    '예초기': '<path d="M3 3l13 13"/><circle cx="18.5" cy="18.5" r="3"/><path d="M5 9l4-4"/><path d="M16.5 20.5l-2 1.5M20.5 16.5l1.5-2"/>',
+    '굴삭기': '<rect x="2" y="13" width="9" height="4" rx="1"/><path d="M4 13V9h5l2 4"/><path d="M11 12l5-6 4 3"/><path d="M20 9l1 4h-4z"/><circle cx="4" cy="19" r="1.5"/><circle cx="9" cy="19" r="1.5"/><path d="M4 20.5h5"/>',
+    '집재기·윈치': '<circle cx="8" cy="14" r="5"/><circle cx="8" cy="14" r="1.5"/><path d="M8 9l13-5"/><path d="M19 4v6"/><path d="M17 10h4"/>',
+    '트럭·운반차': '<rect x="2" y="7" width="12" height="9" rx="1"/><path d="M14 10h4l3 3v3h-7z"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
+    '크레인': '<path d="M5 21V4h2v17"/><path d="M7 5h13"/><path d="M7 5l6 4M3 21h8"/><path d="M17 5v6"/><rect x="15.5" y="11" width="3" height="3"/>',
+    '파쇄기': '<rect x="3" y="9" width="12" height="9" rx="1"/><path d="M15 11l5-5M17 13h4"/><path d="M6 12l2 2 2-2 2 2"/><circle cx="6" cy="20" r="1.5"/><circle cx="12" cy="20" r="1.5"/>',
+    '분무기': '<rect x="4" y="8" width="9" height="12" rx="3"/><path d="M8.5 8V5h3"/><path d="M13 12h4l3-3"/><path d="M21 6v.01M22 9v.01M21 12v.01"/>',
+    '임업용 트랙터': '<path d="M3 15V9h6l2-4h4v10"/><circle cx="7" cy="17" r="3"/><circle cx="18" cy="17" r="2"/><path d="M10 17h6"/>',
+    '지게차': '<path d="M4 18V7h6l3 6v5"/><path d="M17 4v15h4"/><path d="M13 13h4"/><circle cx="6" cy="19" r="1.5"/><circle cx="12" cy="19" r="1.5"/>',
+    '천공기': '<rect x="3" y="6" width="9" height="7" rx="2"/><path d="M12 9.5h9"/><path d="M15 8l1.5 3M18 8l1.5 3"/><path d="M6 13l-1 7h4l-1-7"/>',
+    '약제주입기': '<path d="M15 3l6 6"/><path d="M18 6l-9 9-3 1 1-3 9-9"/><path d="M6.5 17.5L3 21"/><path d="M11 9l4 4"/>',
+  };
   function renderEquip() {
     const eq = state.extras.equipment;
-    acontent.innerHTML = eq.length ? '<h3>설계상 투입 장비</h3><table class="btable"><thead><tr><th>장비</th><th>규격·단가 (설계서 표기)</th><th class="num">언급</th><th>나온 시트</th></tr></thead><tbody>' +
-      eq.map((e) => '<tr><td><b>' + esc(e.name) + '</b></td><td>' + (e.specs.length ? e.specs.map((s) => esc(s.item) + (s.spec ? ' / ' + esc(s.spec) : '') + (s.price ? ' / ' + won(s.price) + '원' : '')).join('<br>') : '-') + '</td><td class="num">' + e.mentions + '</td><td class="state">' + esc(e.sheets.slice(0, 4).join(', ')) + (e.sheets.length > 4 ? ' 외' : '') + '</td></tr>').join('') +
-      '</tbody></table><p class="also">설계서에 장비 이름이 나오는 줄을 모았습니다. 다른 사업에서 남은 시트에 나온 장비가 섞일 수 있으니 나온 시트를 함께 확인하세요.</p>'
+    const icon = (n) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (EQ_ICON[n] || '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>') + '</svg>';
+    acontent.innerHTML = eq.length ? '<h3>설계상 투입 장비</h3><ul class="equip">' + eq.map((e) => '<li>' + icon(e.name) + '<b>' + esc(e.name) + '</b></li>').join('') + '</ul>'
       : '<p class="also">설계서에서 장비 이름을 찾지 못했습니다.</p>';
   }
   // --- 필지·소유자 ---
@@ -805,18 +881,24 @@
   }
   // --- 작업방법·유의사항 ---
   function renderNotes() {
-    const ns = state.extras.notes; const dn = (state.report && state.report['도면 노트']) || null;
+    const N = state.extras.notes; const dn = (state.report && state.report['도면 노트']) || null;
+    const ns = Array.isArray(N) ? N.map((n) => ({ ...n, also: [], only: [], common: 0 })) : N.sheets;
+    const key = Array.isArray(N) ? [] : N.key;
     let h = '';
-    const KEY = /작업\s*방법|유의|주의|특이|안전|금지|반드시|하여야|해야|※/;
-    // 작업상세·소반별 시방서·작업방법을 먼저, 계약 일반 조항이 많은 일반시방서는 뒤로
-    const rank = (sh) => (/일반시방/.test(sh) ? 4 : /작업|상세|방법|소반|핵심|일반구역|\d-\d/.test(sh) ? 0 : /특별|전문/.test(sh) ? 1 : /설명/.test(sh) ? 2 : 3);
-    const hot = [];
-    ns.slice().sort((a, b) => rank(a.sheet) - rank(b.sheet)).forEach((n) => n.lines.forEach((l) => { if (KEY.test(l) && l.length > 8 && hot.length < 30) hot.push({ s: n.sheet, l }); }));
-    if (hot.length) h += '<h3>먼저 볼 내용 (작업방법·유의·안전)</h3><ul class="notes-list">' + hot.map((x) => '<li>' + esc(x.l) + ' <span class="state">(' + esc(x.s) + ')</span></li>').join('') + '</ul>';
-    ns.forEach((n) => { h += '<details><summary><h3 style="display:inline">' + esc(n.sheet) + '</h3> <span class="state">' + n.lines.length + '줄</span></summary><ul class="notes-list">' + n.lines.map((l) => '<li>' + esc(l) + '</li>').join('') + '</ul></details>'; });
-    if (dn) h += '<h3>도면에 적힌 작업방법·유의사항</h3><ul class="notes-list">' + dn.map((l) => '<li>' + esc(l) + '</li>').join('') + '</ul>';
+    // 먼저 볼 내용: 작업방법·유의·안전 문장 (되풀이되는 문장은 한 번만, 몇 번 나왔는지 표시)
+    if (key.length) h += '<h3>먼저 볼 내용 (작업방법·유의·안전)</h3><ul class="notes-list">' +
+      key.map((x) => '<li>' + esc(x.text) + (x.count > 1 ? ' <span class="badge">' + x.count + '곳 공통</span>' : '') + '</li>').join('') + '</ul>';
+    // 시트별: 앞 시트와 같은 문장은 빼고, 그 시트에만 있는 내용(특이사항)만
+    ns.forEach((n) => {
+      const extra = (n.common ? '앞과 같은 ' + n.common + '줄 생략' : '') + (n.also.length ? (n.common ? ', ' : '') + '같은 내용: ' + n.also.join(', ') : '');
+      h += '<details><summary><h3 style="display:inline">' + esc(n.sheet) + '</h3> <span class="state">' + n.lines.length + '줄' + (extra ? ' · ' + esc(extra) : '') + '</span></summary><ul class="notes-list">' +
+        n.lines.map((l) => '<li>' + esc(l) + '</li>').join('') + '</ul>' +
+        n.only.map((o) => '<p class="also"><b>' + esc(o.sheet) + '에만 있는 내용</b></p><ul class="notes-list">' + o.lines.map((l) => '<li>' + esc(l) + '</li>').join('') + '</ul>').join('') + '</details>';
+    });
+    if (dn) h += '<h3>도면에 적힌 작업방법·유의사항</h3><ul class="notes-list">' + [...new Set(dn)].map((l) => '<li>' + esc(l) + '</li>').join('') + '</ul>';
     acontent.innerHTML = h || '<p class="also">설계서에서 설명서·시방서·작업방법 시트를 찾지 못했습니다.</p>';
   }
+
   window.FX = { state, api, esc, toast, won, setAward, go: (h) => { location.hash = h; } };
 
   // ---------- 배치 그림 ----------
@@ -986,22 +1068,24 @@
     if (geo.map) return geo.map;
     // 구글어스처럼: 휠 한 칸에 반 단계씩 부드럽게, 마우스 위치를 중심으로, 끌고 놓으면 미끄러지듯
     const m = L.map(el, { zoomControl: true, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, wheelDebounceTime: 20,
-      inertia: true, inertiaDeceleration: 2600, easeLinearity: 0.2, maxZoom: 21, minZoom: 6, worldCopyJump: false, preferCanvas: false });
+      inertia: true, inertiaDeceleration: 2600, easeLinearity: 0.2, maxZoom: 21, minZoom: 6, worldCopyJump: false, preferCanvas: true, fadeAnimation: true, zoomAnimationThreshold: 4 });
+    // 타일은 끌거나 확대하는 동안 받지 않고 멈췄을 때 한꺼번에 받는다 (중간 타일 요청이 쌓여 버벅이던 것), 주변 타일은 넉넉히 남겨 둔다
+    const T = { updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 4 };
     m.attributionControl.setPrefix(false);
     L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(m);
     const S = geo.settings;
-    const vw = (layer, ext, name) => L.tileLayer('/api/tiles/vworld/' + layer + '/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 21, attribution: '브이월드 (국토교통부)', name });
+    const vw = (layer, ext, name) => L.tileLayer('/api/tiles/vworld/' + layer + '/{z}/{y}/{x}', { ...T, maxNativeZoom: 19, maxZoom: 21, attribution: '브이월드 (국토교통부)', name });
     if (S.has_key) { geo.bases['브이월드 위성'] = vw('Satellite', 'jpeg'); geo.bases['브이월드 일반'] = vw('Base', 'png'); geo.bases['브이월드 회색'] = vw('gray', 'png'); }
     let xyz = []; try { xyz = (await api('/api/basemaps')).items; } catch (e) { /* 무시 */ }
-    xyz.forEach((b) => { geo.bases[b.name] = L.tileLayer(b.url, { subdomains: b.subdomains || 'abc', maxNativeZoom: b.maxzoom || 19, maxZoom: 21, attribution: /google/i.test(b.url) ? 'Google' : '' }); });
+    xyz.forEach((b) => { geo.bases[b.name] = L.tileLayer(b.url, { ...T, subdomains: b.subdomains || 'abc', maxNativeZoom: b.maxzoom || 19, maxZoom: 21, attribution: /google/i.test(b.url) ? 'Google' : '' }); });
     if (S.has_google) {
-      geo.bases['구글 위성 (API)'] = L.tileLayer('/api/tiles/google/{z}/{x}/{y}', { maxNativeZoom: 21, maxZoom: 21 }); // 저작권 문구는 googleAttribution()
+      geo.bases['구글 위성 (API)'] = L.tileLayer('/api/tiles/google/{z}/{x}/{y}', { ...T, maxNativeZoom: 21, maxZoom: 21 }); // 저작권 문구는 googleAttribution()
     }
-    geo.bases['오픈스트리트맵'] = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxNativeZoom: 19, maxZoom: 21, attribution: '&copy; OpenStreetMap' });
+    geo.bases['오픈스트리트맵'] = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { ...T, maxNativeZoom: 19, maxZoom: 21, attribution: '&copy; OpenStreetMap' });
     if (S.has_key) {
-      geo.hyb = L.tileLayer('/api/tiles/vworld/Hybrid/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 21, opacity: 0.9 });
-      geo.cad = L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?v=3', { minZoom: 15, maxNativeZoom: 19, maxZoom: 21, zIndex: 5 });
-      geo.cadLbl = L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?labels=1&v=3', { minZoom: 16, maxNativeZoom: 19, maxZoom: 21, zIndex: 6 });
+      geo.hyb = L.tileLayer('/api/tiles/vworld/Hybrid/{z}/{y}/{x}', { ...T, maxNativeZoom: 19, maxZoom: 21, opacity: 0.9 });
+      geo.cad = L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?v=3', { ...T, minZoom: 15, maxNativeZoom: 19, maxZoom: 21, zIndex: 5 });
+      geo.cadLbl = L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?labels=1&v=3', { ...T, minZoom: 16, maxNativeZoom: 19, maxZoom: 21, zIndex: 6 });
     }
     // 타일을 못 받으면 조용히 비어 있지 않게 이유를 한 번 알려 준다
     const tileErr = (label) => (ev) => {
@@ -1074,7 +1158,7 @@
     geo.bnd.clearLayers(); geo.marks.clearLayers();
     const all = [];
     G.rings.forEach((r, i) => {
-      const poly = L.polygon([r.pts].concat(r.holes || []), { color: '#E4572E', weight: 3, opacity: 1, fillColor: '#E4572E', fillOpacity: 0.08, lineJoin: 'round' });
+      const poly = L.polygon([r.pts].concat(r.holes || []), { color: '#E4572E', weight: 3, opacity: 1, fillColor: '#E4572E', fillOpacity: 0.08, lineJoin: 'round', smoothFactor: 1.5 });
       poly.bindTooltip('구역 ' + (i + 1) + ': ' + r.ha + 'ha', { sticky: true, direction: 'top' });
       poly.addTo(geo.bnd); all.push(...r.pts);
     });

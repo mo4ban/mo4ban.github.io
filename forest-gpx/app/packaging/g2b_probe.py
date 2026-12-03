@@ -23,3 +23,13 @@ if rows:
 res = g2b_site.search("", 30, "강원특별자치도 철원군", "1475", opener=op)
 for r in res["bids"][:15]:
     print(r["kind"], r["bid_no"], r["name"], "|", r["org"], "|", r["posted"], "|", r["close"], "|", r["presmpt"])
+
+# 사업명으로 찾기 (낙찰정보 불러오기)
+for nm in ("2026년 산불예방숲가꾸기(신철원외 1개소)", "2025년 공익림가꾸기사업"):
+    try:
+        r = g2b_site.find_by_name(nm, opener=op)
+        print("사업명 찾기:", nm, "| 기간", r["range"], "| 본 공고", r["searched"])
+        for c in r["candidates"]:
+            print("   ", c["score"], c["bid_no"], c["name"], "|", c["posted"])
+    except Exception as e:
+        print("사업명 찾기 실패:", nm, e)

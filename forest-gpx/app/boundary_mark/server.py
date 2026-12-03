@@ -359,6 +359,33 @@ def award(bid_no: str):
         raise HTTPException(400, str(e))
 
 
+@app.get("/api/award/by-name")
+def award_by_name(name: str, region: str = "강원특별자치도 철원군", industry: str = "1475"):
+    """설계서 사업명으로 나라장터 공고를 찾고, 가장 비슷한 공고들의 낙찰 결과를 붙인다."""
+    from . import g2b_site
+    from .koneps import KonepsError, find_award, load_award_key
+    if not name.strip():
+        raise HTTPException(400, "사업명이 없습니다.")
+    try:
+        res = g2b_site.find_by_name(name.strip(), region.strip(), industry.strip())
+    except g2b_site.SiteError as e:
+        raise HTTPException(400, str(e))
+    res["award_error"] = None
+    if load_award_key():
+        for c in res["candidates"][:3]:
+            try:
+                aw = find_award(c["bid_no"] + "-" + c["bid_ord"])
+                a = next((x for x in aw if x.amount), None)
+                if a:
+                    c["award"] = a.to_dict()
+            except KonepsError as e:
+                res["award_error"] = str(e)
+                break
+    else:
+        res["award_error"] = "낙찰정보서비스 키가 없어 낙찰금액은 못 불러왔습니다 (설정에서 넣어 주세요)."
+    return res
+
+
 @app.get("/api/bids")
 def bids(q: str = "", days: int = 30, kind: str = "all", org: str = "", region: str = "", industry: str = "",
          source: str = "site"):
@@ -653,6 +680,11 @@ class Settings(BaseModel):
     google_key: str = ""
 
 
+@app.get("/api/ping")
+def ping():
+    return {"ok": True}
+
+
 @app.get("/api/settings")
 def get_settings():
     from .vworld import load_key
@@ -780,14 +812,28 @@ def index_page2():
     return _index_html()
 
 
-@app.middleware("http")
-async def _no_stale_web(request, call_next):
-    resp = await call_next(request)
-    if not request.url.path.startswith("/api/") and "Cache-Control" not in resp.headers:
-        resp.headers["Cache-Control"] = "no-cache"
-    return resp
+class _NoStaleWeb:
+    """화면 파일(api 아닌 주소)에 '보관하지 말 것'을 붙인다.
+    예전 @app.middleware("http") 방식은 모든 요청(지도 타일 수백 장 포함)을 한 번 더 감싸 느렸다 → 순수 ASGI 로."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["path"].startswith("/api/"):
+            return await self.app(scope, receive, send)
+
+        async def send2(msg):
+            if msg["type"] == "http.response.start":
+                hs = list(msg.get("headers", []))
+                if not any(k.lower() == b"cache-control" for k, _ in hs):
+                    hs.append((b"cache-control", b"no-cache"))
+                msg = {**msg, "headers": hs}
+            await send(msg)
+        return await self.app(scope, receive, send2)
 
 
+app.add_middleware(_NoStaleWeb)
 app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
 
 

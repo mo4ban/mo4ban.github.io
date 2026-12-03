@@ -204,3 +204,63 @@ def search(keyword: str = "", days: int = 30, region: str = "", industry: str = 
              + (f" · 업종 {industry}" + (f" {KNOWN_INDUSTRY[industry]}" if industry in KNOWN_INDUSTRY else "") if industry else "")
              + f" · {bgn}~{end}"]
     return {"bids": rows, "base": "나라장터 홈페이지", "steps": steps, "region": rgn}
+
+
+# ---------- 사업명으로 공고 찾기 (낙찰정보 불러오기용) ----------
+def _name_key(t: str) -> str:
+    t = re.sub(r"\(.*?\)|\[.*?\]", "", t or "")
+    t = re.sub(r"20\d\d\s*년?\s*(도)?|사업|용역|공사|설계|실시|긴급|재공고|\s|[^\w가-힣]", "", t)
+    return t
+
+
+def name_score(a: str, b: str) -> float:
+    """두 사업명이 얼마나 같은지 0~1. 연도·괄호·'사업' 같은 흔한 말은 빼고 비교."""
+    from difflib import SequenceMatcher
+    x, y = _name_key(a), _name_key(b)
+    if not x or not y:
+        return 0.0
+    r = SequenceMatcher(None, x, y, autojunk=False).ratio()
+    if x in y or y in x:
+        r = max(r, 0.9)
+    r = min(r, 0.95) if (a or "").strip() != (b or "").strip() else 1.0
+    # 괄호 속 지구·권역 이름이 같으면 가산 ('(1지구)', '(갈말권역)')
+    pa, pb = re.findall(r"\(([^)]*)\)", a or ""), re.findall(r"\(([^)]*)\)", b or "")
+    if pa and pb:
+        if any(re.sub(r"\s", "", p) == re.sub(r"\s", "", q) for p in pa for q in pb):
+            r = min(1.0, r + 0.1)
+        else:  # '(1지구)'와 '(2지구)'는 다른 사업
+            r = max(0.0, r - 0.2)
+    return round(r, 3)
+
+
+def find_by_name(project: str, region: str = "강원특별자치도 철원군", industry: str = "1475",
+                 now: datetime | None = None, opener=None, limit: int = 5) -> dict:
+    """설계서 사업명과 비슷한 공고를 참가제한지역·업종으로 찾는다.
+    사업명에 연도가 있으면 그 해(와 전해 가을)를, 없으면 최근 1년을 90일씩 나눠 찾는다."""
+    now = now or datetime.now()
+    m = re.search(r"(20\d\d)\s*년", project or "")
+    if m:
+        y = int(m.group(1))
+        bgn, end = datetime(y - 1, 9, 1), min(datetime(y, 12, 31), now)
+    else:
+        bgn, end = now - timedelta(days=365), now
+    if bgn > now:
+        bgn, end = now - timedelta(days=365), now
+    op = opener or _opener()
+    seen, cands, cur, steps = set(), [], end, []
+    while cur > bgn:
+        start = max(bgn, cur - timedelta(days=90))
+        days = (cur - start).days
+        res = search("", days, region, industry, now=cur, opener=op)
+        steps += res["steps"]
+        for r in res["bids"]:
+            if r["bid_no"] in seen:
+                continue
+            seen.add(r["bid_no"])
+            r["score"] = round(name_score(project, r["name"]), 3)
+            cands.append(r)
+        cur = start - timedelta(days=1)
+    cands.sort(key=lambda r: -r["score"])
+    good = [r for r in cands if r["score"] >= 0.45][:limit]
+    return {"candidates": good, "searched": len(cands), "steps": steps,
+            "range": f"{bgn:%Y-%m-%d}~{end:%Y-%m-%d}"}

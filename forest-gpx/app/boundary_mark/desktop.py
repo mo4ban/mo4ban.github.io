@@ -33,11 +33,67 @@ def _wait(url: str, sec: float = 30) -> bool:
     end = time.time() + sec
     while time.time() < end:
         try:
-            with urllib.request.urlopen(url + "/api/settings", timeout=2):
+            with urllib.request.urlopen(url + "/api/ping", timeout=2):
                 return True
         except Exception:
-            time.sleep(0.2)
+            time.sleep(0.05)
     return False
+
+
+def work_area() -> tuple[int, int] | None:
+    """작업 표시줄을 뺀 화면 크기(윈도우 배율을 뺀 논리 픽셀). 알 수 없으면 None."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        r = wintypes.RECT()
+        if not ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(r), 0):  # SPI_GETWORKAREA
+            return None
+        try:
+            scale = ctypes.windll.shcore.GetScaleFactorForDevice(0) / 100 or 1
+        except Exception:
+            scale = 1
+        return int((r.right - r.left) / scale), int((r.bottom - r.top) / scale)
+    except Exception:
+        return None
+
+
+def window_geometry(area: tuple[int, int] | None) -> tuple[int, int, bool]:
+    """(가로, 세로, 최대화). 노트북처럼 작은 화면은 최대화, 큰 모니터는 화면의 88% 정도로 가운데에 연다
+    (너무 넓으면 표·글이 옆으로 퍼져 읽기 어렵다)."""
+    if not area:
+        return 1440, 900, True
+    w, h = area
+    if w < 1600 or h < 960:
+        return min(1440, w), min(900, h), True
+    return min(int(w * 0.88), 1760), min(int(h * 0.9), 1100), False
+
+
+def child_size(area: tuple[int, int] | None) -> tuple[int, int]:
+    """보고서·사진 창 크기: 화면의 70% (최소 900×640)."""
+    w, h = area or (1440, 900)
+    return max(900, min(int(w * 0.7), 1400)), max(640, min(int(h * 0.8), 1000))
+
+
+SPLASH = """<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;background:#EEF1EC;color:#1F2A24;font-family:"Malgun Gothic",system-ui,sans-serif}
+@media (prefers-color-scheme:dark){html,body{background:#151B18;color:#E3E9E4}}
+.c{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px}
+svg{width:88px;height:88px}b{font-size:20px;font-weight:600}span{font-size:13px;opacity:.7}
+i{display:block;width:160px;height:3px;border-radius:2px;background:rgba(46,90,69,.18);overflow:hidden;position:relative}
+i:after{content:"";position:absolute;inset:0;width:40%;background:#2E5A45;border-radius:2px;animation:m 1.1s ease-in-out infinite}
+@keyframes m{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
+</style></head><body><div class="c">LOGO<b>산림사업 통합</b><i></i><span>프로그램을 준비하는 중입니다</span></div></body></html>"""
+
+
+def splash_html() -> str:
+    try:
+        root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+        logo = (root / "web" / "logo.svg").read_text(encoding="utf-8")
+    except OSError:
+        logo = ""
+    return SPLASH.replace("LOGO", logo)
 
 
 def message(text: str) -> None:
@@ -97,7 +153,8 @@ class Api:
         import webview
         url = path if path.startswith("http") else self.base + path
         if url.startswith(self.base):
-            webview.create_window(title or TITLE, url, width=1100, height=800, text_select=True)
+            w, h = child_size(work_area())
+            webview.create_window(title or TITLE, url, width=w, height=h, text_select=True)
         else:  # 나라장터·카카오맵 같은 바깥 주소는 크롬으로 (크롬이 없으면 기본 브라우저)
             open_external(url)
 
@@ -109,13 +166,15 @@ def run(headless: bool = False) -> None:
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     threading.Thread(target=_serve, args=(port,), daemon=True).start()
-    if not _wait(base):
-        message("프로그램 내부 서버가 시작되지 않았습니다. 다시 실행해 보세요.")
-        sys.exit(1)
     if headless:  # 빌드 점검용: 창 없이 서버만
+        if not _wait(base):
+            message("프로그램 내부 서버가 시작되지 않았습니다. 다시 실행해 보세요.")
+            sys.exit(1)
         print(base, flush=True)
         while True:
             time.sleep(3600)
+    # 창은 바로 띄우고(시작 화면), 내부 서버가 준비되면 프로그램 화면으로 바꾼다.
+    # 예전에는 서버가 다 뜰 때까지 아무것도 안 보여 몇 초 동안 멈춘 것처럼 보였다.
     import webview
     webview.settings["ALLOW_DOWNLOADS"] = True          # 저장 링크 → '다른 이름으로 저장' 창
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
@@ -123,6 +182,15 @@ def run(headless: bool = False) -> None:
         webview.settings["REMOTE_DEBUGGING_PORT"] = int(os.environ["BOUNDARY_MARK_DEBUG_PORT"])
     store = Path.home() / ".boundary_mark" / "window"
     store.mkdir(parents=True, exist_ok=True)
-    webview.create_window(f"{TITLE} {__version__}", base + "/?v=" + __version__, js_api=Api(base), width=1440, height=900,
-                          min_size=(1024, 680), maximized=True, text_select=True, confirm_close=False)
-    webview.start(private_mode=False, storage_path=str(store), gui="edgechromium" if sys.platform == "win32" else None)
+    w, h, maxi = window_geometry(work_area())
+    win = webview.create_window(f"{TITLE} {__version__}", html=splash_html(), js_api=Api(base), width=w, height=h,
+                                min_size=(960, 640), maximized=maxi, text_select=True, confirm_close=False,
+                                background_color="#EEF1EC")
+
+    def go():
+        if _wait(base, 60):
+            win.load_url(base + "/?v=" + __version__)
+        else:
+            message("프로그램 내부 서버가 시작되지 않았습니다. 다시 실행해 보세요.")
+            win.destroy()
+    webview.start(go, private_mode=False, storage_path=str(store), gui="edgechromium" if sys.platform == "win32" else None)

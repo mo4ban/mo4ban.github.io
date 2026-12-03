@@ -30,7 +30,48 @@ class TileError(RuntimeError):
         self.status = status
 
 
+_LOCAL = threading.local()
+
+
+def _keepalive(url: str, headers: dict, data: bytes | None, timeout: float) -> tuple[bytes, str, dict] | None:
+    """같은 지도 서버에 연결을 계속 열어 두고 다시 쓴다 (타일마다 새로 연결·암호화 협상을 하면 느림).
+    프록시를 쓰는 PC 면 None → 보통 방식."""
+    if any(os.environ.get(k) for k in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy")):
+        return None
+    import http.client
+    u = urllib.parse.urlsplit(url)
+    if u.scheme != "https":
+        return None
+    pool = getattr(_LOCAL, "pool", None)
+    if pool is None:
+        pool = _LOCAL.pool = {}
+    path = u.path + ("?" + u.query if u.query else "")
+    for attempt in (0, 1):
+        conn = pool.get(u.netloc)
+        if conn is None:
+            conn = pool[u.netloc] = http.client.HTTPSConnection(u.netloc, timeout=timeout)
+        try:
+            conn.request("POST" if data else "GET", path, body=data, headers={"User-Agent": UA, **headers})
+            r = conn.getresponse()
+            body = r.read()
+        except (http.client.HTTPException, OSError):
+            conn.close()
+            pool.pop(u.netloc, None)
+            if attempt:
+                raise TileError(502, "지도 서버에 연결하지 못했습니다")
+            continue  # 서버가 쉬던 연결을 끊었으면 한 번 새로 연결
+        if r.status >= 400:
+            raise TileError(r.status, f"지도 서버 응답 {r.status}: {body[:300].decode('utf-8', 'replace')}")
+        if 300 <= r.status < 400:
+            return None  # 다른 주소로 보내면 보통 방식으로 따라감
+        return body, r.headers.get("Content-Type", ""), dict(r.headers)
+    return None
+
+
 def _fetch(url: str, headers: dict | None = None, data: bytes | None = None, timeout: float = 20) -> tuple[bytes, str, dict]:
+    got = _keepalive(url, headers or {}, data, timeout)
+    if got is not None:
+        return got
     req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, **(headers or {})}, method="POST" if data else "GET")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
