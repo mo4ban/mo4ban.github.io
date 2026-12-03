@@ -115,3 +115,34 @@ def test_region_and_industry_filtered_on_pc(tmp_path, monkeypatch):
     assert sorted(b["bid_no"] for b in res["bids"]) == ["A1", "A3"]
     assert any("업종 빼고" in s for s in res["steps"])
     assert koneps._region_stem("강원특별자치도 철원군") == "철원" and koneps._region_stem("철원군") == "철원"
+
+
+def test_cnstwk_industry_fallback_per_kind(tmp_path, monkeypatch):
+    """용역은 업종코드로 나오는데 공사는 0건일 때, 공사만 업종 빼고 받아 철원·면허로 거른다 (실제 나라장터 사례)."""
+    from datetime import datetime
+
+    from boundary_mark import koneps
+    monkeypatch.setenv("HOME", str(tmp_path)); monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    koneps._CACHE.clear()
+    servc = [{"bidNtceNo": f"S{i}", "bidNtceNm": "다른 지역 용역", "ntceInsttNm": "경상북도 봉화군"} for i in range(42)]
+    cn = [{"bidNtceNo": "R26BK01874859", "bidNtceOrd": "000", "bidNtceNm": "2026년 산불예방숲가꾸기(신철원외 1개소)",
+           "ntceInsttNm": "강원특별자치도 철원군", "dminsttNm": "강원특별자치도 철원군"},
+          {"bidNtceNo": "X1", "bidNtceNm": "철원 도로", "ntceInsttNm": "강원특별자치도 철원군"},
+          {"bidNtceNo": "X2", "bidNtceNm": "화천 사업", "ntceInsttNm": "강원특별자치도 화천군"}]
+    lic = {"R26BK01874859": "산림사업법인(숲가꾸기 및 병해충방제)", "X1": "토목공사업"}
+
+    def call(base, op, params, key):
+        ok = lambda items: {"response": {"header": {"resultCode": "00"}, "body": {"items": items, "totalCount": len(items)}}}
+        if "LicenseLimit" in op:
+            return ok([{"lcnsLmtNm": lic.get(params["bidNtceNo"], "")}])
+        if "PrtcptPsblRgn" in op:
+            return ok([{"prtcptPsblRgnNm": "경상북도"}])
+        if params["pageNo"] > 1 or not params["inqryEndDt"].startswith("202612"):
+            return {"response": {"header": {"resultCode": "03"}, "body": {}}}
+        if "Servc" in op:
+            return ok(servc if "indstrytyCd" in params else [])
+        return ok([] if "indstrytyCd" in params else cn)
+    monkeypatch.setattr(koneps, "_call", call)
+    res = koneps.search_bids("", 7, ("cnstwk", "servc"), region="철원군", key="kA", industry="1475",
+                             now=datetime(2026, 12, 3), with_awards=False)
+    assert [b["bid_no"] for b in res["bids"]] == ["R26BK01874859"], res["steps"]

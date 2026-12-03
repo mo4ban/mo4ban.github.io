@@ -273,8 +273,20 @@ def _region_names(base: str, sfx: str, it: dict, key: str, budget: list, errs: l
     return " ".join(_raw_text(r, "rgn") for r in rows).strip() or "제한 없음"
 
 
+KNOWN_INDUSTRY = {"1475": "산림사업법인(숲가꾸기 및 병해충방제)"}
+
+
+def _norm(t: str) -> str:
+    return re.sub(r"[\s()（）·]", "", t)
+
+
 def _industry_ok(base: str, sfx: str, it: dict, ind: str, key: str, budget: list) -> bool:
-    if ind in _raw_text(it, "indstryty", "lcns"):
+    names = [ind] + ([KNOWN_INDUSTRY[ind], "숲가꾸기및병해충방제"] if ind in KNOWN_INDUSTRY else [])
+
+    def match(t: str) -> bool:
+        t = _norm(t)
+        return any(_norm(n) in t for n in names)
+    if match(_raw_text(it, "indstryty", "lcns")):
         return True
     if budget[0] <= 0:
         return False
@@ -283,7 +295,7 @@ def _industry_ok(base: str, sfx: str, it: dict, ind: str, key: str, budget: list
         rows = _detail(base, "getBidPblancListInfoLicenseLimit" + sfx, it, key)
     except KonepsError:
         return False
-    return any(ind in _raw_text(r, "lcns", "indstryty") for r in rows)
+    return any(match(_raw_text(r, "lcns", "indstryty")) for r in rows)
 
 
 def _save_sample(op: str, it: dict) -> None:
@@ -332,56 +344,69 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
     region_relaxed = False
     broad = not keyword and not org
 
-    def fetch(base, sfx, with_ind):
+    def fetch(base, sfx, k, with_ind):
         got = {}
-        for k in kinds:
-            kind, op = BID_OPS[k]
-            for bgn, end in wins:
-                p = {"inqryDiv": 1, "inqryBgnDt": bgn, "inqryEndDt": end, "bidNtceNm": keyword or None,
-                     "ntceInsttNm": org or None}
-                if with_ind and ind:  # 업종(종목): 숫자면 업종코드, 글자면 업종명
-                    p["indstrytyCd" if ind.isdigit() else "indstrytyNm"] = ind
-                items = _paged(base, op + sfx, {a: b for a, b in p.items() if b is not None}, key,
-                               rows_per=999 if broad else 100, max_pages=10 if broad else None)
-                if items:
-                    _save_sample(op + sfx, items[0])
-                for it in items:
-                    nt = _notice(kind, it)
-                    nt["_raw"] = it
-                    cur = got.get(nt["bid_no"])
-                    if not cur or nt["bid_ord"] > cur["bid_ord"]:  # 정정공고는 최신 차수만
-                        got[nt["bid_no"]] = nt
+        kind, op = BID_OPS[k]
+        wide = broad and not (with_ind and ind)
+        for bgn, end in wins:
+            p = {"inqryDiv": 1, "inqryBgnDt": bgn, "inqryEndDt": end, "bidNtceNm": keyword or None,
+                 "ntceInsttNm": org or None}
+            if with_ind and ind:  # 업종(종목): 숫자면 업종코드, 글자면 업종명
+                p["indstrytyCd" if ind.isdigit() else "indstrytyNm"] = ind
+            items = _paged(base, op + sfx, {a: b for a, b in p.items() if b is not None}, key,
+                           rows_per=999 if wide else 100, max_pages=10 if wide else None)
+            if items:
+                _save_sample(op + sfx, items[0])
+            for it in items:
+                nt = _notice(kind, it)
+                nt["_raw"] = it
+                cur = got.get(nt["bid_no"])
+                if not cur or nt["bid_ord"] > cur["bid_ord"]:  # 정정공고는 최신 차수만
+                    got[nt["bid_no"]] = nt
         return got
 
     for base, sfx in BID_APIS:
         try:
-            notes = fetch(base, sfx, True)
-            ind_local = False
-            if ind:
-                steps.append(f"업종 {ind} 로 조달청 검색 {len(notes)}건")
-                if not notes:  # 공사 검색은 업종 조건을 못 받는 경우가 있어, 업종 없이 받아서 PC 에서 거른다
-                    notes = fetch(base, sfx, False)
-                    ind_local = True
-                    steps.append(f"업종 빼고 {len(notes)}건 받아 면허 제한으로 거름")
-            budget = [150]
-            if stem:
-                derr = []
-                for v in notes.values():
-                    org_hit = stem in (v["org"] + v["demand"])
-                    v["region"] = _region_names(base, sfx, v["_raw"], key, budget, derr) if not org_hit else _raw_text(v["_raw"], "rgn")
-                    v["_rhit"] = org_hit or stem in v["region"]
-                hit = {k: v for k, v in notes.items() if v["_rhit"]}
-                steps.append(f"지역 '{stem}' {len(notes)}건 → {len(hit)}건")
-                if derr:
-                    steps.append(f"참가 지역 조회 실패 {len(derr)}건: {derr[0][:80]}")
-                if hit:
-                    notes = hit
-                elif notes:
-                    region_relaxed = True
-            if ind_local:
-                before = len(notes)
-                notes = {k: v for k, v in notes.items() if _industry_ok(base, sfx, v["_raw"], ind, key, budget)}
-                steps.append(f"업종 {ind} {before}건 → {len(notes)}건")
+            notes, steps, budget, derr, relaxed = {}, [], [150], [], {}
+            for k in kinds:
+                kname = BID_OPS[k][0]
+                got = fetch(base, sfx, k, True)
+                ind_local = False
+                if ind:
+                    steps.append(f"{kname}: 업종 {ind} 로 {len(got)}건")
+                    if not got:  # 공사 검색은 업종 조건이 안 먹는 경우가 있어, 업종 없이 받아서 PC 에서 거른다
+                        got = fetch(base, sfx, k, False)
+                        ind_local = True
+                        steps.append(f"{kname}: 업종 빼고 {len(got)}건 받음")
+                if stem:
+                    for v in got.values():  # 먼저 묻지 않고 알 수 있는 것: 공고·수요기관 이름, 목록의 지역 항목
+                        v["region"] = _raw_text(v["_raw"], "rgn")
+                        v["_rhit"] = stem in (v["org"] + v["demand"]) or stem in v["region"]
+                    rest = [v for v in got.values() if not v["_rhit"]]
+                    if len(rest) <= budget[0]:  # 남은 것이 적을 때만 공고마다 참가 지역을 물어본다
+                        for v in rest:
+                            if not v["region"]:
+                                v["region"] = _region_names(base, sfx, v["_raw"], key, budget, derr)
+                                v["_rhit"] = stem in v["region"]
+                    hit = {kk: v for kk, v in got.items() if v["_rhit"]}
+                    steps.append(f"{kname}: 지역 '{stem}' {len(got)}건 → {len(hit)}건")
+                    if not hit and not ind_local:
+                        relaxed.update(got)  # 지역이 아무 데도 안 맞으면 마지막에 보여 줄 후보
+                    if hit or not ind_local:
+                        got = hit
+                if ind_local:
+                    before = len(got)
+                    if before > budget[0] + 50:
+                        steps.append(f"{kname}: {before}건은 너무 많아 업종 확인을 못 했습니다. 지역이나 공고명을 넣어 좁혀 주세요.")
+                        got = {}
+                    else:
+                        got = {kk: v for kk, v in got.items() if _industry_ok(base, sfx, v["_raw"], ind, key, budget)}
+                        steps.append(f"{kname}: 업종 {ind} 확인 {before}건 → {len(got)}건")
+                notes.update(got)
+            if not notes and relaxed:
+                notes, region_relaxed = relaxed, True
+            if derr:
+                steps.append(f"참가 지역 조회 실패 {len(derr)}건: {derr[0][:80]}")
             if budget[0] <= 0:
                 steps.append("확인할 공고가 많아 150건까지만 자세히 봤습니다. 공고명이나 기관을 넣어 좁혀 주세요.")
             used = base
