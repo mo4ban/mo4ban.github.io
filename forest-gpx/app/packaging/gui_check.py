@@ -52,13 +52,29 @@ try:
         else:
             raise SystemExit("WebView2 디버깅 포트에 붙지 못했습니다")
         page = None
-        for _ in range(90):  # 빌드 서버가 느리면 창이 늦게 뜬다
+        import json as _json
+        import urllib.request as _ur
+        targets = []
+        for i in range(90):  # 빌드 서버가 느리면 창이 늦게 뜬다
+            # 창이 처음엔 시작 화면(about:blank)이고 곧 프로그램 화면으로 넘어간다.
+            # WebView2 가 직접 알려 주는 페이지 목록으로 넘어갔는지 보고, 넘어갔으면 다시 붙는다 (처음 붙은 연결이 옛 주소를 들고 있을 수 있음)
+            try:
+                targets = _json.loads(_ur.urlopen("http://127.0.0.1:9333/json", timeout=3).read())
+            except Exception:
+                targets = []
             pages = [p for c in br.contexts for p in c.pages if p.url.startswith("http://127.0.0.1")]
             if pages:
                 page = pages[0]; break
+            if any(t.get("url", "").startswith("http://127.0.0.1") for t in targets) and i % 3 == 2:
+                try:
+                    br.close()
+                except Exception:
+                    pass
+                br = pw.chromium.connect_over_cdp("http://127.0.0.1:9333")
             time.sleep(1)
         if page is None:
-            raise SystemExit("프로그램 화면을 90초 안에 찾지 못했습니다: " + ", ".join(p.url for c in br.contexts for p in c.pages))
+            raise SystemExit("프로그램 화면을 90초 안에 찾지 못했습니다: " + ", ".join(p.url for c in br.contexts for p in c.pages)
+                             + " | WebView2 페이지 목록: " + ", ".join(t.get("type", "") + " " + t.get("url", "") for t in targets))
         logs = []
         page.on("console", lambda m: logs.append(f"{m.type}: {m.text}"))
         page.on("pageerror", lambda e: logs.append(f"pageerror: {e}"))
