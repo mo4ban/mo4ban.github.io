@@ -871,8 +871,10 @@
     const S = geo.settings;
     const vw = (layer, ext, name) => L.tileLayer('/api/tiles/vworld/' + layer + '/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 21, attribution: '브이월드 (국토교통부)', name });
     if (S.has_key) { geo.bases['브이월드 위성'] = vw('Satellite', 'jpeg'); geo.bases['브이월드 일반'] = vw('Base', 'png'); geo.bases['브이월드 회색'] = vw('gray', 'png'); }
+    let xyz = []; try { xyz = (await api('/api/basemaps')).items; } catch (e) { /* 무시 */ }
+    xyz.forEach((b) => { geo.bases[b.name] = L.tileLayer(b.url, { subdomains: b.subdomains || 'abc', maxNativeZoom: b.maxzoom || 19, maxZoom: 21, attribution: /google/i.test(b.url) ? 'Google' : '' }); });
     if (S.has_google) {
-      geo.bases['구글 위성'] = L.tileLayer('/api/tiles/google/{z}/{x}/{y}', { maxNativeZoom: 21, maxZoom: 21 }); // 저작권 문구는 googleAttribution()
+      geo.bases['구글 위성 (API)'] = L.tileLayer('/api/tiles/google/{z}/{x}/{y}', { maxNativeZoom: 21, maxZoom: 21 }); // 저작권 문구는 googleAttribution()
     }
     geo.bases['오픈스트리트맵'] = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxNativeZoom: 19, maxZoom: 21, attribution: '&copy; OpenStreetMap' });
     if (S.has_key) {
@@ -884,7 +886,8 @@
     const sel = $('#baseSel');
     sel.innerHTML = Object.keys(geo.bases).map((n) => '<option>' + esc(n) + '</option>').join('');
     let pick = null; try { pick = localStorage.getItem('fx.base'); } catch (e) { /* 무시 */ }
-    sel.value = geo.bases[pick] ? pick : Object.keys(geo.bases)[0];
+    const first = Object.keys(geo.bases).find((n) => /구글 위성/.test(n)) || Object.keys(geo.bases)[0];
+    sel.value = geo.bases[pick] ? pick : first;
     sel.addEventListener('change', () => { setBase(sel.value); try { localStorage.setItem('fx.base', sel.value); } catch (e) { /* 무시 */ } });
     geo.map = m; setBase(sel.value);
     m.on('zoomend', () => { updateMapNote(); });
@@ -895,13 +898,13 @@
     const m = geo.map;
     if (geo.base) m.removeLayer(geo.base);
     geo.base = geo.bases[name]; geo.base.addTo(m); geo.base.bringToBack();
-    if (geo.hyb) { if (/위성/.test(name)) geo.hyb.addTo(m); else m.removeLayer(geo.hyb); }
+    if (geo.hyb) { if (/위성/.test(name) && !/지명/.test(name)) geo.hyb.addTo(m); else m.removeLayer(geo.hyb); }
     googleAttribution();
   }
   let gAttrT;
   function googleAttribution() {
     clearTimeout(gAttrT);
-    const m = geo.map; if (!m || geo.base !== geo.bases['구글 위성']) { if (geo.gAttr) { m.attributionControl.removeAttribution(geo.gAttr); geo.gAttr = ''; } return; }
+    const m = geo.map; if (!m || geo.base !== geo.bases['구글 위성 (API)']) { if (geo.gAttr) { m.attributionControl.removeAttribution(geo.gAttr); geo.gAttr = ''; } return; }
     gAttrT = setTimeout(async () => {
       const b = m.getBounds();
       try {
@@ -975,12 +978,31 @@
     $('#settingsMsg').textContent = '';
     dlg.showModal();
   });
+  // 배경지도 추가 (XYZ)
+  let xyzDefaults = [];
+  function xyzRow(b) {
+    return '<div class="xyz-row"><input class="xn" aria-label="이름" placeholder="이름" value="' + esc(b.name || '') + '"><input class="xu" aria-label="주소" placeholder="https://.../{z}/{x}/{y}" spellcheck="false" value="' + esc(b.url || '') + '">' +
+      '<input class="xz" aria-label="최대 확대" inputmode="numeric" title="최대 확대 단계" value="' + (b.maxzoom || 19) + '"><button class="mini" type="button" data-del>지우기</button></div>';
+  }
+  function renderXyz(items) {
+    $('#xyzList').innerHTML = items.map(xyzRow).join('');
+    $('#xyzList').querySelectorAll('button[data-del]').forEach((bt) => bt.addEventListener('click', () => bt.closest('.xyz-row').remove()));
+  }
+  function readXyz() { return [...document.querySelectorAll('#xyzList .xyz-row')].map((r) => ({ name: r.querySelector('.xn').value, url: r.querySelector('.xu').value, maxzoom: Number(r.querySelector('.xz').value) || 19 })).filter((b) => b.name.trim() || b.url.trim()); }
+  $('#xyzAdd').addEventListener('click', () => { const items = readXyz(); items.push({}); renderXyz(items); });
+  $('#xyzReset').addEventListener('click', () => renderXyz(xyzDefaults));
+  $('#settingsBtn').addEventListener('click', async () => { try { const r = await api('/api/basemaps'); xyzDefaults = r.defaults; renderXyz(r.items); } catch (e) { /* 무시 */ } });
+  function resetMap() {
+    if (geo.map) { geo.map.remove(); Object.assign(geo, { map: null, base: null, bases: {}, cad: null, cadLbl: null, hyb: null, settings: null, gAttr: '' }); state.geoFitFor = null; if (state.view === 'map') applyView(); }
+  }
   $('#saveKey').addEventListener('click', async () => {
+    try { await api('/api/basemaps', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: readXyz() }) }); }
+    catch (e) { $('#settingsMsg').textContent = e.message; return; }
     const key = $('#vkey').value.trim(); const kk = $('#kkey').value.trim(); const gk = $('#gkey').value.trim();
-    if (!key && !kk && !gk) { $('#settingsMsg').textContent = '키를 입력하세요.'; return; }
+    if (!key && !kk && !gk) { $('#settingsMsg').textContent = '저장했습니다.'; resetMap(); return; }
     await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ vworld_key: key, vworld_domain: $('#vdomain').value, koneps_key: kk, google_key: gk }) });
     $('#vkey').value = ''; $('#kkey').value = ''; $('#gkey').value = '';
-    if (geo.map) { geo.map.remove(); Object.assign(geo, { map: null, base: null, bases: {}, cad: null, cadLbl: null, hyb: null, settings: null, gAttr: '' }); if (state.view === 'map') applyView(); } $('#settingsMsg').textContent = '저장했습니다. 연결 시험을 눌러 확인하세요.';
+    resetMap(); $('#settingsMsg').textContent = '저장했습니다. 연결 시험을 눌러 확인하세요.';
   });
   $('#testKey').addEventListener('click', async () => {
     $('#settingsMsg').textContent = '브이월드에 연결하는 중';

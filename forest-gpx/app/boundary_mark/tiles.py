@@ -188,3 +188,35 @@ def google_test() -> str:
     _G["session"] = None
     _google_session(key)
     return "구글 위성 지도 연결 성공"
+
+
+# ---------- 사용자 XYZ 배경지도 (QGIS 'XYZ Tiles' 와 같은 방식, 키 없음) ----------
+BASEMAP_FILE = Path.home() / ".boundary_mark" / "basemaps.json"
+DEFAULT_XYZ = [
+    {"name": "구글 위성 (XYZ)", "url": "https://mt{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}", "maxzoom": 21, "subdomains": "0123"},
+    {"name": "구글 위성+지명 (XYZ)", "url": "https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}", "maxzoom": 21, "subdomains": "0123"},
+]
+
+
+def load_basemaps() -> list[dict]:
+    try:
+        data = json.loads(BASEMAP_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else DEFAULT_XYZ
+    except Exception:
+        return [dict(b) for b in DEFAULT_XYZ]
+
+
+def save_basemaps(items: list[dict]) -> list[dict]:
+    clean = []
+    for b in items:
+        name, url = str(b.get("name", "")).strip(), str(b.get("url", "")).strip()
+        if not name or not url:
+            continue
+        if not url.startswith(("http://", "https://")) or not all(k in url for k in ("{x}", "{y}", "{z}")):
+            raise ValueError(f"'{name}': 주소는 http(s):// 로 시작하고 {{x}}, {{y}}, {{z}} 가 들어 있어야 합니다.")
+        mz = int(b.get("maxzoom") or 19)
+        clean.append({"name": name[:40], "url": url, "maxzoom": max(1, min(mz, 22)),
+                      "subdomains": str(b.get("subdomains") or ("0123" if "{s}" in url else ""))})
+    BASEMAP_FILE.parent.mkdir(parents=True, exist_ok=True)
+    BASEMAP_FILE.write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
+    return clean

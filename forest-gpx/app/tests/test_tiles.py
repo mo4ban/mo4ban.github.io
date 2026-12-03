@@ -49,3 +49,12 @@ def test_google_session_reused(monkeypatch):
     tiles.google_tile(15, 1, 2)
     tiles.google_tile(15, 1, 3)
     assert n == {"session": 1, "tile": 2}
+
+
+def test_basemaps_default_and_validation(tmp_path, monkeypatch):
+    monkeypatch.setattr(tiles, "BASEMAP_FILE", tmp_path / "b.json")
+    assert tiles.load_basemaps()[0]["url"].startswith("https://mt{s}.google.com")
+    out = tiles.save_basemaps([{"name": "구글 위성", "url": "https://mt{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}", "maxzoom": 30}])
+    assert out[0]["maxzoom"] == 22 and out[0]["subdomains"] == "0123"
+    with pytest.raises(ValueError):
+        tiles.save_basemaps([{"name": "x", "url": "https://a/{z}/{x}"}])

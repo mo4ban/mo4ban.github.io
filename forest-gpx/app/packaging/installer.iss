@@ -15,7 +15,6 @@ DefaultDirName={autopf}\산림사업통합
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\installer
 OutputBaseFilename=ForestSuite-Setup-{#AppVersion}
 SetupIconFile=icon.ico
@@ -25,13 +24,24 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-CloseApplications=yes
+CloseApplications=force
+RestartApplications=no
+UsePreviousAppDir=yes
+UsePreviousTasks=yes
+; 새 버전을 설치할 때 이전 버전은 '앱 제거' 목록에 한 줄만 남는다 (같은 AppId 로 덮어씀)
+UninstallDisplayName={#AppName}
+VersionInfoVersion={#AppVersion}
 
 [Languages]
 Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "바탕화면에 바로가기 만들기"; GroupDescription: "바로가기:"
+
+[InstallDelete]
+; 이전 버전 프로그램 파일을 먼저 지우고 새로 깐다 (남은 옛 파일이 섞이지 않게). 설정·키·결과물은 사용자 폴더에 있어 지워지지 않음
+Type: filesandordirs; Name: "{app}\_internal"
+Type: files; Name: "{app}\{#AppExe}"
 
 [Files]
 Source: "..\dist\산림사업통합\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -47,6 +57,35 @@ Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"
 Filename: "{app}\{#AppExe}"; Description: "지금 {#AppName} 실행"; Flags: nowait postinstall skipifsilent
 
 [Code]
+const UNINST = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6C1E4E0B-6F3B-4C8A-9E52-3F5B0D7A1C21}_is1';
+
+// 실행 중인 프로그램을 닫는다
+procedure CloseRunning();
+var r: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#AppExe} /T', '', SW_HIDE, ewWaitUntilTerminated, r);
+end;
+
+// 예전 설치 방식(관리자 권한, 모든 사용자)으로 깔린 이전 버전이 있으면 조용히 지운다
+procedure RemoveOldAdminInstall();
+var u: String; r: Integer;
+begin
+  if RegQueryStringValue(HKLM, UNINST, 'UninstallString', u) or
+     RegQueryStringValue(HKLM64, UNINST, 'UninstallString', u) then
+  begin
+    u := RemoveQuotes(u);
+    if FileExists(u) then
+      ShellExec('runas', u, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, r);
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  CloseRunning();
+  RemoveOldAdminInstall();
+  Result := '';
+end;
+
 // 화면을 띄우는 Microsoft Edge WebView2 런타임 (Edge 브라우저와 별개). 없으면 위 [Run] 에서 자동 설치.
 function HasWebView2(): Boolean;
 var v: String;

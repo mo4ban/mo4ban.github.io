@@ -670,6 +670,25 @@ def _tile(fn, *a):
         raise HTTPException(e.status if 400 <= e.status < 600 else 502, str(e))
 
 
+@app.get("/api/basemaps")
+def get_basemaps():
+    from .tiles import DEFAULT_XYZ, load_basemaps
+    return {"items": load_basemaps(), "defaults": DEFAULT_XYZ}
+
+
+class BasemapsReq(BaseModel):
+    items: list[dict]
+
+
+@app.post("/api/basemaps")
+def set_basemaps(req: BasemapsReq):
+    from .tiles import save_basemaps
+    try:
+        return {"items": save_basemaps(req.items)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.get("/api/tiles/vworld/{layer}/{z}/{y}/{x}")
 def tile_vworld(layer: str, z: int, y: int, x: int):
     from .tiles import vworld_tile

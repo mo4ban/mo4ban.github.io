@@ -100,6 +100,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "설치 파일 만들기 실패" }
           Get-ChildItem installer
 
+      - name: 설치 점검 (새로 설치 → 같은 파일로 덮어 설치 → 제거 목록 한 줄)
+        run: |
+          $setup = (Get-ChildItem installer -Filter *.exe | Select-Object -First 1).FullName
+          foreach ($i in 1..2) {
+            $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
+            if ($p.ExitCode -ne 0) { throw "설치 $i 번째 실패: $($p.ExitCode)" }
+          }
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6C1E4E0B-6F3B-4C8A-9E52-3F5B0D7A1C21}_is1'
+          $e = Get-ItemProperty $key
+          Write-Host "설치 위치: $($e.InstallLocation)  버전: $($e.DisplayVersion)"
+          $exe = Join-Path $e.InstallLocation '산림사업통합.exe'
+          if (-not (Test-Path $exe)) { throw "설치된 exe 가 없습니다" }
+          $n = (Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -like '산림사업*' }).Count
+          if ($n -ne 1) { throw "제거 목록에 $n 줄" }
+
       - uses: actions/upload-artifact@v4
         with:
           name: forest-suite-setup
