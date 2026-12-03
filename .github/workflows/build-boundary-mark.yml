@@ -58,6 +58,20 @@ jobs:
           if (-not $ok) { Get-Content "$env:USERPROFILE\.boundary_mark\오류기록.txt" -ErrorAction SilentlyContinue; throw "exe 실행 후 내부 서버가 뜨지 않았습니다" }
           python -c "import webview, sys; print('pywebview', webview.__version__ if hasattr(webview,'__version__') else '')"
 
+      - name: 실행 점검 (프로그램 창이 오류 없이 뜨는지)
+        run: |
+          Remove-Item "$env:USERPROFILE\.boundary_mark\오류기록.txt" -ErrorAction SilentlyContinue
+          $exe = Get-ChildItem dist -Recurse -Filter *.exe | Select-Object -First 1
+          $p = Start-Process -FilePath $exe.FullName -PassThru
+          Start-Sleep -Seconds 25
+          $log = "$env:USERPROFILE\.boundary_mark\오류기록.txt"
+          $alive = -not $p.HasExited
+          $title = (Get-Process -Id $p.Id -ErrorAction SilentlyContinue).MainWindowTitle
+          Write-Host "살아 있음: $alive, 창 제목: $title"
+          if ($alive) { Stop-Process -Id $p.Id -Force }
+          if (Test-Path $log) { Get-Content $log; throw "프로그램 창을 여는 중 오류" }
+          if (-not $alive) { throw "프로그램이 바로 꺼졌습니다" }
+
       - name: 설치 파일 만들기 (Inno Setup)
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
