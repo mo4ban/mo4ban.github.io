@@ -28,6 +28,10 @@ class ParcelLine:
     jimok: str
     parcel_m2: float | None
     work_m2: float | None  # 설계서의 사업(시업)면적
+    owner: str = ""        # 소유자 성명
+    owner_addr: str = ""   # 소유자 주소
+    contact: str = ""      # 소유자 연락처
+    memo: str = ""         # 비고
 
 
 @dataclass
@@ -60,14 +64,34 @@ class DesignBook:
 
 
 # ---------- 엑셀 → 시트별 행 목록 ----------
+def open_xlsx(path: str, read_only: bool = True):
+    """openpyxl 로 연다. 인쇄 제목 등 이름 정의가 깨진('#N/A') 파일은 이름 정의를 뺀 사본으로 다시 연다."""
+    import openpyxl
+    try:
+        return openpyxl.load_workbook(path, data_only=True, read_only=read_only)
+    except ValueError:
+        import re as _re
+        import tempfile
+        import zipfile
+        tmp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
+        tmp.close()
+        with zipfile.ZipFile(path) as zin, zipfile.ZipFile(tmp.name, "w", zipfile.ZIP_DEFLATED) as zout:
+            for it in zin.infolist():
+                data = zin.read(it.filename)
+                if it.filename == "xl/workbook.xml":
+                    data = _re.sub(rb"<definedNames>.*?</definedNames>", b"", data, flags=_re.S)
+                zout.writestr(it, data)
+        return openpyxl.load_workbook(tmp.name, data_only=True, read_only=read_only)
+
+
+
 def _sheets(path: str) -> list[tuple[str, list[list]]]:
     p = Path(path)
     if p.suffix.lower() == ".xls":
         import xlrd
         wb = xlrd.open_workbook(path)
         return [(sh.name, [sh.row_values(r) for r in range(sh.nrows)]) for sh in wb.sheets()]
-    import openpyxl
-    wb = openpyxl.load_workbook(path, data_only=True, read_only=True)  # 수식은 계산된 값으로
+    wb = open_xlsx(path, read_only=True)  # 수식은 계산된 값으로
     out = []
     for ws in wb.worksheets:
         out.append((ws.title, [list(r) for r in ws.iter_rows(values_only=True)]))
@@ -98,7 +122,7 @@ OVERHEAD = ("일반관리비",)
 PROFIT = ("이윤",)
 MATERIAL = ("재료비", "자재", "작업설", "부산물", "묘목", "약제")
 LABOR = ("노무비", "인건비")
-EXPENSE = ("경비", "보험", "분담금", "부담금", "공제부금", "안전", "보건", "환경보전", "수수료", "기계", "운반", "임차", "손해")
+EXPENSE = ("경비", "보험", "연금", "퇴직", "분담금", "부담금", "비용", "공제부금", "안전", "보건", "환경보전", "수수료", "기계", "운반", "임차", "손해")
 SKIP = ("구성비", "비율", "요율", "비고", "산출근거", "적용")
 
 
@@ -125,6 +149,9 @@ def _cost_sheet_score(rows) -> int:
     text = "".join(_s(c) for r in rows[:120] for c in r if c is not None)
     if not ("일반관리비" in text and "이윤" in text and ("총원가" in text or "부가가치세" in text)):
         return 0  # 단가산출서·내역서처럼 원가 항목 일부만 있는 시트는 제외
+    nums = sum(1 for r in rows[:80] for c in r if (_num(c) or 0) >= 1000)
+    if nums < 5:
+        return 0  # 다른 파일을 참조해 값이 #N/A 로 비어 있는 시트
     return sum(k in text for k in ("직접노무비", "일반관리비", "이윤", "부가가치세", "재료비", "경비", "원가계산", "총원가"))
 
 
@@ -205,10 +232,23 @@ def _find_header(rows):
         while hi < min(len(rows), i + 3) and not is_data(rows[hi]):
             hi += 1
         width = max(len(x) for x in rows[lo:hi])
+        grid = [[(_s(rows[k][c]) if c < len(rows[k]) and _num(rows[k][c]) is None else "") for c in range(width)]
+                for k in range(lo, hi)]
+        # 병합 셀: 위 줄이 비었고 아래 줄에 글자가 있으면 왼쪽(병합 시작 칸)의 위 줄 글자를 이어받음
+        # 예) '소유자'(병합) 아래 '주소','성명' → '소유자주소','소유자성명'
+        for k in range(len(grid) - 1):
+            for c in range(width):
+                if grid[k][c] or not any(grid[m][c] for m in range(k + 1, len(grid))):
+                    continue
+                for back in range(1, 5):
+                    if c - back < 0:
+                        break
+                    if grid[k][c - back]:
+                        grid[k][c] = grid[k][c - back]
+                        break
         head = []
         for c in range(width):
-            parts = [_s(rows[k][c]) for k in range(lo, hi) if c < len(rows[k]) and _s(rows[k][c])
-                     and _num(rows[k][c]) is None]
+            parts = [grid[k][c] for k in range(len(grid)) if grid[k][c]]
             head.append("".join(dict.fromkeys(parts)))
         text = "".join(head)
         if "면적" in text or "지목" in text or "물량" in text:
@@ -231,8 +271,19 @@ def parse_parcels(rows) -> list[ParcelLine]:
     c_jm = col(("지목",))
     c_work = col(WORK_KEYS, avoid=("제외",))
     c_area = col(AREA_KEYS, avoid=WORK_KEYS + ("제외", "단위"))
-    addr_cols = [i for i, c in enumerate(head) if i != c_j and any(k in c for k in ("읍면", "리동", "동리", "소재지", "시군"))
-                 or c in ("리", "동", "읍면", "리동")]
+    addr_cols = [i for i, c in enumerate(head) if i != c_j and i != c_jm
+                 and not any(x in c for x in ("지목", "지번", "면적", "물량", "소유자", "성명", "연락"))
+                 and (any(k in c for k in ("읍면", "리동", "동리", "소재지", "시군")) or c in ("리", "동", "읍면", "리동"))]
+    # 소유자 칸: '소유자' 묶음 안의 성명·주소·연락처 (벌채자·묘목생산자 묶음은 제외)
+    others = ("벌채자", "생산자", "시공자", "설계자")
+    own = [i for i, c in enumerate(head) if "소유자" in c]
+    pick = lambda keys, pool: next((i for i in pool if any(k in head[i] for k in keys)), None)
+    c_owner = pick(("성명", "이름"), own) if own else pick(("성명", "소유자"), [i for i, c in enumerate(head) if not any(o in c for o in others)])
+    if c_owner is None and own:
+        c_owner = own[0]
+    c_oaddr = pick(("주소",), own)
+    c_contact = pick(("연락", "전화", "휴대"), own) if own else pick(("연락", "전화", "휴대"), [i for i, c in enumerate(head) if not any(o in c for o in others)])
+    c_memo = pick(("비고", "메모", "특이"), range(len(head)))
     unit = lambda c: (None if c is None else ("ha" if "ha" in head[c].lower() else ("m2" if ("㎡" in head[c] or "m2" in head[c].lower()) else None)))
     u_work, u_area = unit(c_work), unit(c_area)
     out, last = [], {}
@@ -257,8 +308,13 @@ def parse_parcels(rows) -> list[ParcelLine]:
 
         def val(c):
             return _num(r[c]) if c is not None and c < len(r) else None
+        def txt(c):
+            if c is None or c >= len(r) or r[c] in (None, ""):
+                return ""
+            v = r[c]
+            return (str(int(v)) if isinstance(v, float) and v.is_integer() else str(v)).strip()
         out.append(ParcelLine(" ".join(parts), j, lab or raw, jm or (raw[-1] if raw and raw[-1] in JIMOK else ""),
-                              val(c_area), val(c_work)))
+                              val(c_area), val(c_work), txt(c_owner), txt(c_oaddr), txt(c_contact), txt(c_memo)))
     # 단위: 머리글에 없으면 값 크기로 (사업면적이 모두 500 미만이면 ha)
     def conv(attr, u):
         vals = [getattr(p, attr) for p in out if getattr(p, attr) is not None]
@@ -324,10 +380,12 @@ def _project_name(sheets) -> str | None:
         for r in rows[:30]:
             cells = [str(c).strip() for c in r if c is not None and str(c).strip()]
             for i, c in enumerate(cells):
-                if re.sub(r"\s+", "", c) in ("공사명", "사업명", "건명", "용역명") and i + 1 < len(cells):
-                    return cells[i + 1]
+                if re.sub(r"\s+", "", c) in ("공사명", "사업명", "건명", "용역명"):
+                    nxt = [x for x in cells[i + 1:i + 3] if x.strip() not in (":", "：")]
+                    if nxt and len(nxt[0]) >= 4:
+                        return nxt[0]
                 m = re.match(r"^[◎◈○●▶▷■□\-\s]*(공\s*사\s*명|사\s*업\s*명|건\s*명)\s*[:：]\s*(.+)$", c)
-                if m:
+                if m and len(m.group(2).strip()) >= 4:
                     return m.group(2).strip()
     order = sorted(sheets, key=lambda t: 0 if "표지" in t[0] else (1 if "개요" in t[0] else 2))
     for name, rows in order:  # 표지·개요의 '2026년 ○○사업' 같은 제목
