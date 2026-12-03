@@ -74,6 +74,26 @@ try:
         print("content:", (page.text_content("#acontent") or "")[:500])
         print("logs:", logs)
         page.screenshot(path="gui_check.png")
+        # 2) 프로그램을 켜자마자 홈 화면에 엑셀 여러 개를 끌어다 놓기
+        import base64
+        page.evaluate("location.hash = '#/'; location.reload()")
+        page.wait_for_selector(".home:not([hidden])", timeout=30000)
+        blobs = [{"name": Path(f).name, "b64": base64.b64encode(Path(f).read_bytes()).decode()} for f in files]
+        page.evaluate("""(fs) => {
+            const dt = new DataTransfer();
+            fs.forEach((f) => { const b = Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0));
+              dt.items.add(new File([b], f.name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); });
+            const t = document.querySelector('.home');
+            t.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+            t.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+        }""", blobs)
+        try:
+            page.wait_for_selector("table.atable", timeout=90000)
+            print("홈 화면에 끌어다 놓기: 통과", page.text_content("#toast"))
+        except Exception as e:
+            ok = False
+            print("홈 화면에 끌어다 놓기 실패:", e, page.text_content("#toast"), page.url)
+        page.screenshot(path="gui_check_drop.png")
 finally:
     proc.kill()
     log = Path.home() / ".boundary_mark" / "오류기록.txt"

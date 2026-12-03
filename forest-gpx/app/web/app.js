@@ -30,7 +30,13 @@
     clearTimeout(toastT); toastT = setTimeout(() => { t.dataset.show = 'false'; }, 3200);
   }
   async function api(path, opts) {
-    const r = await fetch(path, opts);
+    let r;
+    try { r = await fetch(path, opts); }
+    catch (e) {
+      throw new Error(opts && opts.body instanceof FormData
+        ? '파일을 프로그램으로 보내지 못했습니다. 엑셀에서 열려 있거나 네트워크 드라이브·압축파일 안에 있는 파일이면, 엑셀을 닫거나 바탕화면에 복사한 뒤 다시 넣어 주세요. (' + e.message + ')'
+        : '프로그램 내부 서버에 연결하지 못했습니다. 프로그램을 다시 켜 주세요. (' + e.message + ')');
+    }
     const ct = r.headers.get('content-type') || '';
     const body = ct.includes('json') ? await r.json() : await r.text();
     if (!r.ok) throw new Error((body && body.detail) || body || r.statusText);
@@ -980,6 +986,20 @@
     $('#settingsMsg').textContent = '브이월드에 연결하는 중';
     const r = await api('/api/settings/test', { method: 'POST' });
     $('#settingsMsg').textContent = r.message;
+  });
+  // 어느 화면에서든 파일을 끌어다 놓으면: 엑셀 → 사업분석, 도면 → 경계추출 (창이 파일을 열어 버리지 않게)
+  const isXls = (f) => /\.(xlsx|xlsm|xls)$/i.test(f.name);
+  const isDwg = (f) => /\.(dwg|dxf)$/i.test(f.name);
+  window.addEventListener('dragover', (e) => { if (!e.defaultPrevented) e.preventDefault(); });
+  window.addEventListener('drop', (e) => {
+    if (e.defaultPrevented) return;   // 화면 안 놓는 곳이 이미 처리함
+    e.preventDefault();
+    const fs = [...((e.dataTransfer && e.dataTransfer.files) || [])];
+    if (!fs.length) return;
+    const xs = fs.filter(isXls), ds = fs.filter(isDwg);
+    if (xs.length) { location.hash = '#/analysis'; uploadDesign(xs); }
+    else if (ds.length) { location.hash = '#/boundary'; openFiles(ds); }
+    else toast('설계서(엑셀)나 도면(DWG·DXF)만 넣을 수 있습니다: ' + fs.map((f) => f.name).join(', '));
   });
   route();
 })();

@@ -81,7 +81,7 @@ jobs:
         if: always()
         with:
           name: gui-check
-          path: forest-gpx/app/gui_check.png
+          path: forest-gpx/app/gui_check*.png
           if-no-files-found: ignore
 
       - name: 설치 파일 만들기 (Inno Setup)
