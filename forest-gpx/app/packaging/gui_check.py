@@ -38,7 +38,7 @@ def book(name, cost=True, parcels=True):
 
 
 files = [book("00.설계서(원가).xlsx", parcels=False), book("01.필지별내역서.xlsx", cost=False), book("02.기타 시트.xlsx")]
-env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9333")
+env = dict(os.environ, BOUNDARY_MARK_DEBUG_PORT="9333")
 proc = subprocess.Popen([str(exe)], env=env)
 ok = False
 try:

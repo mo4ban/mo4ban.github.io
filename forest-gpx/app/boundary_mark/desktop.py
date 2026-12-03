@@ -81,6 +81,8 @@ def run(headless: bool = False) -> None:
     import webview
     webview.settings["ALLOW_DOWNLOADS"] = True          # 저장 링크 → '다른 이름으로 저장' 창
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
+    if os.environ.get("BOUNDARY_MARK_DEBUG_PORT"):  # 빌드 점검용: 창 안 화면에 시험 도구가 붙을 수 있게
+        webview.settings["REMOTE_DEBUGGING_PORT"] = int(os.environ["BOUNDARY_MARK_DEBUG_PORT"])
     store = Path.home() / ".boundary_mark" / "window"
     store.mkdir(parents=True, exist_ok=True)
     webview.create_window(f"{TITLE} {__version__}", base + "/", js_api=Api(base), width=1440, height=900,
