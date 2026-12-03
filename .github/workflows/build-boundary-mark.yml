@@ -41,6 +41,10 @@ jobs:
       - name: 테스트
         run: python -m pytest -q tests
 
+      - name: 나라장터 홈페이지 실제 검색 (참고용, 강원특별자치도 철원군 + 업종 1475)
+        continue-on-error: true
+        run: python packaging/g2b_probe.py
+
       - name: exe 만들기
         run: python -m PyInstaller --noconfirm boundary_mark.spec
 

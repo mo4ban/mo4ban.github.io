@@ -360,15 +360,54 @@ def award(bid_no: str):
 
 
 @app.get("/api/bids")
-def bids(q: str = "", days: int = 30, kind: str = "all", org: str = "", region: str = "", industry: str = ""):
+def bids(q: str = "", days: int = 30, kind: str = "all", org: str = "", region: str = "", industry: str = "",
+         source: str = "site"):
+    """기본은 나라장터 홈페이지와 같은 검색. 홈페이지가 안 되면 공공데이터포털 API 로 찾는다."""
     from .koneps import KonepsError, search_bids
     kinds = ("cnstwk", "servc") if kind == "all" else (kind,)
     if any(k not in ("cnstwk", "servc") for k in kinds):
         raise HTTPException(400, "구분은 공사·용역 중에서 고르세요.")
+    site_err = None
+    if source == "site":
+        from . import g2b_site
+        try:
+            res = g2b_site.search(q.strip(), days, region.strip(), industry.strip(), kinds, org.strip())
+            res["award_error"] = _attach_awards(res, q.strip(), days, kinds)
+            return res
+        except g2b_site.SiteError as e:
+            site_err = str(e)
     try:
-        return search_bids(q.strip(), days, kinds, org.strip(), region.strip(), industry=industry.strip())
+        res = search_bids(q.strip(), days, kinds, org.strip(), region.strip(), industry=industry.strip())
     except KonepsError as e:
-        raise HTTPException(400, str(e))
+        raise HTTPException(400, (f"나라장터 홈페이지 검색 실패({site_err}), " if site_err else "") + str(e))
+    if site_err:
+        res.setdefault("steps", []).insert(0, f"나라장터 홈페이지 검색이 안 돼서({site_err}) 공공데이터포털로 찾았습니다")
+    return res
+
+
+def _attach_awards(res: dict, keyword: str, days: int, kinds) -> str | None:
+    """마감된 공고에 낙찰 결과를 붙인다 (공공데이터포털 낙찰정보서비스 키가 있을 때)."""
+    from .koneps import KonepsError, _search_awards, _windows, load_award_key
+    key = load_award_key()
+    rgn = res.get("region")
+    org = (rgn or {}).get("name", "") if (rgn or {}).get("sigungu") else ""
+    if not key or not res["bids"] or not (keyword or org):
+        return None
+    try:
+        aw = {a.bid_no: a for a in _search_awards(keyword, _windows(days), kinds, key, org)}
+    except KonepsError as e:
+        return str(e)
+    for r in res["bids"]:
+        a = aw.get(r["bid_no"])
+        if a:
+            r["award"] = a.to_dict()
+    return None
+
+
+@app.get("/api/regions")
+def regions_list():
+    from .g2b_site import regions
+    return regions()
 
 
 @app.get("/api/presets")

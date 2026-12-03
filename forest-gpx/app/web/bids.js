@@ -36,8 +36,9 @@
       '<form id="bidForm"><label class="field">공고명에 들어간 말<input id="bidQ" placeholder="비우면 모든 공고" spellcheck="false"></label>' +
       '<div class="lay-list">' + ['숲가꾸기', '조림', '방제', '나무주사', '사방', '임도', '산불', '숲길', '산림'].map((k) => '<button class="mini" type="button" data-kw="' + k + '">' + k + '</button>').join('') + '</div>' +
       '<label class="field">공고기관 (선택)<input id="bidOrg" placeholder="예: 철원군" spellcheck="false"></label>' +
-      '<label class="field">업종(종목) 코드 또는 이름 (선택)<input id="bidInd" list="bidIndList" placeholder="예: 숲가꾸기및병해충방제업 또는 업종코드 숫자" spellcheck="false"><datalist id="bidIndList"></datalist></label>' +
-      '<label class="field">참가 지역 (시·군 이름, 선택)<input id="bidRegion" placeholder="예: 철원군" spellcheck="false"></label>' +
+      '<label class="field">업종 코드 (선택)<input id="bidInd" list="bidIndList" placeholder="예: 1475 = 산림사업법인(숲가꾸기 및 병해충방제)" spellcheck="false"><datalist id="bidIndList"></datalist></label>' +
+      '<div class="grid2"><label class="field">참가제한지역 시·도<select id="bidSido"><option value="">전체</option></select></label>' +
+      '<label class="field">시·군·구<select id="bidSgg"><option value="">전체</option></select></label></div>' +
       '<div class="grid2"><label class="field">기간<select id="bidDays"><option value="7">최근 7일</option><option value="14">최근 14일</option><option value="30" selected>최근 30일</option><option value="60">최근 60일</option><option value="90">최근 90일</option></select></label>' +
       '<label class="field">구분<select id="bidKind"><option value="all">공사·용역</option><option value="cnstwk">공사</option><option value="servc">용역</option></select></label></div>' +
       '<label class="check"><input type="checkbox" id="bidOpen"> 마감 안 된 공고만</label>' +
@@ -50,12 +51,29 @@
     fillInd();
     // 기본값: 업종 1475, 지역 철원군. 한 번 찾은 조건은 다음에 그대로 둔다
     let last = {}; try { last = JSON.parse(localStorage.getItem('fx.bidForm') || '{}'); } catch (e) { /* 무시 */ }
-    const dflt = { bidQ: '', bidOrg: '', bidInd: '1475', bidRegion: '철원군' };
+    const dflt = { bidQ: '', bidOrg: '', bidInd: '1475' };
     Object.keys(dflt).forEach((k) => { $('#' + k).value = last[k] != null ? last[k] : dflt[k]; });
+    fillRegions(last.bidSido != null ? last.bidSido : '강원특별자치도', last.bidSgg != null ? last.bidSgg : '철원군');
     $('#bidForm').addEventListener('submit', (e) => { e.preventDefault(); search(); });
     $('#bidOpen').addEventListener('change', (e) => { ST.openOnly = e.target.checked; table(); });
   }
 
+  // 참가제한지역: 나라장터와 같이 시·도 → 시·군·구 (법정동 코드로 검색)
+  let REG = [];
+  async function fillRegions(sido, sgg) {
+    try { REG = await fx().api('/api/regions'); } catch (e) { REG = []; }
+    const sd = $('#bidSido');
+    const sidos = REG.filter((r) => !r.sigungu).map((r) => r.sido);
+    sd.innerHTML = '<option value="">전체</option>' + sidos.map((x) => '<option>' + esc(x) + '</option>').join('');
+    sd.value = sidos.includes(sido) ? sido : '';
+    const fillSgg = (want) => {
+      const xs = REG.filter((r) => r.sigungu && r.sido === sd.value).map((r) => r.sigungu);
+      $('#bidSgg').innerHTML = '<option value="">' + (sd.value ? sd.value + ' 전체' : '전체') + '</option>' + xs.map((x) => '<option>' + esc(x) + '</option>').join('');
+      $('#bidSgg').value = xs.includes(want) ? want : '';
+    };
+    fillSgg(sgg);
+    sd.addEventListener('change', () => fillSgg(''));
+  }
   // 한 번 쓴 업종(종목)은 목록으로 다시 고를 수 있게
   function fillInd() {
     let xs = []; try { xs = JSON.parse(localStorage.getItem('fx.bidInd') || '[]'); } catch (e) { /* 무시 */ }
@@ -68,9 +86,10 @@
     $('#bidContent').innerHTML = '<p class="also">찾는 중</p>';
     try {
       const ind = $('#bidInd').value.trim();
-      try { localStorage.setItem('fx.bidForm', JSON.stringify({ bidQ: q, bidOrg: $('#bidOrg').value.trim(), bidInd: ind, bidRegion: $('#bidRegion').value.trim() })); } catch (e) { /* 무시 */ }
+      const sido = $('#bidSido').value; const sgg = $('#bidSgg').value;
+      try { localStorage.setItem('fx.bidForm', JSON.stringify({ bidQ: q, bidOrg: $('#bidOrg').value.trim(), bidInd: ind, bidSido: sido, bidSgg: sgg })); } catch (e) { /* 무시 */ }
       if (ind) { try { const xs = JSON.parse(localStorage.getItem('fx.bidInd') || '[]').filter((x) => x !== ind); xs.unshift(ind); localStorage.setItem('fx.bidInd', JSON.stringify(xs.slice(0, 12))); } catch (e) { /* 무시 */ } fillInd(); }
-      const p = new URLSearchParams({ q, days: $('#bidDays').value, kind: $('#bidKind').value, org: $('#bidOrg').value.trim(), region: $('#bidRegion').value.trim(), industry: ind });
+      const p = new URLSearchParams({ q, days: $('#bidDays').value, kind: $('#bidKind').value, org: $('#bidOrg').value.trim(), region: (sido + ' ' + sgg).trim(), industry: ind });
       ST.res = await fx().api('/api/bids?' + p.toString());
       ST.rows = ST.res.bids;
       $('#bidMsg').textContent = ST.rows.length + '건' + (ST.res.steps && ST.res.steps.length ? ' (' + ST.res.steps.join(' · ') + ')' : '') + (ST.res.notice_error ? ' — ' + ST.res.notice_error : '') + (ST.res.award_error ? ' (낙찰 결과는 못 불러옴: ' + ST.res.award_error + ' — 낙찰정보서비스도 활용신청이 필요합니다)' : '');
