@@ -31,16 +31,18 @@ def test_search_parses_rows_and_pages(tmp_path, monkeypatch):
     def post(op, body):
         sent.append(body["dlBidPbancLstM"])
         if body["dlBidPbancLstM"]["startIndex"] > 1:
-            return {"dlBidPbancLstD": []}
-        return {"dlBidPbancLstD": [
-            {"bidPbancUntyNoOrd": "R26BK01874859-000", "bidPbancNm": "2026년 산불예방숲가꾸기(신철원외 1개소)",
+            return {"result": []}
+        return {"ErrorCode": 0, "ErrorMsg": "", "result": [  # 2026-12-03 빌드 서버에서 실제로 받은 모양
+            {"bidPbancUntyNoOrd": "R26BK01874859-000", "bidPbancNm": "2026년 산불예방숲가꾸기&#40;신철원외 1개소&#41;",
              "oderInstUntyGrpNm": "강원특별자치도 철원군", "dmstNm": "강원특별자치도 철원군", "prcmBsneSeCdNm": "공사",
-             "pbancPstgDt": "2026/12/02 18:20", "bidPbancLastRcptYmd": "2026/12/08 11:00", "prspPrce": "123,000"},
+             "pbancPstgDt": "2026/12/02 18:20&lt;br/&gt;&#40;2026/12/08 11:00&#41;", "prspPrce": 92681818},
             {"bidPbancUntyNoOrd": "R26BK01864298-000", "bidPbancNm": "놀이터 행사 대행용역",
              "oderInstUntyGrpNm": "강원특별자치도 철원군", "prcmBsneSeCdNm": "일반용역", "pbancPstgDt": "2026/11/30 10:19"},
         ] * 50}
     monkeypatch.setattr(g2b_site, "_post", post)
     res = g2b_site.search("", 30, "강원특별자치도 철원군", "1475", ("cnstwk",), now=datetime(2026, 12, 3), opener=object())
     assert [b["bid_no"] for b in res["bids"]] == ["R26BK01874859"]
-    assert res["bids"][0]["presmpt"] == 123000 and res["bids"][0]["kind"] == "공사"
+    b = res["bids"][0]
+    assert b["presmpt"] == 92681818 and b["kind"] == "공사" and b["name"] == "2026년 산불예방숲가꾸기(신철원외 1개소)"
+    assert b["posted"] == "2026/12/02 18:20" and b["close"] == "2026/12/08 11:00"
     assert sent[0]["odnLmtLgdngCd"] == "5178000000" and sent[0]["intpCd"] == "1475" and len(sent) == 2

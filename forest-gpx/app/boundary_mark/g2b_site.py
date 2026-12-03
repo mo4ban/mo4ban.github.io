@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import html
 import http.cookiejar
 import json
 import os
@@ -103,7 +104,7 @@ def _payload(keyword: str, bgn: str, end: str, rgn: dict | None, ind: str, page:
 
 def _rows(data) -> list[dict]:
     if isinstance(data, dict):
-        for k in ("dlBidPbancLstD", "dlBidPbancLst", "data", "list", "rows"):
+        for k in ("result", "dlBidPbancLstD", "dlBidPbancLst", "data", "list", "rows"):
             v = data.get(k)
             if isinstance(v, list):
                 return v
@@ -129,7 +130,8 @@ def _post(op, body: dict) -> dict:
 
 
 def _g(it: dict, *ks) -> str:
-    return next((str(it[k]).strip() for k in ks if it.get(k) not in (None, "")), "")
+    """값을 글자로. 나라장터는 괄호 등을 '&#40;' 처럼 보내므로 풀어 준다."""
+    return next((html.unescape(html.unescape(str(it[k]))).strip() for k in ks if it.get(k) not in (None, "")), "")
 
 
 def _num(v: str):
@@ -144,11 +146,14 @@ def _row(it: dict) -> dict:
     base, _, ordv = no.partition("-")
     ordv = ordv or _g(it, "bidPbancOrd", "bidPbancUntyOrd") or "000"
     kind = _g(it, "prcmBsneSeCdNm", "bsneClsfCdNm", "prcmBsneSeNm")
+    # 게시일시 칸에 '게시<br/>(마감)' 이 함께 온다: '2026/12/02 18:20<br/>(2026/12/08 11:00)'
+    pc = re.split(r"<br\s*/?>", _g(it, "pbancPstgDt", "bidNtceDt"))
+    posted = pc[0].strip()
+    close = pc[1].strip().strip("()") if len(pc) > 1 else _g(it, "bidPbancLastRcptYmd", "slprRcptDdlnDt", "bidClseDt")
     return {"kind": kind or "-", "bid_no": base, "bid_ord": ordv, "name": _g(it, "bidPbancNm"),
             "org": _g(it, "oderInstUntyGrpNm", "pbancInstUntyGrpNm", "instNm", "ntceInsttNm"),
             "demand": _g(it, "dmstNm", "dmndInstNm", "dminsttNm"),
-            "posted": _g(it, "pbancPstgDt", "bidNtceDt", "pbancPstgDtm"),
-            "close": _g(it, "bidPbancLastRcptYmd", "slprRcptDdlnDt", "bidClseDt", "bidPbancClseDt"),
+            "posted": posted, "close": close,
             "open": _g(it, "onbsPrnmntDt", "opengDt"), "presmpt": _num(_g(it, "prspPrce", "bidPrspPrce")),
             "budget": _num(_g(it, "alotBgtAmt")), "method": _g(it, "scsbdMthdNm", "bidCtrtMthdNm"),
             "award_method": _g(it, "scsbdMthdNm"), "notice_kind": _g(it, "pbancKndNm"),
