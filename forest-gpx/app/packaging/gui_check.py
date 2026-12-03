@@ -52,11 +52,13 @@ try:
         else:
             raise SystemExit("WebView2 디버깅 포트에 붙지 못했습니다")
         page = None
-        for _ in range(30):
+        for _ in range(90):  # 빌드 서버가 느리면 창이 늦게 뜬다
             pages = [p for c in br.contexts for p in c.pages if p.url.startswith("http://127.0.0.1")]
             if pages:
                 page = pages[0]; break
             time.sleep(1)
+        if page is None:
+            raise SystemExit("프로그램 화면을 90초 안에 찾지 못했습니다: " + ", ".join(p.url for c in br.contexts for p in c.pages))
         logs = []
         page.on("console", lambda m: logs.append(f"{m.type}: {m.text}"))
         page.on("pageerror", lambda e: logs.append(f"pageerror: {e}"))
