@@ -84,16 +84,19 @@ svg{width:88px;height:88px}b{font-size:20px;font-weight:600}span{font-size:13px;
 i{display:block;width:160px;height:3px;border-radius:2px;background:rgba(46,90,69,.18);overflow:hidden;position:relative}
 i:after{content:"";position:absolute;inset:0;width:40%;background:#2E5A45;border-radius:2px;animation:m 1.1s ease-in-out infinite}
 @keyframes m{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
-</style></head><body><div class="c">LOGO<b>산림사업 통합</b><i></i><span>프로그램을 준비하는 중입니다</span></div></body></html>"""
+</style></head><body><div class="c">LOGO<b>산림사업 통합</b><i></i><span>프로그램을 준비하는 중입니다</span></div>
+<script>(function(){var u="TARGET";function t(){fetch(u.split("/?")[0]+"/api/ping",{mode:"no-cors",cache:"no-store"})
+.then(function(){location.replace(u)}).catch(function(){setTimeout(t,80)})}t()})()</script></body></html>"""
 
 
-def splash_html() -> str:
+def splash_html(target: str) -> str:
+    """시작 화면. 내부 서버가 대답하면 스스로 프로그램 화면(target)으로 넘어간다."""
     try:
         root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
         logo = (root / "web" / "logo.svg").read_text(encoding="utf-8")
     except OSError:
         logo = ""
-    return SPLASH.replace("LOGO", logo)
+    return SPLASH.replace("LOGO", logo).replace("TARGET", target)
 
 
 def message(text: str) -> None:
@@ -183,13 +186,22 @@ def run(headless: bool = False) -> None:
     store = Path.home() / ".boundary_mark" / "window"
     store.mkdir(parents=True, exist_ok=True)
     w, h, maxi = window_geometry(work_area())
-    win = webview.create_window(f"{TITLE} {__version__}", html=splash_html(), js_api=Api(base), width=w, height=h,
+    target = base + "/?v=" + __version__
+    win = webview.create_window(f"{TITLE} {__version__}", html=splash_html(target), js_api=Api(base), width=w, height=h,
                                 min_size=(960, 640), maximized=maxi, text_select=True, confirm_close=False,
                                 background_color="#EEF1EC")
 
     def go():
+        # 보통은 시작 화면이 스스로 넘어간다. 혹시 그대로면 여기서 넘긴다
         if _wait(base, 60):
-            win.load_url(base + "/?v=" + __version__)
+            for _ in range(30):
+                time.sleep(0.5)
+                try:
+                    if (win.get_current_url() or "").startswith(base):
+                        return
+                except Exception:
+                    pass
+            win.load_url(target)
         else:
             message("프로그램 내부 서버가 시작되지 않았습니다. 다시 실행해 보세요.")
             win.destroy()
