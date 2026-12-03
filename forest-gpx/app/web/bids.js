@@ -36,7 +36,7 @@
       '<form id="bidForm"><label class="field">공고명에 들어간 말<input id="bidQ" value="숲가꾸기" spellcheck="false"></label>' +
       '<div class="lay-list">' + ['숲가꾸기', '조림', '방제', '나무주사', '사방', '임도', '산불', '숲길', '산림'].map((k) => '<button class="mini" type="button" data-kw="' + k + '">' + k + '</button>').join('') + '</div>' +
       '<label class="field">공고기관 (선택)<input id="bidOrg" placeholder="예: 철원군" spellcheck="false"></label>' +
-      '<label class="field">참가 제한 지역 (선택)<input id="bidRegion" placeholder="예: 강원특별자치도" spellcheck="false"></label>' +
+      '<label class="field">참가 제한 지역 (시·도 이름, 선택)<input id="bidRegion" placeholder="예: 강원특별자치도" spellcheck="false"></label>' +
       '<div class="grid2"><label class="field">기간<select id="bidDays"><option value="7">최근 7일</option><option value="14">최근 14일</option><option value="30" selected>최근 30일</option><option value="60">최근 60일</option><option value="90">최근 90일</option></select></label>' +
       '<label class="field">구분<select id="bidKind"><option value="all">공사·용역</option><option value="cnstwk">공사</option><option value="servc">용역</option></select></label></div>' +
       '<label class="check"><input type="checkbox" id="bidOpen"> 마감 안 된 공고만</label>' +

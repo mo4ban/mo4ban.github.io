@@ -90,28 +90,56 @@ def _award(kind: str, it: dict) -> Award:
                  (lambda v: int(v) if v is not None else None)(_num(g("prtcptCnum"))))
 
 
+def _key_forms(key: str) -> list[str]:
+    """공공데이터포털 키는 '인코딩 키'(%가 들어 있음)와 '디코딩 키'가 있다. 둘 다 시도할 수 있게 두 모양을 만든다."""
+    key = key.strip()
+    if "%" in key:
+        return [key, urllib.parse.quote(urllib.parse.unquote(key), safe="")]
+    return [urllib.parse.quote(key, safe=""), key]
+
+
+def _svc_name(base: str) -> str:
+    return "입찰공고정보서비스" if "BidPublic" in base else "낙찰정보서비스" if "Scsbid" in base else "조달청 서비스"
+
+
 def _call(base: str, op: str, params: dict, key: str) -> dict:
-    # 공공데이터포털 키는 '인코딩된 키'(%가 들어 있음)와 '디코딩된 키'가 있다. 인코딩된 키는 그대로 붙인다.
     q = urllib.parse.urlencode(params)
-    k = key if "%" in key else urllib.parse.quote(key, safe="")
-    url = f"{base}/{op}?serviceKey={k}&{q}"
-    try:
-        with urllib.request.urlopen(url, timeout=20) as r:
-            raw = r.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as e:
-        raise KonepsError(f"조달청 API 응답 {e.code}") from e
-    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-        raise KonepsError(f"조달청 API 에 연결하지 못했습니다: {e}") from e
-    if raw.lstrip().startswith("<"):
-        m = re.search(r"<returnAuthMsg>([^<]+)|<errMsg>([^<]+)", raw)
-        raise KonepsError("조달청 API 오류: " + ((m.group(1) or m.group(2)) if m else raw[:120]))
-    data = json.loads(raw)
-    head = (data.get("response") or {}).get("header") or {}
-    if head.get("resultCode") == "03":  # 데이터 없음
-        return {"response": {"header": head, "body": {"items": [], "totalCount": 0}}}
-    if head.get("resultCode") not in (None, "00", "0"):
-        raise KonepsError(f"조달청 API 오류 {head.get('resultCode')}: {head.get('resultMsg')}")
-    return data
+    last = None
+    for k in dict.fromkeys(_key_forms(key)):
+        url = f"{base}/{op}?serviceKey={k}&{q}"
+        try:
+            with urllib.request.urlopen(url, timeout=30) as r:
+                raw = r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            body = e.read()[:300].decode("utf-8", "replace")
+            if e.code in (401, 403):
+                last = KonepsError(
+                    f"조달청 API 응답 {e.code}: 서비스키가 '{_svc_name(base)}'에 승인되지 않았습니다. "
+                    f"공공데이터포털 → 마이페이지 → 개발계정에서 '조달청_나라장터 {_svc_name(base)}'이 '승인'인지 확인하세요. "
+                    "승인 직후에는 1~2시간 뒤부터 됩니다. (2026-11 개편 뒤 새 API 는 다시 활용신청해야 할 수 있습니다)"
+                    + (f" [{body.strip()[:80]}]" if body.strip() else ""))
+                last.status = e.code
+                continue  # 다른 모양의 키로 한 번 더
+            err = KonepsError(f"조달청 API 응답 {e.code} ({_svc_name(base)})" + (f": {body.strip()[:80]}" if body.strip() else ""))
+            err.status = e.code
+            raise err from e
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            raise KonepsError(f"조달청 API 에 연결하지 못했습니다: {e}") from e
+        if raw.lstrip().startswith("<"):
+            m = re.search(r"<returnAuthMsg>([^<]+)|<errMsg>([^<]+)", raw)
+            msg = (m.group(1) or m.group(2)) if m else raw[:120]
+            if "SERVICE_KEY_IS_NOT_REGISTERED" in msg or "SERVICE ACCESS DENIED" in msg.upper():
+                last = KonepsError(f"서비스키가 '{_svc_name(base)}'에 등록되지 않았습니다 ({msg}). 공공데이터포털에서 이 API 활용신청·승인을 확인하세요.")
+                continue
+            raise KonepsError("조달청 API 오류: " + msg)
+        data = json.loads(raw)
+        head = (data.get("response") or {}).get("header") or {}
+        if head.get("resultCode") == "03":  # 데이터 없음
+            return {"response": {"header": head, "body": {"items": [], "totalCount": 0}}}
+        if head.get("resultCode") not in (None, "00", "0"):
+            raise KonepsError(f"조달청 API 오류 {head.get('resultCode')}: {head.get('resultMsg')}")
+        return data
+    raise last
 
 
 def find_award(bid_no: str, key: str | None = None) -> list[Award]:
@@ -219,7 +247,8 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
             errs.append(str(e))
             notes = {}
     if used is None:
-        raise KonepsError(errs[0] if errs else "입찰공고를 찾지 못했습니다.")
+        auth = [e for e in errs if "승인" in e or "등록되지" in e]
+        raise KonepsError((auth or errs or ["입찰공고를 찾지 못했습니다."])[0])
     award_err = None
     if with_awards and notes:
         try:

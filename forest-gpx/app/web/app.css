@@ -470,3 +470,5 @@ a.card:active { transform: scale(0.99); }
 .xyz-list { display: grid; gap: 6px; margin: 0 0 8px; }
 .xyz-row { display: grid; grid-template-columns: 9em minmax(0, 1fr) 3.5em auto; gap: 6px; align-items: center; }
 .xyz-row input { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--rule); border-radius: var(--r-1); background: var(--sheet); color: var(--ink); min-width: 0; }
+.map-note-b { top: auto; bottom: 34px; max-width: calc(100% - 140px); text-align: center; }
+.sheet-wrap[data-view="map"] .legend, .sheet-wrap[data-view="map"] .toolbar-note { display: none; }
