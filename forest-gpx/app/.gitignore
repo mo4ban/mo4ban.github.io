@@ -9,3 +9,4 @@ build/
 node/
 .venv/
 installer/
+packaging/MicrosoftEdgeWebview2Setup.exe

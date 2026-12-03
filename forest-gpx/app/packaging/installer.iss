@@ -35,16 +35,19 @@ Name: "desktopicon"; Description: "바탕화면에 바로가기 만들기"; Grou
 
 [Files]
 Source: "..\dist\산림사업통합\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; WebView2 설치기 (빌드 때 Microsoft 에서 받아 넣음) — 이 PC에 없을 때만 풀어서 실행
+Source: "MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedsWebView2
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
+Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "화면 구성 요소(Microsoft Edge WebView2)를 설치하는 중입니다. 잠시 기다려 주세요..."; Flags: waituntilterminated; Check: NeedsWebView2
 Filename: "{app}\{#AppExe}"; Description: "지금 {#AppName} 실행"; Flags: nowait postinstall skipifsilent
 
 [Code]
-// 화면을 띄우는 엣지 WebView2 런타임 확인 (윈도우 10/11 대부분 이미 있음)
+// 화면을 띄우는 Microsoft Edge WebView2 런타임 (Edge 브라우저와 별개). 없으면 위 [Run] 에서 자동 설치.
 function HasWebView2(): Boolean;
 var v: String;
 begin
@@ -55,11 +58,17 @@ begin
   Result := Result and (v <> '') and (v <> '0.0.0.0');
 end;
 
+function NeedsWebView2(): Boolean;
+begin
+  Result := not HasWebView2();
+end;
+
+// 자동 설치가 실패했을 때만 (예: 인터넷 끊김) 내려받기 페이지 안내
 procedure CurStepChanged(CurStep: TSetupStep);
 var r: Integer;
 begin
   if (CurStep = ssPostInstall) and not HasWebView2() then
-    if MsgBox('이 PC에 Microsoft Edge WebView2 런타임이 없어 프로그램 화면이 열리지 않을 수 있습니다.' + #13#10 +
-              '지금 내려받기 페이지를 열까요?', mbConfirmation, MB_YESNO) = IDYES then
+    if MsgBox('화면 구성 요소(Microsoft Edge WebView2)를 자동으로 설치하지 못했습니다. 인터넷 연결을 확인해 주세요.' + #13#10 +
+              '지금 내려받기 페이지를 열까요? (Evergreen Bootstrapper 를 받아 실행하면 됩니다)', mbConfirmation, MB_YESNO) = IDYES then
       ShellExec('open', 'https://developer.microsoft.com/microsoft-edge/webview2/', '', '', SW_SHOWNORMAL, ewNoWait, r);
 end;

@@ -80,6 +80,9 @@ jobs:
           if (-not (Test-Path $lang)) {
             Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/Korean.isl -OutFile $lang
           }
+          Invoke-WebRequest -UseBasicParsing "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile packaging\MicrosoftEdgeWebview2Setup.exe
+          $sig = Get-AuthenticodeSignature packaging\MicrosoftEdgeWebview2Setup.exe
+          if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "Microsoft") { throw "WebView2 설치기 서명 확인 실패" }
           $ver = python -c "import boundary_mark; print(boundary_mark.__version__)"
           & $iscc "/DAppVersion=$ver" packaging\installer.iss
           if ($LASTEXITCODE -ne 0) { throw "설치 파일 만들기 실패" }
