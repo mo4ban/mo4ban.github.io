@@ -71,3 +71,13 @@ def test_awards_only_when_notice_service_not_approved(monkeypatch):
     monkeypatch.setattr(koneps, "_call", call)
     r = koneps.search_bids("숲가꾸기", 7, ("cnstwk",), key="k5", now=datetime(2026, 12, 3))
     assert r["notice_error"] and r["bids"][0]["award"]["winner"] == "가나산림"
+
+
+def test_award_key_separate(tmp_path, monkeypatch):
+    from boundary_mark import koneps
+    monkeypatch.setenv("HOME", str(tmp_path)); monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.delenv("KONEPS_KEY", raising=False); monkeypatch.delenv("KONEPS_AWARD_KEY", raising=False)
+    koneps.save_key("BIDKEY")
+    assert koneps.load_award_key() == "BIDKEY" and not koneps.has_own_award_key()
+    koneps.save_award_key("AWDKEY")
+    assert koneps.load_key() == "BIDKEY" and koneps.load_award_key() == "AWDKEY" and koneps.has_own_award_key()

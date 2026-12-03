@@ -63,6 +63,35 @@ def save_key(key: str) -> None:
         pass
 
 
+AWARD_KEYFILE_NAME = "koneps_award.key"
+
+
+def load_award_key() -> str | None:
+    """낙찰정보서비스 키. 따로 넣지 않았으면 입찰공고정보서비스 키를 같이 쓴다."""
+    k = os.environ.get("KONEPS_AWARD_KEY")
+    if k:
+        return k.strip()
+    f = os.path.join(os.path.expanduser("~"), ".boundary_mark", AWARD_KEYFILE_NAME)
+    if os.path.exists(f):
+        t = open(f, encoding="utf-8").read().split()
+        if t:
+            return t[0]
+    return load_key()
+
+
+def has_own_award_key() -> bool:
+    return os.path.exists(os.path.join(os.path.expanduser("~"), ".boundary_mark", AWARD_KEYFILE_NAME))
+
+
+def save_award_key(key: str) -> None:
+    global KEYFILE_NAME
+    keep, KEYFILE_NAME = KEYFILE_NAME, AWARD_KEYFILE_NAME
+    try:
+        save_key(key)
+    finally:
+        KEYFILE_NAME = keep
+
+
 def _num(v) -> float | None:
     try:
         return float(str(v).replace(",", "").strip())
@@ -144,9 +173,9 @@ def _call(base: str, op: str, params: dict, key: str) -> dict:
 
 def find_award(bid_no: str, key: str | None = None) -> list[Award]:
     """공고번호(예: 20241234567, '-00' 차수 포함 가능)로 낙찰 결과 조회."""
-    key = key or load_key()
+    key = key or load_award_key()
     if not key:
-        raise KonepsError("공공데이터포털 서비스키가 없습니다. 설정에서 넣어 주세요.")
+        raise KonepsError("낙찰정보서비스 키가 없습니다. 설정에서 넣어 주세요.")
     no = re.sub(r"\s", "", bid_no)
     no, _, _ord = no.partition("-")
     last_err = None
@@ -216,11 +245,13 @@ def _notice(kind: str, it: dict) -> dict:
 
 
 def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: str = "", region: str = "",
-                key: str | None = None, with_awards: bool = True, now=None, industry: str = "") -> dict:
+                key: str | None = None, with_awards: bool = True, now=None, industry: str = "",
+                award_key: str | None = None) -> dict:
     """공고명에 keyword 가 들어간 공사·용역 입찰공고 (최근 days 일). 낙찰 결과가 있으면 붙인다."""
-    key = key or load_key()
+    akey = award_key or key or load_award_key()
+    key = key or load_key() or akey
     if not key:
-        raise KonepsError("공공데이터포털 서비스키가 없습니다. 설정에서 넣어 주세요.")
+        raise KonepsError("입찰공고정보서비스 키가 없습니다. 설정에서 넣어 주세요.")
     days = max(1, min(int(days), 92))
     ck = (keyword, days, tuple(kinds), org, region, industry, with_awards, key[-6:])
     hit = _CACHE.get(ck)
@@ -253,7 +284,7 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
         if auth and with_awards:
             # 입찰공고정보서비스는 미승인이어도 낙찰정보서비스가 되면 낙찰 결과만이라도 보여 준다
             try:
-                awards = _search_awards(keyword, wins, kinds, key, org)
+                awards = _search_awards(keyword, wins, kinds, akey, org)
             except KonepsError as e2:
                 raise KonepsError(auth[0] + " / 낙찰정보서비스도 실패: " + str(e2))
             rows = {}
@@ -274,7 +305,7 @@ def search_bids(keyword: str, days: int = 30, kinds=("cnstwk", "servc"), org: st
     award_err = None
     if with_awards and notes:
         try:
-            for a in _search_awards(keyword, wins, kinds, key):
+            for a in _search_awards(keyword, wins, kinds, akey):
                 if a.bid_no in notes:
                     notes[a.bid_no]["award"] = a.to_dict()
         except KonepsError as e:  # 낙찰정보 서비스는 따로 활용신청해야 한다

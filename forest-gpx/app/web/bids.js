@@ -26,7 +26,7 @@
     if (!rendered) { render(); rendered = true; }
     try {
       const s = await fx().api('/api/settings');
-      $('#bidStatus').textContent = s.has_koneps ? '공공데이터포털 서비스키 (끝자리 ' + s.koneps_tail + ')' : '공공데이터포털 서비스키가 없습니다. 오른쪽 위 설정에서 넣어 주세요.';
+      $('#bidStatus').textContent = s.has_koneps ? '입찰공고 키 (끝자리 ' + s.koneps_tail + ')' + (s.has_koneps_award ? ' · 낙찰 키 (끝자리 ' + s.koneps_award_tail + ')' : ' · 낙찰도 같은 키') : '입찰공고정보서비스 키가 없습니다. 오른쪽 위 설정에서 넣어 주세요.';
     } catch (e) { /* 무시 */ }
   }
 

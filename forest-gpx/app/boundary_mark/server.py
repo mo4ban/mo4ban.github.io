@@ -610,6 +610,7 @@ class Settings(BaseModel):
     vworld_key: str = ""
     vworld_domain: str = ""
     koneps_key: str = ""
+    koneps_award_key: str = ""
     google_key: str = ""
 
 
@@ -617,11 +618,13 @@ class Settings(BaseModel):
 def get_settings():
     from .vworld import load_key
     key, domain = load_key()
+    from .koneps import has_own_award_key, load_award_key
     from .koneps import load_key as kk
     from .tiles import load_google_key as gk
     k2 = kk()
     return {"has_key": bool(key), "key_tail": key[-4:] if key else "", "domain": domain,
             "has_koneps": bool(k2), "koneps_tail": k2[-4:] if k2 else "",
+            "has_koneps_award": has_own_award_key(), "koneps_award_tail": (load_award_key() or "")[-4:] if has_own_award_key() else "",
             "has_google": bool(gk()), "google_tail": (gk() or "")[-4:]}
 
 
@@ -630,6 +633,9 @@ def save_settings(s: Settings):
     if s.koneps_key.strip():
         from .koneps import save_key
         save_key(s.koneps_key)
+    if s.koneps_award_key.strip():
+        from .koneps import save_award_key
+        save_award_key(s.koneps_award_key)
     if s.google_key.strip():
         from .tiles import save_google_key
         save_google_key(s.google_key)

@@ -1022,7 +1022,7 @@
   // ---------- 설정 ----------
   const dlg = $('#settings');
   $('#settingsBtn').addEventListener('click', async () => {
-    try { const s = await api('/api/settings'); $('#vdomain').value = s.domain || ''; $('#vkey').placeholder = s.has_key ? '저장됨 (끝자리 ' + s.key_tail + ')' : '브이월드에서 발급받은 키'; $('#kkey').placeholder = s.has_koneps ? '저장됨 (끝자리 ' + s.koneps_tail + ')' : '공공데이터포털 일반 인증키'; $('#gkey').placeholder = s.has_google ? '저장됨 (끝자리 ' + s.google_tail + ')' : 'AIza로 시작하는 키'; } catch (e) { /* 서버가 없어도 창은 연다 */ }
+    try { const s = await api('/api/settings'); $('#vdomain').value = s.domain || ''; $('#vkey').placeholder = s.has_key ? '저장됨 (끝자리 ' + s.key_tail + ')' : '브이월드에서 발급받은 키'; $('#kkey').placeholder = s.has_koneps ? '저장됨 (끝자리 ' + s.koneps_tail + ')' : '공공데이터포털 일반 인증키'; $('#kakey').placeholder = s.has_koneps_award ? '저장됨 (끝자리 ' + s.koneps_award_tail + ')' : (s.has_koneps ? '비우면 위 키를 같이 씀' : '공공데이터포털 일반 인증키'); $('#gkey').placeholder = s.has_google ? '저장됨 (끝자리 ' + s.google_tail + ')' : 'AIza로 시작하는 키'; } catch (e) { /* 서버가 없어도 창은 연다 */ }
     $('#settingsMsg').textContent = '';
     dlg.showModal();
   });
@@ -1046,10 +1046,10 @@
   $('#saveKey').addEventListener('click', async () => {
     try { await api('/api/basemaps', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: readXyz() }) }); }
     catch (e) { $('#settingsMsg').textContent = e.message; return; }
-    const key = $('#vkey').value.trim(); const kk = $('#kkey').value.trim(); const gk = $('#gkey').value.trim();
-    if (!key && !kk && !gk) { $('#settingsMsg').textContent = '저장했습니다.'; resetMap(); return; }
-    await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ vworld_key: key, vworld_domain: $('#vdomain').value, koneps_key: kk, google_key: gk }) });
-    $('#vkey').value = ''; $('#kkey').value = ''; $('#gkey').value = '';
+    const key = $('#vkey').value.trim(); const kk = $('#kkey').value.trim(); const kak = $('#kakey').value.trim(); const gk = $('#gkey').value.trim();
+    if (!key && !kk && !kak && !gk) { $('#settingsMsg').textContent = '저장했습니다.'; resetMap(); return; }
+    await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ vworld_key: key, vworld_domain: $('#vdomain').value, koneps_key: kk, koneps_award_key: kak, google_key: gk }) });
+    $('#vkey').value = ''; $('#kkey').value = ''; $('#kakey').value = ''; $('#gkey').value = '';
     resetMap(); $('#settingsMsg').textContent = '저장했습니다. 연결 시험을 눌러 확인하세요.';
   });
   $('#testKey').addEventListener('click', async () => {
