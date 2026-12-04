@@ -213,11 +213,18 @@ def _build(sets, db: Path, source: str, progress=None) -> dict:
         CREATE VIRTUAL TABLE idx USING rtree(id, minx, maxx, miny, maxy);
     """)
     readers = []
+    handles = []  # pyshp 는 넘겨받은 파일을 닫지 않는다 → 직접 닫아야 윈도우에서 푼 파일이 지워진다
+
+    def op(path):
+        if not path:
+            return None
+        h = open(path, "rb")
+        handles.append(h)
+        return h
     total = 0
     try:
         for fname, shp, shx, dbf, prj, cpg, when in sets:
-            r = shapefile.Reader(shp=open(shp, "rb"), shx=open(shx, "rb") if shx else None, dbf=open(dbf, "rb"),
-                                 encoding="latin-1", encodingErrors="replace")
+            r = shapefile.Reader(shp=op(shp), shx=op(shx), dbf=op(dbf), encoding="latin-1", encodingErrors="replace")
             readers.append((fname, r, prj, cpg, when))
             total += len(r)
         done = n = 0
@@ -274,13 +281,13 @@ def _build(sets, db: Path, source: str, progress=None) -> dict:
         con.commit()
     except BaseException:
         con.close()
-        for _f, r, *_ in readers:
-            r.close()
+        for h in handles:
+            h.close()
         tmp.unlink(missing_ok=True)
         raise
     con.close()
-    for _f, r, *_ in readers:
-        r.close()
+    for h in handles:
+        h.close()
     _reset_cache()
     os.replace(tmp, db)
     try:  # 필지 상세 캐시에 예전 결과가 남지 않게
