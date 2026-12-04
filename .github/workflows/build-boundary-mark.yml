@@ -8,7 +8,7 @@ on:
       - ".github/workflows/build-boundary-mark.yml"
 
 permissions:
-  contents: read
+  contents: read  # 릴리스 올리기를 켤 때(사용자 허락 후) write 로 바꾼다
 
 jobs:
   windows:
@@ -125,3 +125,19 @@ jobs:
           name: forest-suite-setup-${{ env.APP_VER }}
           path: forest-gpx/app/installer/*.exe
           retention-days: 90
+
+      - name: 릴리스에 올리기 (앱 안 업데이트·설치 명령용, 로그인 없이 받음)
+        if: vars.PUBLISH_RELEASE == 'true'  # 공개 배포는 사용자가 허락한 뒤에만 켠다
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "forest-suite-v$env:APP_VER"
+          $exe = (Get-ChildItem installer -Filter *.exe | Select-Object -First 1).FullName
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag $exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "산림사업 통합 $env:APP_VER" --notes "산림사업 통합 $env:APP_VER 설치 파일 (앱 설정 → 프로그램 업데이트에서 자동으로 받습니다)" --latest
+            if ($LASTEXITCODE -ne 0) { gh release upload $tag $exe --repo $env:GITHUB_REPOSITORY --clobber }  # 동시에 돈 빌드가 먼저 만들었으면
+          } else {
+            gh release upload $tag $exe --repo $env:GITHUB_REPOSITORY --clobber
+          }
+          if ($LASTEXITCODE -ne 0) { throw "릴리스 올리기 실패" }

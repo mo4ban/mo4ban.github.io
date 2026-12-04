@@ -55,8 +55,15 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 [Run]
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "화면 구성 요소(Microsoft Edge WebView2)를 설치하는 중입니다. 잠시 기다려 주세요..."; Flags: waituntilterminated; Check: NeedsWebView2
 Filename: "{app}\{#AppExe}"; Description: "지금 {#AppName} 실행"; Flags: nowait postinstall skipifsilent
+; 앱 안 업데이트(/UPDATE=1)로 조용히 설치했을 때는 끝나면 프로그램을 다시 켠다
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: IsUpdate
 
 [Code]
+function IsUpdate(): Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
 const UNINST = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6C1E4E0B-6F3B-4C8A-9E52-3F5B0D7A1C21}_is1';
 
 // 실행 중인 프로그램을 닫는다

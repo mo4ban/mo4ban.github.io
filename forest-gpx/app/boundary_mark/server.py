@@ -418,6 +418,28 @@ def forestfn_import(file: UploadFile = File(...)):
     return {"started": True, "name": name}
 
 
+@app.get("/api/update/check")
+def update_check():
+    from .updater import check
+    return check()
+
+
+@app.post("/api/update/install")
+def update_install():
+    from .updater import UpdateError, start_install
+    try:
+        start_install()
+    except UpdateError as e:
+        raise HTTPException(409, str(e))
+    return {"started": True}
+
+
+@app.get("/api/update/status")
+def update_status():
+    from .updater import STATE
+    return STATE
+
+
 @app.get("/api/topo/status")
 def topo_status():
     from .topo import status
