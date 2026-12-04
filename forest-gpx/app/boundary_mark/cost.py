@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import re
+
 import json
 import math
 from pathlib import Path
@@ -250,7 +252,7 @@ def set_default_preset(name: str) -> dict:
     return load_presets()
 
 
-def export_xlsx(book: DesignBook, res: dict, ratio_note: str, out: Path) -> Path:
+def export_xlsx(book: DesignBook, res: dict, ratio_note: str, out: Path, bill: dict | None = None) -> Path:
     """낙찰률 적용 원가계산서 + 예상수익을 엑셀로."""
     import openpyxl
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -290,6 +292,57 @@ def export_xlsx(book: DesignBook, res: dict, ratio_note: str, out: Path) -> Path
         ws2.append(["소재지", "지번", "지목", "필지면적(㎡)", "사업면적(㎡)"])
         for p in book.parcels:
             ws2.append([p.address, p.label, p.jimok, p.parcel_m2, p.work_m2])
+    for sh in (bill or {}).get("sheets", []):
+        _bill_sheet(wb, sh, res.get("direct_ratio", 1.0))
     out.parent.mkdir(parents=True, exist_ok=True)
     wb.save(out)
     return out
+
+
+def _bill_sheet(wb, sh: dict, k: float) -> None:
+    """설계서 내역서를 낙찰 적용 값(설계 × 직접비 적용 비율, 원 미만 버림)으로. 관급자재는 그대로."""
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from .billsheet import applied
+    name = re.sub(r"[\\/:*?\[\]]", "_", "낙찰적용_" + sh["sheet"].split(":")[-1])[:31]
+    ws = wb.create_sheet(name)
+    ws.append([f"{sh['sheet'].split(':')[-1]} (낙찰 적용)"])
+    ws["A1"].font = Font(size=14, bold=True)
+    ws.append([f"설계 금액 × 직접비 적용 비율 {k * 100:.6f}% (원 미만 버림, 관급자재는 그대로)"])
+    h1, h2 = list(sh["left"]), [""] * len(sh["left"])
+    for g in sh["groups"]:
+        if g["unit"]:
+            h1 += [g["name"], ""]
+            h2 += ["단가", "금액"]
+        else:
+            h1.append(g["name"])
+            h2.append("금액")
+    if sh.get("has_note"):
+        h1.append("비고")
+        h2.append("")
+    ws.append(h1)
+    ws.append(h2)
+    for row in ws.iter_rows(min_row=3, max_row=4):
+        for c in row:
+            c.font = Font(bold=True)
+            c.fill = PatternFill("solid", fgColor="DDE8DF")
+    for r in sh["rows"]:
+        vals = list(r["texts"])
+        m = r.get("money")
+        kk = 1.0 if r.get("govt") else k
+        for g in sh["groups"]:
+            v = (m or {}).get(g["key"], {})
+            if g["unit"]:
+                vals.append(applied(v.get("unit"), kk))
+            vals.append(applied(v.get("amount"), kk))
+        if sh.get("has_note"):
+            vals.append(r.get("note", ""))
+        ws.append(vals)
+        if r["type"] != "item":
+            for c in ws[ws.max_row]:
+                c.font = Font(bold=True)
+    n0 = len(sh["left"])
+    for row in ws.iter_rows(min_row=5):
+        for c in row[n0:]:
+            if isinstance(c.value, (int, float)):
+                c.number_format = "#,##0"
+                c.alignment = Alignment(horizontal="right")

@@ -495,3 +495,19 @@ a.card:active { transform: scale(0.99); }
 .cands { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
 .cands button { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--sheet); cursor: pointer; }
 .cands button:hover { border-color: var(--pine); }
+
+/* 원가계산서 / 설계내역서 */
+.subtabs { display: inline-flex; gap: 0; margin: 0 0 14px; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.subtabs button { border: 0; border-radius: 0; padding: 7px 16px; background: transparent; color: var(--ink-2); font-weight: 500; }
+.subtabs button + button { border-left: 1px solid var(--rule); }
+.subtabs button[aria-pressed="true"] { background: var(--pine); color: var(--on-pine, #fff); }
+.billbar { display: flex; gap: 12px; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; }
+.billbar .field { min-width: 260px; margin: 0; }
+.billbar .subtabs { margin: 0; }
+.tablewrap { overflow-x: auto; }
+.bill { font-size: 13px; }
+.bill th, .bill td { white-space: nowrap; }
+.bill td.num, .bill th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bill tr.sec td { font-weight: 600; background: var(--paper-2); }
+.bill tr.sub td { font-weight: 600; border-top: 1px solid var(--rule); }
+.bill tr.govt td { color: var(--ink-2); }

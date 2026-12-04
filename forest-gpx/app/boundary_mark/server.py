@@ -345,7 +345,11 @@ def export_design(did: str, req: AnalyzeReq):
     ratio, note = award_ratio(book, req.award_amount, req.award_rate)
     res = analyze(book, ratio, req.use, req.award_amount)
     stem = re.sub(r'[\\/:*?"<>|]', "_", book.project or Path(d["file"]).stem)
-    out = export_xlsx(book, res, note, Path(d["folder"]) / f"{stem}_낙찰적용_원가분석.xlsx")
+    try:
+        bill = _bill(d)
+    except Exception:
+        bill = None
+    out = export_xlsx(book, res, note, Path(d["folder"]) / f"{stem}_낙찰적용_원가분석.xlsx", bill=bill)
     return FileResponse(out, filename=out.name,
                         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
@@ -488,6 +492,27 @@ def design_extras(did: str):
                 paths = d["book"].path.split(";")
                 d["extras"] = extras(paths, Path(d["folder"]) / "_사진")
     return d["extras"]
+
+
+def _bill(d: dict) -> dict:
+    """설계서의 내역서 시트들 (설계내역서 → 총괄설계내역서 → '…내역서'). 처음 한 번만 읽는다."""
+    if "bill" not in d:
+        from .billsheet import bills
+        from .designbook import _sheets
+        paths = d["book"].path.split(";")
+        sheets = []
+        for p in paths:
+            try:
+                sheets += [(f"{Path(p).name}:{n}" if len(paths) > 1 else n, rows) for n, rows in _sheets(p)]
+            except Exception:
+                continue
+        d["bill"] = bills(sheets)
+    return d["bill"]
+
+
+@app.get("/api/design/{did}/bill")
+def design_bill(did: str):
+    return _bill(_design(did))
 
 
 @app.get("/api/design/{did}/photo/{name}")
