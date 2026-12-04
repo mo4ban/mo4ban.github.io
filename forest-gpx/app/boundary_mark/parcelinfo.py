@@ -428,3 +428,61 @@ def xlsx_name(parcels: list[dict]) -> str:
     first = (parcels[0].get("name") or parcels[0].get("jibun") or "필지") if parcels else "필지"
     first = re.sub(r'[\\/:*?"<>|]', "", first).strip() or "필지"
     return first + (f" 외{len(parcels) - 1}필지" if len(parcels) > 1 else "") + " 필지정보.xlsx"
+
+
+# ---------- 빠른 조회(경계만) + 상세(뒤이어) ----------
+def basic(feature: dict, lon: float, lat: float) -> dict:
+    """점 조회 결과만으로 곧바로 그릴 수 있는 정보. 상세는 detail() 로 따로."""
+    props = feature.get("properties", {})
+    pnu = props.get("pnu") or feature.get("id", "")
+    with _lock:
+        hit = _cache.get(pnu)
+    if hit and time.time() - hit[0] < CACHE_SEC:
+        return dict(hit[1], point=[lon, lat], loaded=True)
+    return {"pnu": pnu, "jibun": jibun_label(pnu, props.get("jibun", "")), "addr": props.get("addr", ""),
+            "geometry": feature.get("geometry"), "point": [lon, lat], "loaded": False}
+
+
+def basic_point(lon: float, lat: float, fetch=None) -> dict | None:
+    fetch = fetch or _default_fetch()
+    f = _feature_at(lon, lat, fetch)
+    return basic(f, lon, lat) if f else None
+
+
+def basic_search(q: str, fetch=None) -> dict | None:
+    fetch = fetch or _default_fetch()
+    q = re.sub(r"\s+", " ", q or "").strip()
+    if not q:
+        return None
+    res = _ok(fetch(SEARCH, {"service": "search", "request": "search", "version": "2.0", "crs": "EPSG:4326",
+                             "size": 10, "page": 1, "query": q, "type": "address", "category": "parcel",
+                             "format": "json", "errorformat": "json"}))
+    items = res.get("items") or []
+    if not items:
+        return None
+    p = items[0].get("point", {})
+    try:
+        lon, lat = float(p["x"]), float(p["y"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    info = basic_point(lon, lat, fetch)
+    if info is not None:
+        a = items[0].get("address", {})
+        info = dict(info, query=q, addr=a.get("parcel") or info.get("addr", ""))
+        if not info.get("loaded"):
+            info["zipcode"] = a.get("zipcode", "")
+    return info
+
+
+def detail(pnu: str, lon: float, lat: float, geometry: dict | None = None, fetch=None) -> dict:
+    with _lock:
+        hit = _cache.get(pnu)
+    if hit and time.time() - hit[0] < CACHE_SEC:
+        return dict(hit[1], point=[lon, lat], loaded=True)
+    fetch = fetch or _default_fetch()
+    info = build({"id": pnu, "properties": {"pnu": pnu}, "geometry": geometry}, _details(pnu, lon, lat, fetch), lon, lat)
+    info["loaded"] = True
+    if not info["failed"]:
+        with _lock:
+            _cache[pnu] = (time.time(), info)
+    return info

@@ -188,3 +188,14 @@ def test_export_xlsx():
     assert ws.cell(6, 11).value == "조회 실패"
     assert [ws.cell(7, c).value for c in (1, 6, 7, 8)] == ["합계", 41770, 4.177, 12635]
     assert P.xlsx_name(ps) == "문혜리 산12 외1필지 필지정보.xlsx"
+
+
+def test_basic_then_detail():
+    calls = []
+    b = P.basic_search("문혜리 산12", fake(calls=calls))
+    assert b["loaded"] is False and b["zipcode"] == "24046" and b["geometry"] == SQ
+    assert not any("ned" in c for c in calls)  # 빠른 조회는 상세 API를 부르지 않음
+    d = P.detail(b["pnu"], *b["point"], b["geometry"], fake())
+    assert d["loaded"] and d["owner"]["kind"] == "국유림" and d["area"]["ha"] == "3.2150"
+    again = P.basic_point(127.001, 38.0009, fake())
+    assert again["loaded"] and again["owner"]["kind"] == "국유림"  # 상세가 캐시에 있으면 바로

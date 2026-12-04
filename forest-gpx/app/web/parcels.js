@@ -28,7 +28,8 @@
     L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(m);
     const ly = await fx().mapLayers(S);
     ST.bases = ly.bases; ST.hyb = ly.hyb;
-    if (ly.cad) ly.cadLbl.addTo(m);  // 지번 붙은 지적도
+    if (ly.cad) L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?labels=1&v=3', { updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 2,
+      minZoom: 15, maxNativeZoom: 19, maxZoom: 21, zIndex: 6 }).addTo(m);  // 클릭 조회가 되는 15단계부터 지번 붙은 지적도
     const sel = $('#pcBase');
     sel.innerHTML = Object.keys(ST.bases).map((n) => '<option>' + esc(n) + '</option>').join('');
     let pick = null; try { pick = localStorage.getItem('fx.base'); } catch (e) { /* 무시 */ }
@@ -81,7 +82,24 @@
     if (ST.sel.has(p.pnu) && ST.sel.size === 1 && !multi && ST.cur === p.pnu) { removeSel(p.pnu); renderList(); return; }  // 다시 누르면 해제
     if (ST.sel.has(p.pnu) && multi) { removeSel(p.pnu); renderList(); return; }
     if (!multi) [...ST.sel.keys()].forEach(removeSel);
-    addSel(p); setCur(p.pnu);
+    addSel(p); setCur(p.pnu); loadDetail(p.pnu);
+  }
+  // 상세(면적·소유·우편번호 등)는 뒤이어 받아 채운다 — 경계·선택은 먼저 보여 줌
+  async function loadDetail(pnu) {
+    const s = ST.sel.get(pnu); if (!s || s.info.loaded || s.loading) return;
+    s.loading = true;
+    const p = s.info;
+    try {
+      const d = await fx().api('/api/parcel/detail', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pnu, lon: p.point[0], lat: p.point[1], geometry: p.geometry }) });
+      const keep = { geometry: p.geometry, point: p.point, query: p.query };
+      if (!d.addr) keep.addr = p.addr; if (!d.zipcode && p.zipcode) keep.zipcode = p.zipcode;
+      s.info = Object.assign({}, p, d, keep, { jibun: p.jibun || d.jibun, loaded: true });
+    } catch (e) { s.info = Object.assign({}, p, { loaded: true, failed: ['토지특성', '토지소유', '주소'], err: e.message }); }
+    s.loading = false;
+    if (!ST.sel.has(pnu)) return;
+    if (ST.cur === pnu) showPopup(s.info, true);
+    renderList();
   }
 
   // ---------- 팝업 ----------
@@ -92,11 +110,17 @@
     const area = a ? '<b>' + a.ha + '</b> ha<br><small class="mono">' + num(a.m2) + ' ㎡ · ' + num(a.pyeong) + ' 평' + (a.src !== '공부' ? ' (' + esc(a.src) + ')' : '') + '</small>' : '';
     const own = o && o.kind ? '<span class="pchip ' + (/국유/.test(o.kind) ? 'nat' : /공유/.test(o.kind) ? 'pub' : 'pri') + '">' + esc(o.kind) + '</span>' + (o.agency ? ' ' + esc(o.agency) : '') : (fail('토지소유') ? '<span class="bad">조회 실패</span>' : '');
     const forest = (p.forest || []).map((n) => '<span class="pchip fn">' + esc(n) + '</span>').join(' ');
+    const wait = '<span class="wait">불러오는 중</span>';
+    if (!p.loaded) {
+      return '<div class="pp"><div class="pp-hd"><b>' + esc(shortName(p)) + '</b></div><dl>' + row('주소', esc(p.addr)) +
+        row('우편번호', p.zipcode ? '<span class="mono">' + esc(p.zipcode) + '</span>' : wait) + row('면적', wait) + row('소유', wait) +
+        '</dl><div class="pp-ft"><span class="mono">PNU ' + esc(p.pnu) + '</span></div></div>';
+    }
     return '<div class="pp"><div class="pp-hd"><b>' + esc(shortName(p)) + '</b><span>' + esc(p.jimok || '') + '</span></div><dl>' +
       row('주소', esc(p.addr)) +
       row('우편번호', p.zipcode ? '<span class="mono">' + esc(p.zipcode) + '</span>' : (fail('주소') ? '<span class="bad">조회 실패</span>' : '')) +
       row('면적', area || (fail('토지특성') ? '<span class="bad">조회 실패</span>' : '')) +
-      row('산지·산림', forest) +
+      row('산지 구분', forest) +
       row('소유', own) +
       '</dl><div class="pp-ft"><span class="mono">PNU ' + esc(p.pnu) + '</span><button type="button" class="linkbtn" data-raw>원자료 보기</button></div>' +
       '<pre class="pp-raw" hidden></pre></div>';
@@ -105,15 +129,19 @@
     const m = (p.addr || '').match(/(\S+[동리가])\s+(산\s*)?([\d-]+)\s*$/);
     return m ? m[1] + ' ' + (m[2] ? '산' : '') + m[3] : (p.jibun || p.pnu);
   }
-  function showPopup(p) {
-    const c = L.geoJSON(p.geometry).getBounds().getCenter();
-    const pop = L.popup({ maxWidth: 360, minWidth: 320, className: 'pcpop', autoPanPaddingTopLeft: [420, 20] }).setLatLng(c).setContent(popupHtml(p)).openOn(ST.map);
-    const el = pop.getElement();
-    el.querySelector('[data-raw]').addEventListener('click', () => {
-      const pre = el.querySelector('.pp-raw'); pre.hidden = !pre.hidden;
-      if (!pre.hidden) pre.textContent = JSON.stringify(p.raw, null, 1);
-      pop.update();
+  function showPopup(p, refresh) {
+    const box = document.createElement('div');
+    box.innerHTML = popupHtml(p);
+    const bt = box.querySelector('[data-raw]');
+    if (bt) bt.addEventListener('click', () => {
+      const pre = box.querySelector('.pp-raw'); pre.hidden = !pre.hidden;
+      if (!pre.hidden && !pre.textContent) pre.textContent = JSON.stringify(p.raw || {}, null, 1);
+      bt.textContent = pre.hidden ? '원자료 보기' : '원자료 닫기';
+      if (ST.pop) ST.pop.update();  // 내용이 DOM 이라 다시 그려도 펼친 상태가 그대로
     });
+    if (refresh && ST.pop && ST.map.hasLayer(ST.pop)) { ST.pop.setContent(box); return; }
+    const c = L.geoJSON(p.geometry).getBounds().getCenter();
+    ST.pop = L.popup({ maxWidth: 360, minWidth: 320, className: 'pcpop', autoPanPaddingTopLeft: [420, 20] }).setLatLng(c).setContent(box).openOn(ST.map);
   }
 
   // ---------- 검색 패널 ----------
@@ -161,6 +189,7 @@
     if (found.length) {
       ST.map.fitBounds(ST.layer.getBounds(), { paddingTopLeft: [420, 40], paddingBottomRight: [40, 40], maxZoom: 18 });
       setCur(found[0].pnu);
+      found.forEach((p) => loadDetail(p.pnu));
     } else if (todo.some((r) => r.err && !/못 찾음/.test(r.err))) fx().toast(todo.find((r) => r.err).err);
   }
   function renderList() {
@@ -216,6 +245,8 @@
   async function exportXlsx() {
     const bt = $('#pcXlsx'); bt.disabled = true;
     try {
+      await Promise.all([...ST.sel.keys()].map(loadDetail));
+      await new Promise((res) => { const t = setInterval(() => { if (![...ST.sel.values()].some((x) => x.loading)) { clearInterval(t); res(); } }, 100); });
       const parcels = [...ST.sel.values()].map(({ info: p }) => ({ name: shortName(p), pnu: p.pnu, addr: p.addr, zipcode: p.zipcode, jimok: p.jimok,
         area: p.area, forest: p.forest, owner: p.owner, failed: p.failed }));
       await download('/api/parcel/xlsx', { parcels }, '필지정보.xlsx');

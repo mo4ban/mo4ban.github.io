@@ -625,3 +625,4 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .pc-thin .primary { height: 34px; border-radius: 17px; padding: 0 16px; width: auto; }
 .pc-fold { flex: none; width: 34px; height: 34px; border: 1px solid var(--rule); background: var(--sheet); border-radius: 17px; color: var(--ink-2); font-size: 14px; cursor: pointer; }
 .pc-fold:hover { color: var(--ink); border-color: var(--ink-2); }
+.pp .wait { color: var(--ink-2); font-size: 12px; } .pp .wait::after { content: "…"; }

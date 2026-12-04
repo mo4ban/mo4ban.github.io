@@ -405,8 +405,8 @@ def _parcel_call(fn, *a):
 
 @app.get("/api/parcel/at")
 def parcel_at(lon: float, lat: float):
-    from .parcelinfo import lookup_point
-    r = _parcel_call(lookup_point, lon, lat)
+    from .parcelinfo import basic_point
+    r = _parcel_call(basic_point, lon, lat)
     if r is None:
         raise HTTPException(404, "이 자리에는 필지가 없습니다.")
     return r
@@ -414,11 +414,24 @@ def parcel_at(lon: float, lat: float):
 
 @app.get("/api/parcel/search")
 def parcel_search(q: str):
-    from .parcelinfo import search
-    r = _parcel_call(search, q)
+    from .parcelinfo import basic_search
+    r = _parcel_call(basic_search, q)
     if r is None:
         raise HTTPException(404, "못 찾음")
     return r
+
+
+class ParcelDetailReq(BaseModel):
+    pnu: str
+    lon: float
+    lat: float
+    geometry: dict | None = None
+
+
+@app.post("/api/parcel/detail")
+def parcel_detail(req: ParcelDetailReq):
+    from .parcelinfo import detail
+    return _parcel_call(detail, req.pnu, req.lon, req.lat, req.geometry)
 
 
 class ParcelDxfReq(BaseModel):

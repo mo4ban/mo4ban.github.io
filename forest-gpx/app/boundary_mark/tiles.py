@@ -146,21 +146,22 @@ def _strip_fill(png: bytes) -> bytes:
         from PIL import Image
         im = Image.open(io.BytesIO(png)).convert("RGBA")
         a = np.asarray(im).copy()
-        flat = a.reshape(-1, 4)
-        vis = flat[flat[:, 3] > 0]
+        px = a.reshape(-1, 4)
+        alpha = px[:, 3]
+        # 색 하나를 32비트 정수 하나로 묶어 세면 4칸 줄 비교(np.unique axis=0)보다 수십 배 빠르다
+        packed = a.view(np.uint32).reshape(-1)
+        vis = packed[alpha > 0]
         if not len(vis):
             return png
-        cols, cnt = np.unique(vis, axis=0, return_counts=True)
-        fill = cols[cnt.argmax()].astype(int)
-        if cnt.max() < len(flat) * 0.15:  # 넓게 칠한 한 가지 색이 없으면 반투명만 지운다
-            fill = np.array([-999] * 4)
-        near = (np.abs(flat.astype(int) - fill) <= 12).all(axis=1) & (flat[:, 3] > 0)
-        flat[near] = 0
-        # 반투명으로 칠한 바탕(지목마다 색이 다를 수 있음)도 지운다. 선·글자는 불투명이라 남는다.
-        flat[flat[:, 3] < 200] = 0
+        cols, cnt = np.unique(vis, return_counts=True)
+        kill = alpha < 200  # 반투명 바탕(지목마다 색이 다를 수 있음). 선·글자는 불투명이라 남는다
+        if cnt.max() >= len(packed) * 0.15:  # 가장 넓게 칠한 색(바탕) ±12 도 지운다
+            fill = np.frombuffer(cols[cnt.argmax()].tobytes(), dtype=np.uint8).astype(np.int16)
+            kill |= (np.abs(px.astype(np.int16) - fill) <= 12).all(axis=1) & (alpha > 0)
+        px[kill] = 0
         im = Image.fromarray(a, "RGBA")
         b = io.BytesIO()
-        im.save(b, "PNG", optimize=True)
+        im.save(b, "PNG", compress_level=3)
         return b.getvalue()
     except Exception:
         return png
