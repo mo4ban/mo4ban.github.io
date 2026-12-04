@@ -13,6 +13,11 @@
   const CUR_STYLE = { color: '#FFFFFF', weight: 1.4, dashArray: '6 5', fill: false };
 
   async function open() {
+    ffBind();
+    ffRefresh().then((st) => {
+      let last = ''; try { last = localStorage.getItem('fx.ffChecked') || ''; } catch (e) { /* 무시 */ }
+      if (st && st.ready && last !== new Date().toISOString().slice(0, 10)) ffCheck(true);  // 하루 한 번, 새 버전일 때만 알림
+    });
     if (!ST.map) await build();
     else setTimeout(() => ST.map.invalidateSize(), 0);
   }
@@ -102,6 +107,49 @@
     renderList();
   }
 
+  // ---------- 산림기능구분도 (PC 에 넣어 둔 자료) ----------
+  function ffText(list) { return (list || []).map((f) => f.main + (f.pct < 100 ? ' ' + f.pct + '%' : '') + (f.sub ? ' (부: ' + f.sub + ')' : '')).join(', '); }
+  function ffHtml(p) {
+    if (p.forest_fn === null || p.forest_fn === undefined) return ST.ff && !ST.ff.ready ? '<button type="button" class="linkbtn" data-ffopen>자료 넣기</button>' : '';
+    if (!p.forest_fn.length) return '<span class="wait">해당 없음</span>';
+    return p.forest_fn.map((f) => '<span class="pchip ff">' + esc(f.main) + (f.pct < 100 ? ' ' + f.pct + '%' : '') + '</span>' + (f.sub ? '<small> 부: ' + esc(f.sub) + '</small>' : '')).join('<br>');
+  }
+  async function ffRefresh() {
+    try { ST.ff = await fx().api('/api/forestfn/status'); } catch (e) { return null; }
+    const st = ST.ff; const el = $('#ffStatus'); const bar = $('#ffBar');
+    if (el) {
+      el.className = 'also' + (st.error ? ' bad' : '');
+      el.textContent = st.error ? st.error : st.building ? (st.message || '넣는 중') + ' ' + Math.round(st.progress * 100) + '%'
+        : st.ready ? st.source + ' · ' + Number(st.count).toLocaleString('ko-KR') + '개 구역 · 파일 날짜 ' + st.file_date + ' · 넣은 날 ' + st.imported_at.slice(0, 10)
+          : '아직 없음. 브이월드에서 산림기능구분도 zip 을 받아 넣어 주세요.';
+      bar.hidden = !st.building; bar.firstElementChild.style.width = Math.round(st.progress * 100) + '%';
+    }
+    if (st.building) setTimeout(ffRefresh, 700);
+    return st;
+  }
+  async function ffCheck(quiet) {
+    let r; try { r = await fx().api('/api/forestfn/check-update'); } catch (e) { if (!quiet) fx().toast(e.message); return; }
+    try { localStorage.setItem('fx.ffChecked', new Date().toISOString().slice(0, 10)); } catch (e) { /* 무시 */ }
+    if (!r.ok) { if (!quiet) fx().toast(r.error); return; }
+    if (r.missing) { if (!quiet) fx().toast('브이월드 산림기능구분도 최신 날짜 ' + r.latest + ' (아직 넣지 않음)'); return; }
+    if (r.newer) fx().toast('산림기능구분도 새 버전이 있습니다 (브이월드 ' + r.latest + ', 넣은 파일 ' + r.file_date + '). 설정에서 다시 넣어 주세요.');
+    else if (!quiet) fx().toast('최신입니다 (브이월드 ' + r.latest + ', 넣은 파일 ' + r.file_date + ').');
+  }
+  function ffBind() {
+    const pick = $('#ffPick'); if (!pick || pick.dataset.bound) return; pick.dataset.bound = '1';
+    pick.addEventListener('click', () => $('#ffFile').click());
+    $('#ffFile').addEventListener('change', async (e) => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      const fd = new FormData(); fd.append('file', f);
+      $('#ffStatus').textContent = '파일 보내는 중';
+      try { await fx().api('/api/forestfn/import', { method: 'POST', body: fd }); } catch (er) { fx().toast(er.message); }
+      await ffRefresh();
+      const wait = setInterval(async () => { if (ST.ff && !ST.ff.building) { clearInterval(wait); if (ST.ff.ready && !ST.ff.error) fx().toast('산림기능구분도를 넣었습니다.'); } }, 800);
+    });
+    $('#ffCheck').addEventListener('click', () => ffCheck(false));
+    $('#settingsBtn').addEventListener('click', ffRefresh);
+  }
+
   // ---------- 팝업 ----------
   function popupHtml(p) {
     const a = p.area; const o = p.owner;
@@ -120,6 +168,7 @@
       row('주소', esc(p.addr)) +
       row('우편번호', p.zipcode ? '<span class="mono">' + esc(p.zipcode) + '</span>' : (fail('주소') ? '<span class="bad">조회 실패</span>' : '')) +
       row('면적', area || (fail('토지특성') ? '<span class="bad">조회 실패</span>' : '')) +
+      row('산림기능', ffHtml(p)) +
       row('산지 구분', forest) +
       row('소유', own) +
       '</dl><div class="pp-ft"><span class="mono">PNU ' + esc(p.pnu) + '</span><button type="button" class="linkbtn" data-raw>원자료 보기</button></div>' +
@@ -132,6 +181,7 @@
   function showPopup(p, refresh) {
     const box = document.createElement('div');
     box.innerHTML = popupHtml(p);
+    const ffo = box.querySelector('[data-ffopen]'); if (ffo) ffo.addEventListener('click', () => $('#settingsBtn').click());
     const bt = box.querySelector('[data-raw]');
     if (bt) bt.addEventListener('click', () => {
       const pre = box.querySelector('.pp-raw'); pre.hidden = !pre.hidden;
@@ -248,11 +298,12 @@
       await Promise.all([...ST.sel.keys()].map(loadDetail));
       await new Promise((res) => { const t = setInterval(() => { if (![...ST.sel.values()].some((x) => x.loading)) { clearInterval(t); res(); } }, 100); });
       const parcels = [...ST.sel.values()].map(({ info: p }) => ({ name: shortName(p), pnu: p.pnu, addr: p.addr, zipcode: p.zipcode, jimok: p.jimok,
-        area: p.area, forest: p.forest, owner: p.owner, failed: p.failed }));
+        area: p.area, forest: p.forest, forest_fn: p.forest_fn, owner: p.owner, failed: p.failed }));
       await download('/api/parcel/xlsx', { parcels }, '필지정보.xlsx');
     } catch (e) { fx().toast(e.message); }
     bt.disabled = false;
   }
 
+  ffBind();  // 설정 창의 산림기능구분도 칸 (어느 화면에서 설정을 열어도)
   window.FXParcels = { open };
 })();

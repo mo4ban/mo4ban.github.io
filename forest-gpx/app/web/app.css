@@ -626,3 +626,6 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .pc-fold { flex: none; width: 34px; height: 34px; border: 1px solid var(--rule); background: var(--sheet); border-radius: 17px; color: var(--ink-2); font-size: 14px; cursor: pointer; }
 .pc-fold:hover { color: var(--ink); border-color: var(--ink-2); }
 .pp .wait { color: var(--ink-2); font-size: 12px; } .pp .wait::after { content: "…"; }
+.pchip.ff { background: var(--pass-bg); color: var(--pass); }
+.ffbar { height: 6px; background: var(--paper-2); border-radius: 3px; overflow: hidden; margin: 4px 0 8px; }
+.ffbar i { display: block; height: 100%; width: 0; background: var(--pine); transition: width .3s; }

@@ -169,6 +169,13 @@ def build(feature: dict, raw: dict, lon: float, lat: float) -> dict:
             info["failed"].append("주소")
     if info["area"] is None and info["geometry"]:
         info["area"] = _geom_area(info["geometry"])
+    try:  # PC 에 넣어 둔 산림기능구분도 (없으면 None)
+        from .forestfn import lookup
+        info["forest_fn"] = lookup(info["geometry"])
+    except Exception as e:
+        info["forest_fn"] = None
+        info["failed"].append("산림기능")
+        info["raw"]["산림기능"] = {"error": str(e)}
     return info
 
 
@@ -318,7 +325,14 @@ def dxf_name(parcels: list[dict], epsg: int, radius: int) -> str:
 
 # ---------- 팝업 정보 → 엑셀 (필지별 한 줄) ----------
 XLSX_COLS = ("순번", "필지", "주소", "우편번호", "지목", "면적(㎡)", "면적(ha)", "면적(평)", "면적 출처",
-             "산지·산림", "소유구분", "관리기관", "PNU")
+             "산림기능", "산지 구분", "소유구분", "관리기관", "PNU")
+OWN_COL = XLSX_COLS.index("소유구분") + 1
+
+
+def ff_text(list_) -> str:
+    """[{main, sub, pct}] → '수원함양림 70% (부: 산지재해방지림), 산지재해방지림 30%'."""
+    return ", ".join(f["main"] + (f" {f['pct']}%" if f.get("pct", 100) < 100 else "") + (f" (부: {f['sub']})" if f.get("sub") else "")
+                     for f in (list_ or []))
 
 
 def export_xlsx(parcels: list[dict]) -> bytes:
@@ -370,27 +384,27 @@ def export_xlsx(parcels: list[dict]) -> bytes:
         cell.border = Border(left=Side(style="thin", color=PINE), right=Side(style="thin", color=PINE))
     ws.row_dimensions[H].height = 24
 
-    aligns = [center, left, left, center, center, right, right, right, center, left, center, center, center]
-    fmts = [None, None, None, "@", None, "#,##0.##", "0.0000", "#,##0", None, None, None, None, "@"]
+    aligns = [center, left, left, center, center, right, right, right, center, left, left, center, center, center]
+    fmts = [None, None, None, "@", None, "#,##0.##", "0.0000", "#,##0", None, None, None, None, None, "@"]
     for i, p in enumerate(parcels, 1):
         a = p.get("area") or {}
         o = p.get("owner") or {}
         own = o.get("kind", "") or ("조회 실패" if "토지소유" in (p.get("failed") or []) else "")
         vals = [i, p.get("name") or p.get("jibun", ""), p.get("addr", ""), p.get("zipcode", ""), p.get("jimok", ""),
                 a.get("m2"), float(a["ha"]) if a.get("ha") else None, a.get("pyeong"), a.get("src", ""),
-                ", ".join(p.get("forest") or []), own, o.get("agency", ""), p.get("pnu", "")]
+                ff_text(p.get("forest_fn")), ", ".join(p.get("forest") or []), own, o.get("agency", ""), p.get("pnu", "")]
         r = H + i
         fill = PatternFill("solid", fgColor=STRIPE) if i % 2 == 0 else None
         for c, v in enumerate(vals, 1):
             cell = ws.cell(r, c, v)
-            cell.font = Font(name=F, size=10, bold=(c == 2), color=INK2 if c in (1, 9, 13) else "1F2A24")
+            cell.font = Font(name=F, size=10, bold=(c == 2), color=INK2 if c in (1, 9, n) else "1F2A24")
             cell.alignment = aligns[c - 1]
             cell.border = Border(bottom=hair)
             if fmts[c - 1]:
                 cell.number_format = fmts[c - 1]
             if fill:
                 cell.fill = fill
-        oc = ws.cell(r, 11)
+        oc = ws.cell(r, OWN_COL)
         hit = next((v for k, v in OWN.items() if own.startswith(k)), None)
         if hit:
             oc.fill = PatternFill("solid", fgColor=hit[0])
@@ -412,7 +426,7 @@ def export_xlsx(parcels: list[dict]) -> bytes:
         cell.border = Border(top=Side(style="medium", color=PINE), bottom=Side(style="medium", color=PINE))
     ws.row_dimensions[T].height = 24
 
-    for col, w in zip(range(1, n + 1), (6, 15, 40, 9, 7, 12, 10, 10, 11, 24, 10, 12, 22)):
+    for col, w in zip(range(1, n + 1), (6, 15, 40, 9, 7, 12, 10, 10, 11, 30, 20, 10, 12, 22)):
         ws.column_dimensions[get_column_letter(col)].width = w
     ws.freeze_panes = ws.cell(H + 1, 3)
     ws.auto_filter.ref = f"A{H}:{last}{H + len(parcels)}"

@@ -394,6 +394,36 @@ def award_by_name(name: str, region: str = "강원특별자치도 철원군", in
     return res
 
 
+# ---------- 산림기능구분도 (PC 에 넣어 두는 자료) ----------
+@app.get("/api/forestfn/status")
+def forestfn_status():
+    from .forestfn import status
+    return status()
+
+
+@app.post("/api/forestfn/import")
+def forestfn_import(file: UploadFile = File(...)):
+    from .forestfn import ForestFnError, start_import
+    name = file.filename or "forestfn.zip"
+    if Path(name).suffix.lower() not in (".zip", ".shp"):
+        raise HTTPException(400, "브이월드에서 받은 산림기능구분도 zip 파일을 넣어 주세요.")
+    dst = Path.home() / ".boundary_mark" / ("forestfn_upload" + Path(name).suffix.lower())
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    with open(dst, "wb") as f:
+        shutil.copyfileobj(file.file, f, 4 << 20)
+    try:
+        start_import(dst, name)
+    except ForestFnError as e:
+        raise HTTPException(409, str(e))
+    return {"started": True, "name": name}
+
+
+@app.get("/api/forestfn/check-update")
+def forestfn_check_update():
+    from .forestfn import check_update
+    return check_update()
+
+
 # ---------- 필지정보통합조회 ----------
 def _parcel_call(fn, *a):
     from .vworld import VWorldError

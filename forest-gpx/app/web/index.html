@@ -187,6 +187,12 @@
     <h2>나라장터 (공공데이터포털)</h2>
     <label class="field">입찰공고정보서비스 키 (일반 인증키)<input id="kkey" name="kkey" autocomplete="off" spellcheck="false"></label>
     <label class="field">낙찰정보서비스 키 (일반 인증키)<input id="kakey" name="kakey" autocomplete="off" spellcheck="false"></label>
+    <h2>산림기능구분도 (필지정보통합조회)</h2>
+    <p class="also" id="ffStatus">확인 중</p>
+    <div class="ffbar" id="ffBar" hidden><i></i></div>
+    <div class="links"><button class="ghost" type="button" id="ffPick">zip 파일 넣기</button><input type="file" id="ffFile" accept=".zip,.shp" hidden>
+      <button class="ghost" type="button" id="ffCheck">새 버전 확인</button>
+      <a href="https://www.vworld.kr/dtmk/dtmk_ntads_s002.do?dsId=30131" target="_blank" rel="noopener">브이월드에서 받기</a></div>
     <p class="also" id="settingsMsg" role="status" aria-live="polite"></p>
     <div class="dialog-actions">
       <button class="ghost" type="button" id="testKey">연결 시험</button>
