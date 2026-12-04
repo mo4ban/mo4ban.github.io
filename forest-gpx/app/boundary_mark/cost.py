@@ -320,8 +320,12 @@ def _bill_sheet(wb, sh: dict, k: float, labor_pct: float = 100.0) -> None:
             h1.append(g["name"])
             h2.append("금액")
         if g["key"] == "labor":
-            h1.append(f"투입 노무비 ({labor_pct:g}%)")
-            h2.append("")
+            if g["unit"]:
+                h1 += [f"투입 노무비 ({labor_pct:g}%)", ""]
+                h2 += ["투입 단가", "투입 금액"]
+            else:
+                h1.append(f"투입 노무비 ({labor_pct:g}%)")
+                h2.append("투입 금액")
     if sh.get("has_note"):
         h1.append("비고")
         h2.append("")
@@ -341,8 +345,10 @@ def _bill_sheet(wb, sh: dict, k: float, labor_pct: float = 100.0) -> None:
                 vals.append(applied(v.get("unit"), kk))
             vals.append(applied(v.get("amount"), kk))
             if g["key"] == "labor":
-                a = applied(v.get("amount"), kk)
-                vals.append(math.floor(a * labor_pct / 100) if a is not None else None)
+                spend = lambda x: math.floor(x * labor_pct / 100) if x is not None else None  # noqa: E731
+                if g["unit"]:
+                    vals.append(spend(applied(v.get("unit"), kk)))
+                vals.append(spend(applied(v.get("amount"), kk)))
         if sh.get("has_note"):
             vals.append(r.get("note", ""))
         ws.append(vals)

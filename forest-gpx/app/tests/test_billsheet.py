@@ -99,6 +99,8 @@ def test_labor_pct_shared_with_cost_sheet(tmp_path):
     out = export_xlsx(book, res, note, tmp_path / "x.xlsx", bill=bills([("설계내역서", NAEYEOK)]))
     ws = openpyxl.load_workbook(out)["낙찰적용_설계내역서"]
     assert ws.cell(3, 11).value == "투입 노무비 (90%)"
+    assert [ws.cell(4, c).value for c in (11, 12)] == ["투입 단가", "투입 금액"]
     k = res["direct_ratio"]
-    assert ws.cell(5, 11).value == applied(80_000_000, k) * 90 // 100
+    assert ws.cell(5, 12).value == applied(80_000_000, k) * 90 // 100
+    assert ws.cell(7, 11).value == applied(2_700_000, k) * 90 // 100  # 단가에도 투입률
     assert bills([("설계내역서", NAEYEOK)])["sheets"][0]["totals"]["labor"] == 80_000_000
