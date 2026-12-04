@@ -493,6 +493,15 @@ def contour_geojson(w: float, s: float, e: float, n: float, z: int):
         raise HTTPException(400, str(er))
 
 
+@app.get("/api/ri")
+def ri_geojson(w: float, s: float, e: float, n: float, z: int):
+    from .ri import RiError, geojson
+    try:
+        return geojson((w, s, e, n), z)
+    except RiError as er:
+        raise HTTPException(400, str(er))
+
+
 @app.get("/api/forestfn/check-update")
 def forestfn_check_update():
     from .forestfn import check_update

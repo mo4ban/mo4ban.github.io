@@ -586,6 +586,11 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .pcbase { position: absolute; right: 60px; top: 12px; z-index: 500; display: flex; align-items: center; gap: 6px; }
 .pccont { padding: 6px 10px; border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--sheet); color: var(--ink-2); font: inherit; font-size: 12px; cursor: pointer; }
 .pccont.on { background: #C8803A; border-color: #C8803A; color: #fff; }
+.pcri { margin-left: 6px; }
+.pcri.on { background: #6B4FA0; border-color: #6B4FA0; }
+.rilabel { background: none; border: 0; }
+.rilabel span { display: inline-block; transform: translate(-50%, -50%); white-space: nowrap; font-size: 12px; font-weight: 600; color: #fff;
+  text-shadow: 0 0 3px #4A2F80, 0 0 3px #4A2F80, 0 0 2px #000; pointer-events: none; }
 .pccnote:empty { display: none; }
 .pccnote { font-size: 11px; color: #fff; background: rgba(20, 28, 24, .72); padding: 3px 8px; border-radius: 10px; }
 .pccnote.approx { background: #B45309; }
