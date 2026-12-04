@@ -158,3 +158,14 @@ def test_dxf_endpoint(monkeypatch):
     assert r.status_code == 200 and r.headers["x-near-count"] == "0"
     assert unquote(r.headers["content-disposition"].split("''")[1]) == "문혜리 산12 외1필지 반경30미터-5186.dxf"
     assert c.post("/api/parcel/dxf", json={"radius": 70, "parcels": [{"geometry": SQ}]}).status_code == 400
+
+
+def test_export_selected_only():
+    import io
+
+    import ezdxf
+    data, epsg, n = P.export_dxf([{"pnu": PNU, "jibun": "산12", "geometry": SQ}], 0, lambda b, e: 1 / 0)
+    doc = ezdxf.read(io.StringIO(data.decode("utf-8")))
+    msp = doc.modelspace()
+    assert n == 0 and len(msp.query('LWPOLYLINE[layer=="선택필지"]')) == 1 and not msp.query('LWPOLYLINE[layer=="반경"]')
+    assert P.dxf_name([{"name": "문혜리 산12"}], 5186, 0) == "문혜리 산12-5186.dxf"

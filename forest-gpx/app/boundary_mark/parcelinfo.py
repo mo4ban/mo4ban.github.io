@@ -232,7 +232,7 @@ def _default_fetch():
 
 
 # ---------- 선택 필지 + 반경 안 주변 필지 → DXF ----------
-RADII = (10, 30, 50, 100, 300, 500)
+RADII = (0, 10, 30, 50, 100, 300, 500)  # 0 = 선택 필지만
 DXF_LAYERS = {"선택필지": 2, "주변필지": 8, "지번": 7, "반경": 1}
 
 
@@ -257,12 +257,14 @@ def export_dxf(parcels: list[dict], radius: float, fetch_near=None) -> tuple[byt
     if not parcels:
         raise VWorldError("선택한 필지가 없습니다.")
     if radius not in RADII:
-        raise VWorldError("반경은 " + ", ".join(map(str, RADII)) + "m 중에서 고르세요.")
+        raise VWorldError("반경은 선택 필지만 또는 " + ", ".join(map(str, RADII[1:])) + "m 중에서 고르세요.")
     geoms = [shape(p["geometry"]) for p in parcels]
     epsg = tm_epsg(unary_union(geoms).centroid.x)
     t = transformer(4326, epsg)
     sel = [(p, transform(lambda x, y, z=None: t.transform(x, y), g)) for p, g in zip(parcels, geoms)]
     area = unary_union([g for _, g in sel]).buffer(radius)
+    if radius == 0:
+        fetch_near = lambda bounds, e: []  # noqa: E731  선택 필지만
     if fetch_near is None:
         from .vworld import fetch_parcels
         fetch_near = lambda bounds, e: fetch_parcels(bounds, e)  # noqa: E731
@@ -275,7 +277,7 @@ def export_dxf(parcels: list[dict], radius: float, fetch_near=None) -> tuple[byt
     for name, color in DXF_LAYERS.items():
         doc.layers.add(name, color=color)
     msp = doc.modelspace()
-    th = max(1.0, min(4.0, radius / 25))
+    th = max(1.0, min(4.0, (radius or 50) / 25))
 
     def poly(g, layer):
         for pg in _polys(g):
@@ -294,7 +296,8 @@ def export_dxf(parcels: list[dict], radius: float, fetch_near=None) -> tuple[byt
     for q in near:
         poly(q.geom, "주변필지")
         label(q.geom, q.jibun or q.label)
-    poly(area, "반경")
+    if radius:
+        poly(area, "반경")
     buf = io.StringIO()
     doc.write(buf)
     return buf.getvalue().encode("utf-8"), epsg, len(near)
@@ -305,4 +308,4 @@ def dxf_name(parcels: list[dict], epsg: int, radius: int) -> str:
     first = (parcels[0].get("name") or parcels[0].get("jibun") or "필지") if parcels else "필지"
     first = re.sub(r'[\\/:*?"<>|]', "", first).strip() or "필지"
     more = f" 외{len(parcels) - 1}필지" if len(parcels) > 1 else ""
-    return f"{first}{more} 반경{radius}미터-{epsg}.dxf"
+    return f"{first}{more}" + (f" 반경{radius}미터" if radius else "") + f"-{epsg}.dxf"

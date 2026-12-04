@@ -5,8 +5,8 @@
   const fx = () => window.FX;
   const esc = (s) => fx().esc(s);
   const num = (n) => Number(n).toLocaleString('ko-KR');
-  const RADII = [10, 30, 50, 100, 300, 500];
-  let savedR = 50; try { savedR = +localStorage.getItem('fx.pcRadius') || 50; } catch (e) { /* 무시 */ }
+  const RADII = [0, 10, 30, 50, 100, 300, 500];  // 0 = 선택 필지만
+  let savedR = 50; try { const v = localStorage.getItem('fx.pcRadius'); if (v != null) savedR = +v; } catch (e) { /* 무시 */ }
   const ST = { radius: RADII.includes(savedR) ? savedR : 50, map: null, bases: {}, base: null, hyb: null, sel: new Map(), cur: null, rows: [{ q: '', st: '' }], shape: null };
   const SEL_STYLE = { color: '#F2C230', weight: 3.5, fillColor: '#F2C230', fillOpacity: 0.22 };
   const CUR_STYLE = { color: '#FFFFFF', weight: 1.4, dashArray: '6 5', fill: false };
@@ -155,7 +155,7 @@
     }).join('');
     box.innerHTML = '<div class="pc-sel"><h4><span>선택한 필지 ' + ST.sel.size + '</span><span>Ctrl+클릭으로 추가</span></h4><table>' + rows +
       '<tfoot><tr><td>합계' + (all ? '' : ' (일부)') + '</td><td></td><td class="num">' + (sum / 10000).toFixed(4) + ' ha · ' + num(Math.round(sum * 0.3025)) + '평</td></tr></tfoot></table>' +
-      '<div class="pc-dxf"><label>선택 필지 + 반경<select id="pcRadius">' + RADII.map((r) => '<option value="' + r + '"' + (r === ST.radius ? ' selected' : '') + '>' + r + 'm</option>').join('') + '</select></label>' +
+      '<div class="pc-dxf"><label>범위<select id="pcRadius">' + RADII.map((r) => '<option value="' + r + '"' + (r === ST.radius ? ' selected' : '') + '>' + (r ? '반경 ' + r + 'm' : '선택 필지만') + '</option>').join('') + '</select></label>' +
       '<button class="primary narrow" type="button" id="pcDxf">DXF 내보내기</button></div></div>';
     $('#pcRadius').addEventListener('change', (e) => { ST.radius = +e.target.value; try { localStorage.setItem('fx.pcRadius', ST.radius); } catch (er) { /* 무시 */ } drawRadius(); });
     $('#pcDxf').addEventListener('click', exportDxf);
@@ -168,7 +168,7 @@
   // ---------- 선택 필지 + 반경 DXF ----------
   function drawRadius() {
     if (ST.ring) { ST.map.removeLayer(ST.ring); ST.ring = null; }
-    if (!ST.sel.size) return;
+    if (!ST.sel.size || !ST.radius) return;
     // 반경 미리보기: 선택 필지 꼭짓점마다 원 대신, 묶은 범위를 반경만큼 넓힌 점선 사각형 (대략)
     const b = ST.layer.getBounds(); const lat = b.getCenter().lat;
     const dy = ST.radius / 111320; const dx = ST.radius / (111320 * Math.cos(lat * Math.PI / 180));
@@ -184,7 +184,7 @@
       const blob = await r.blob(); const a = document.createElement('a');
       const cd = r.headers.get('content-disposition') || ''; const m = cd.match(/filename\*=utf-8''([^;]+)/i);
       a.href = URL.createObjectURL(blob); a.download = m ? decodeURIComponent(m[1]) : '필지.dxf'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      fx().toast('DXF 저장: 선택 ' + ST.sel.size + '필지 + 주변 ' + (r.headers.get('x-near-count') || '?') + '필지');
+      fx().toast('DXF 저장: 선택 ' + ST.sel.size + '필지' + (ST.radius ? ' + 주변 ' + (r.headers.get('x-near-count') || '?') + '필지' : ''));
     } catch (e) { fx().toast(e.message); }
     bt.disabled = false; bt.textContent = 'DXF 내보내기';
   }
