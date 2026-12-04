@@ -42,3 +42,12 @@ def test_limits():
         R.geojson((127.3, 38.1, 127.4, 38.2), 10, get)
     with pytest.raises(R.RiError, match="넓습니다"):
         R.geojson((126.0, 37.0, 128.0, 38.5), 12, get)
+
+
+def test_shared_border_drawn_once():
+    get, _ = fake()
+    g = R.geojson((127.31, 38.16, 127.34, 38.17), 13, get)
+    from shapely.geometry import shape
+    ln = shape(g["lines"])
+    # 두 칸(0.03°) 정사각형이 127.33 에서 맞닿음 → 합친 선 길이는 둘레 합보다 맞닿은 한 변(0.03)만큼 짧다
+    assert abs(ln.length - (0.03 * 8 - 0.03)) < 1e-6

@@ -99,17 +99,18 @@
       const z = Math.round(m.getZoom());
       if (z < 11) { clear(); note.textContent = '더 확대하면 보입니다'; return; }
       const view = m.getBounds();
-      if (ST.rline && ST.rbox && ST.rbox.contains(view) && (ST.rz >= 13) === (z >= 13)) return;
+      if (ST.rline && ST.rbox && ST.rbox.contains(view) && ST.rz === z) return;
       const b = view.pad(0.3); note.textContent = '불러오는 중';
       let g; try { g = await fx().api('/api/ri?w=' + b.getWest().toFixed(5) + '&s=' + b.getSouth().toFixed(5) + '&e=' + b.getEast().toFixed(5) + '&n=' + b.getNorth().toFixed(5) + '&z=' + z); }
       catch (e) { if (seq === ST.rseq) note.textContent = e.message; return; }
       if (seq !== ST.rseq || !ST.ri) return;
       clear(); ST.rbox = b; ST.rz = z;
       const grp = L.layerGroup();
-      L.geoJSON(g, { interactive: false, style: { color: '#6B4FA0', weight: z >= 13 ? 2.2 : 1.6, opacity: 0.9, dashArray: '8 4 2 4', fill: false } }).addTo(grp);
+      L.geoJSON(g.lines || g, { interactive: false, style: { color: '#FFFFFF', weight: z >= 14 ? 4 : 3, opacity: 1, dashArray: '12 8', lineCap: 'butt', fill: false } }).addTo(grp);
+      const fs = z >= 16 ? 38 : z >= 14 ? 32 : z >= 13 ? 26 : 20;  // 확대할수록 크게
       g.features.forEach((f) => {
         const [x, y] = f.properties.label;
-        L.marker([y, x], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'rilabel', iconSize: [0, 0], html: '<span>' + esc(f.properties.name || '') + '</span>' }) }).addTo(grp);
+        L.marker([y, x], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'rilabel', iconSize: [0, 0], html: '<span style="font-size:' + fs + 'px">' + esc(f.properties.name || '') + '</span>' }) }).addTo(grp);
       });
       ST.rline = grp.addTo(m); note.textContent = '';
     }, 250);

@@ -81,6 +81,16 @@ def _cell(cx: int, cy: int, get) -> list[dict]:
     return feats
 
 
+def _center(g):
+    """이름 붙일 자리: 가장 큰 조각 안에서 경계와 가장 먼 점 (눈으로 보는 '한가운데')."""
+    from shapely.ops import polylabel
+    part = max(getattr(g, "geoms", [g]), key=lambda x: x.area)
+    try:
+        return polylabel(part, tolerance=max(part.length / 2000, 0.00002))
+    except Exception:
+        return part.representative_point()
+
+
 def geojson(bounds: tuple[float, float, float, float], zoom: int, get=None) -> dict:
     """보이는 범위의 리 경계 FeatureCollection. 각 리에 이름과 이름 붙일 자리(label: [경도, 위도])."""
     from shapely.geometry import shape
@@ -112,7 +122,18 @@ def geojson(bounds: tuple[float, float, float, float], zoom: int, get=None) -> d
         g = shape(f["geometry"])
         if g.is_empty:
             continue
-        p = g.representative_point()
+        p = _center(g)
         feats.append({"type": "Feature", "geometry": f["geometry"],
                       "properties": {"code": f["code"], "name": f["name"], "full": f["full"], "label": [round(p.x, 6), round(p.y, 6)]}})
-    return {"type": "FeatureCollection", "features": feats}
+    # 경계선: 이웃 리와 맞닿은 선이 두 번 그려지면 점선이 겹쳐 실선처럼 보이므로 합쳐서 한 줄로
+    from shapely.geometry import mapping
+    from shapely.ops import linemerge, unary_union
+    shapes = [shape(f["geometry"]) for f in feats]
+    lines = unary_union([g.boundary for g in shapes]) if shapes else None
+    if lines is not None and not lines.is_empty:
+        try:
+            lines = linemerge(lines)
+        except Exception:
+            pass
+    return {"type": "FeatureCollection", "features": feats,
+            "lines": mapping(lines) if lines is not None and not lines.is_empty else None}

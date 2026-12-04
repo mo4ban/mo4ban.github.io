@@ -589,8 +589,9 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .pcri { margin-left: 6px; }
 .pcri.on { background: #6B4FA0; border-color: #6B4FA0; }
 .rilabel { background: none; border: 0; }
-.rilabel span { display: inline-block; transform: translate(-50%, -50%); white-space: nowrap; font-size: 12px; font-weight: 600; color: #fff;
-  text-shadow: 0 0 3px #4A2F80, 0 0 3px #4A2F80, 0 0 2px #000; pointer-events: none; }
+.rilabel span { display: inline-block; transform: translate(-50%, -50%); white-space: nowrap; font-size: 26px; font-weight: 800; color: #FFFFFF; line-height: 1;
+  letter-spacing: 0.04em; paint-order: stroke fill;
+  text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 6px rgba(0,0,0,0.9), 0 0 14px rgba(0,0,0,0.55); pointer-events: none; }
 .pccnote:empty { display: none; }
 .pccnote { font-size: 11px; color: #fff; background: rgba(20, 28, 24, .72); padding: 3px 8px; border-radius: 10px; }
 .pccnote.approx { background: #B45309; }

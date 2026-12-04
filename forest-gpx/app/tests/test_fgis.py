@@ -1,9 +1,16 @@
+import base64
+import io
 import json
+import urllib.parse
 
 import pytest
+from PIL import Image
 
 from boundary_mark import fgis as G
 from boundary_mark.crs import transformer
+
+LEFT, TOP = 1.3868861496770205e7, 4666869.2351654265  # 실제 산림청 지도 범위 (layers.json)
+A, B = (61, 145, 64), (52, 101, 164)                   # 수원함양 / 목재생산 색 (시험용)
 
 
 @pytest.fixture(autouse=True)
@@ -13,79 +20,94 @@ def fresh():
     G._state.clear()
 
 
-def fake_server(x0, y0, fields=("SMID", "MAIN_FNCTN", "SUB_FNCTN"), fail=False):
+def icon(c):
+    im = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    for x in range(2, 14):
+        for y in range(2, 14):
+            im.putpixel((x, y), (*c, 255))
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def fake_server(split_x, legend_in="legend", fail=False):
+    """split_x(지도 좌표) 서쪽은 A색, 동쪽은 B색인 가짜 산림청 지도."""
     calls = []
 
-    def fetch(url, body):
-        calls.append((url, body))
+    def fetch(url):
+        calls.append(url)
         if fail:
             raise G.FgisError("산림청 지도 서버에 연결하지 못했습니다: 막힘")
         if url.endswith("TB_FGDI_CNMP.json"):
-            return json.dumps({"name": "TB_FGDI_CNMP", "prjCoordSys": {"epsgCode": 5179}}).encode()
+            return json.dumps({"name": "TB_FGDI_CNMP", "prjCoordSys": {"epsgCode": 3857}}).encode()
         if url.endswith("/layers.json"):
-            return json.dumps([{"name": "TB_FGDI_CNMP", "subLayers": {"layers": [
-                {"name": "TB_FGDI_CNMP@FDMS", "datasetInfo": {"name": "TB_FGDI_CNMP"}}]}}]).encode()
-        assert "queryResults" in url and body["queryParameters"]["queryParams"][0]["name"] == "TB_FGDI_CNMP@FDMS"
-        assert body["geometry"]["type"] == "REGION"
-
-        def sq(a, b, c, d):
-            return {"type": "REGION", "parts": [5], "points": [{"x": a, "y": b}, {"x": c, "y": b}, {"x": c, "y": d}, {"x": a, "y": d}, {"x": a, "y": b}]}
-        feats = [{"fieldNames": list(fields), "fieldValues": ["1", "수원함양", "산림재해방지"], "geometry": sq(x0 - 500, y0 - 500, x0 + 70, y0 + 500)},
-                 {"fieldNames": list(fields), "fieldValues": ["2", "목재생산", "0"], "geometry": sq(x0 + 70, y0 - 500, x0 + 600, y0 + 500)}]
-        return json.dumps({"totalCount": 2, "recordsets": [{"datasetName": "TB_FGDI_CNMP@FDMS", "fields": list(fields), "features": feats}]}).encode()
+            lay = [{"queryable": False, "name": "TB_FGDI_CNMP", "bounds": {"left": LEFT, "top": TOP, "right": 1.46e7, "bottom": 3.9e6}}]
+            if legend_in == "layers":
+                lay[0]["theme"] = {"items": [{"caption": "수원함양", "style": {"fillForeColor": {"red": A[0], "green": A[1], "blue": A[2]}}},
+                                             {"unique": "목재생산", "style": {"fillForeColor": {"red": B[0], "green": B[1], "blue": B[2]}}}]}
+            return json.dumps(lay).encode()
+        if "/legend.json" in url:
+            if legend_in != "legend":
+                raise G.FgisError("산림청 지도 서버 응답 404: 없음")
+            return json.dumps({"layerLegends": [{"layerName": "TB_FGDI_CNMP", "legends": [
+                {"label": "수원함양", "imageData": icon(A), "contentType": "png"},
+                {"label": "목재생산", "imageData": icon(B), "contentType": "png"}]}]}).encode()
+        assert "/tileImage.png?" in url
+        q = dict(urllib.parse.parse_qsl(url.split("?", 1)[1]))
+        res = 0.0254 / (96 * float(q["scale"]))
+        x, y = int(q["x"]), int(q["y"])
+        im = Image.new("RGBA", (256, 256))
+        for c in range(256):
+            wx = LEFT + (x * 256 + c + 0.5) * res
+            col = (*A, 255) if wx < split_x else (*B, 255)
+            for r in range(256):
+                im.putpixel((c, r), col)
+        buf = io.BytesIO()
+        im.save(buf, "PNG")
+        return buf.getvalue()
     return fetch, calls
 
 
-def parcel(x0, y0):
-    back = transformer(5179, 4326)
-    pts = [back.transform(x, y) for x, y in ((x0, y0), (x0 + 100, y0), (x0 + 100, y0 + 100), (x0, y0 + 100), (x0, y0))]
-    return {"type": "Polygon", "coordinates": [pts]}
+def parcel_at(lon, lat, d=0.001):
+    return {"type": "Polygon", "coordinates": [[[lon - d, lat - d], [lon + d, lat - d], [lon + d, lat + d], [lon - d, lat + d], [lon - d, lat - d]]]}
 
 
-def test_lookup_from_server():
-    x0, y0 = 985000.0, 2016000.0
-    fetch, calls = fake_server(x0, y0)
-    r = G.lookup(parcel(x0, y0), fetch)
-    assert r == [{"main": "목재생산림", "sub": "", "pct": 30}, {"main": "수원함양림", "sub": "산지재해방지림", "pct": 70}][::-1]
-    G.lookup(parcel(x0, y0), fetch)
-    assert sum(1 for u, _ in calls if u.endswith("layers.json")) == 1  # 지도 정보는 한 번만
+@pytest.mark.parametrize("where", ["legend", "layers"])
+def test_lookup_reads_tile_colors(where):
+    lon, lat = 127.33, 38.16
+    t = transformer(4326, 3857)
+    x0, _ = t.transform(lon - 0.001, lat)
+    x1, _ = t.transform(lon + 0.001, lat)
+    split = x0 + (x1 - x0) * 0.7  # 필지 서쪽 70% 가 수원함양
+    fetch, calls = fake_server(split, where)
+    r = G.lookup(parcel_at(lon, lat), fetch)
+    assert [x["main"] for x in r] == ["수원함양림", "목재생산림"]
+    assert abs(r[0]["pct"] - 70) <= 2 and abs(r[1]["pct"] - 30) <= 2
+    n = len(calls)
+    G.lookup(parcel_at(lon, lat), fetch)
+    assert len(calls) == n  # 지도 정보·타일은 기억해 둔 것을 쓴다
+    # 타일 주소가 산림청 지도 화면과 같은 꼴 (14단계 scale 값이 화면 주소와 같아야 함)
+    assert abs(0.0254 / (96 * G.MERC0 / 2 ** 14) - 0.00002769163996099252) < 1e-15
 
 
-def test_hole_ring():
-    from shapely.geometry import Polygon
-    g = G._shape({"parts": [5, 5], "points": [{"x": x, "y": y} for x, y in [(0, 0), (10, 0), (10, 10), (0, 10), (0, 0), (2, 2), (4, 2), (4, 4), (2, 4), (2, 2)]]})
-    assert g.area == pytest.approx(96)
-    assert G._region(Polygon([(0, 0), (1, 0), (1, 1), (0, 0)]))["parts"] == [4]
+def test_no_legend_is_reported():
+    fetch, _ = fake_server(0, "none")
+    with pytest.raises(G.FgisError, match="범례"):
+        G.lookup(parcel_at(127.33, 38.16), fetch)
 
 
 def test_backoff_after_failure():
-    fetch, calls = fake_server(0, 0, fail=True)
+    fetch, calls = fake_server(0, fail=True)
     with pytest.raises(G.FgisError):
-        G.lookup(parcel(985000, 2016000), fetch)
-    assert G.lookup(parcel(985000, 2016000), fetch) is None  # 잠시 다시 묻지 않는다
+        G.lookup(parcel_at(127.33, 38.16), fetch)
+    assert G.lookup(parcel_at(127.33, 38.16), fetch) is None  # 잠시 다시 묻지 않는다
     assert len(calls) == 1
 
 
 def test_test_report():
-    fetch, _ = fake_server(0, 0, fail=True)
+    fetch, _ = fake_server(0, fail=True)
     rep = G.test(fetch=fetch)
     assert rep["ok"] is False and "실패" in rep["steps"][-1]
-
-
-def test_other_layer_list_shape_and_retry():
-    x0, y0 = 985000.0, 2016000.0
-    base, _ = fake_server(x0, y0)
-    tried = []
-
-    def fetch(url, body):
-        if url.endswith("/layers.json"):  # 다른 모양: 안쪽 깊이, 'subLayers' 없이
-            return json.dumps({"content": {"items": [{"title": "구분도", "detail": {"name": "TB_FGDI_CNMP@FGIS"}}, {"name": "배경"}]}}).encode()
-        if "queryResults" in url:
-            name = body["queryParameters"]["queryParams"][0]["name"]
-            tried.append(name)
-            if name != "TB_FGDI_CNMP@FDMS":
-                return json.dumps({"succeed": False, "error": {"code": 400, "errorMsg": "layer not found"}}).encode()
-        return base(url, body)
-    r = G.lookup(parcel(x0, y0), fetch)
-    assert r and r[0]["main"] == "수원함양림"
-    assert tried[0] == "TB_FGDI_CNMP@FGIS" and G._state["layer"] == "TB_FGDI_CNMP@FDMS"
+    fetch, _ = fake_server(1e9)  # 전부 수원함양
+    rep = G.test(fetch=fetch)
+    assert rep["ok"] and rep["result"][0]["main"] == "수원함양림" and any("범례" in s for s in rep["steps"])
