@@ -276,6 +276,11 @@ def export_dxf(parcels: list[dict], radius: float, fetch_near=None) -> tuple[byt
     doc.header["$INSUNITS"] = 6  # m
     for name, color in DXF_LAYERS.items():
         doc.layers.add(name, color=color)
+    # 글꼴: 굴림체 (윈도우 gulim.ttc 안의 GulimChe). Standard 도 굴림체로 해 두어 새로 쓰는 글자도 같게
+    for name in ("Standard", "굴림체"):
+        st = doc.styles.get(name) if name in doc.styles else doc.styles.new(name)
+        st.dxf.font = "gulim.ttc"
+        st.set_extended_font_data(family="굴림체")
     msp = doc.modelspace()
     th = max(1.0, min(4.0, (radius or 50) / 25))
 
@@ -287,7 +292,7 @@ def export_dxf(parcels: list[dict], radius: float, fetch_near=None) -> tuple[byt
     def label(g, text):
         if text:
             pt = g.representative_point()
-            msp.add_text(text, height=th, dxfattribs={"layer": "지번", "style": "Standard"}).set_placement(
+            msp.add_text(text, height=th, dxfattribs={"layer": "지번", "style": "굴림체"}).set_placement(
                 (pt.x, pt.y), align=ezdxf.enums.TextEntityAlignment.MIDDLE_CENTER)
 
     for p, g in sel:

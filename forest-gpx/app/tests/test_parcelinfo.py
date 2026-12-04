@@ -129,6 +129,10 @@ def test_export_dxf(tmp_path):
     assert len(msp.query('LWPOLYLINE[layer=="주변필지"]')) == 1
     assert len(msp.query('LWPOLYLINE[layer=="반경"]')) == 1
     assert sorted(e.dxf.text for e in msp.query("TEXT")) == ["13", "산12"]
+    assert all(e.dxf.style == "굴림체" for e in msp.query("TEXT"))
+    st = doc.styles.get("굴림체")
+    assert st.dxf.font == "gulim.ttc" and st.get_extended_font_data()[0] == "굴림체"
+    assert doc.styles.get("Standard").dxf.font == "gulim.ttc"
     pts = msp.query('LWPOLYLINE[layer=="선택필지"]')[0].get_points("xy")
     assert pts[0] == pytest.approx((x0, y0), abs=0.01)
 
