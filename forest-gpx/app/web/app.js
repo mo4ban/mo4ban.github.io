@@ -538,7 +538,7 @@
   // 국민건강·국민연금·노인장기요양보험료, 산업안전보건관리비는 원설계금액 그대로. 끝수는 이윤으로 맞춘다.
   const COST_FIXED = ['건강보험', '국민연금', '노인장기요양', '산업안전보건관리비', '안전관리비'];
   const COST_RATE = [['간접재료', 'dm'], ['간접노무', 'dl'], ['산업재해', 'L'], ['산재', 'L'], ['고용보험', 'L'], ['석면', 'L'], ['임금채권', 'L'],
-    ['퇴직공제', 'dl'], ['기타경비', 'ML'], ['기타법정', 'ML'], ['환경보전', 'ML']];
+    ['퇴직공제', 'dl'], ['기타경비', 'ML'], ['기타법정', 'ML'], ['환경보전', 'D|ML'], ['보증서', 'D|dE|ML'], ['보증수수료', 'D|dE|ML']];
   const sig3 = (x) => (x <= 0 ? 0 : Number(x.toPrecision(3)));
   function costRole(l) {
     if (l.kind === 'overhead') return ['rate', 'MLE'];
@@ -550,7 +550,8 @@
   function costBase(items, roles, amt, base) {
     const t = (k) => items.reduce((a, l, i) => a + (l.kind === k ? amt[i] : 0), 0);
     const d = (k) => items.reduce((a, l, i) => a + (l.kind === k && roles[i][0] === 'direct' ? amt[i] : 0), 0);
-    return { dm: () => d('material'), dl: () => d('labor'), L: () => t('labor'), ML: () => t('material') + t('labor'),
+    return { dm: () => d('material'), dl: () => d('labor'), dE: () => d('expense'), D: () => t('material') + d('labor') + d('expense'),
+      L: () => t('labor'), ML: () => t('material') + t('labor'),
       MLE: () => t('material') + t('labor') + t('expense'), LEO: () => t('labor') + t('expense') + t('overhead') }[base]();
   }
   function costRecalc(items, roles, rates, direct) {
@@ -564,8 +565,9 @@
     return { amt, sup: amt.reduce((a, x) => a + x, 0) };
   }
   function costPlan(items) {
-    const roles = items.map(costRole); const rates = items.map(() => 0); const d = items.map((l) => l.amount);
-    for (let n = 0; n <= items.length; n++) {
+    const r0 = items.map(costRole); const alts = r0.map(([, b]) => (b || '').split('|').slice(1));
+    const roles = r0.map(([r, b]) => [r, b ? b.split('|')[0] : b]); const rates = items.map(() => 0); const d = items.map((l) => l.amount);
+    for (let n = 0; n <= items.length * 4; n++) {
       roles.forEach(([role, base], i) => {
         if (role !== 'rate') return;
         const b = costBase(items, roles, d, base);
@@ -575,7 +577,7 @@
       const { amt } = costRecalc(items, roles, rates, d);
       const bad = roles.map((r, i) => (r[0] === 'rate' && Math.abs(amt[i] - items[i].amount) > 1 ? i : -1)).filter((i) => i >= 0);
       if (!bad.length) break;
-      bad.forEach((i) => { roles[i] = ['direct', null]; rates[i] = 0; });
+      bad.forEach((i) => { if (alts[i].length) roles[i] = ['rate', alts[i].shift()]; else { roles[i] = ['direct', null]; rates[i] = 0; } });
     }
     return { roles, rates };
   }
@@ -727,7 +729,8 @@
     if (!items.length || !sh.totals) return '';
     const { roles } = costPlan(items);
     const direct = { material: 0, labor: 0, expense: 0 }; const lines = { material: [], labor: [], expense: [] };
-    items.forEach((l, i) => { if (roles[i][0] === 'direct' && direct[l.kind] != null) { direct[l.kind] += l.amount; lines[l.kind].push(l); } });
+    // 내역서에서 오는 것만: 직접비 중 요율·고정 항목(환경보전비·보증서 수수료·보험료 등)은 이름으로도 뺀다
+    items.forEach((l, i) => { if (roles[i][0] === 'direct' && costRole(l)[0] === 'direct' && direct[l.kind] != null) { direct[l.kind] += l.amount; lines[l.kind].push(l); } });
     const names = { labor: '노무비', material: '재료비', expense: '경비' };
     const parts = Object.keys(names).filter((k) => sh.totals[k] != null && (sh.totals[k] || direct[k]));
     if (!parts.length) return '';
@@ -754,7 +757,7 @@
           others.map((x) => row('　' + esc(x.sheet.split(':').pop()) + (Math.abs(Math.round(x.totals[k]) - Math.abs(d)) <= 1 ? ' <span class="chk ok">차이와 같음</span>' : ''), won(x.totals[k]) + '원')).join('') +
           (others.length > 1 && Math.abs(sumOthers - Math.abs(d)) <= 1 ? row('　다른 시트 합계 <span class="chk ok">차이와 같음</span>', won(sumOthers) + '원') : '') : '') +
         '</tbody></table>' +
-        (k === 'expense' ? '<p class="also">보험료·기타경비처럼 요율로 계산하는 경비는 내역서에 없어서 대조에서 뺍니다.</p>' : '') + '</div>';
+        (k === 'expense' ? '<p class="also">보험료·기타경비·환경보전비·지급보증서 수수료처럼 원가계산서에서 요율로 계산하는 경비는 내역서에 없어서 대조에서 뺍니다.</p>' : '') + '</div>';
     }
     return '<div class="billcheck"><b>원가계산서 대조</b>' + chips.join('') + '</div>' + detail;
   }

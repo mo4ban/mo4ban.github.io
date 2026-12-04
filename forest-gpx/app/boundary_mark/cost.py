@@ -38,10 +38,12 @@ def award_ratio(book: DesignBook, award_amount: int | None = None, award_rate: f
 # 국민건강·국민연금·노인장기요양보험료, 산업안전보건관리비는 원설계금액 그대로 (사용자 지시, 착수계와 같음).
 # 낙찰금액이 있으면 총원가 + 부가세 = 낙찰금액 이 되도록 k 를 찾고, 남는 끝수는 이윤으로 맞춘다.
 FIXED_WORDS = ("건강보험", "국민연금", "노인장기요양", "산업안전보건관리비", "안전관리비")
-# (항목 이름에 들어간 말, 계산 바탕)  M=재료비 L=노무비 E=경비 O=일반관리비, dm/dl = 직접재료비/직접노무비
+# (항목 이름에 들어간 말, 계산 바탕)  M=재료비 L=노무비 E=경비 O=일반관리비, dm/dl/dE = 직접재료비/직접노무비/산출경비
+# D = 재료비 + 직접노무비 + 산출경비(기계경비·운반비 등 내역서에서 나온 경비) — 환경보전비·지급보증서 발급수수료의 바탕.
+# 바탕이 여러 개('D|ML')면 설계서 금액이 맞게 나오는 첫 바탕을 쓴다.
 RATE_RULES = (("간접재료", "dm"), ("간접노무", "dl"), ("산업재해", "L"), ("산재", "L"), ("고용보험", "L"),
               ("석면", "L"), ("임금채권", "L"), ("퇴직공제", "dl"), ("기타경비", "ML"), ("기타법정", "ML"),
-              ("환경보전", "ML"))
+              ("환경보전", "D|ML"), ("보증서", "D|dE|ML"), ("보증수수료", "D|dE|ML"))
 
 
 def _sig3(x: float) -> float:
@@ -85,7 +87,8 @@ def _recalc(items: list, roles: list, rates: list, direct: list[float]) -> tuple
             if l.kind not in stage or roles[i][0] != "rate":
                 continue
             base = roles[i][1]
-            b = {"dm": dsum("material"), "dl": dsum("labor"), "L": total("labor"),
+            b = {"dm": dsum("material"), "dl": dsum("labor"), "dE": dsum("expense"), "L": total("labor"),
+                 "D": total("material") + dsum("labor") + dsum("expense"),
                  "ML": total("material") + total("labor"),
                  "MLE": total("material") + total("labor") + total("expense"),
                  "LEO": total("labor") + total("expense") + total("overhead")}[base]
@@ -96,16 +99,19 @@ def _recalc(items: list, roles: list, rates: list, direct: list[float]) -> tuple
 def _plan(items: list):
     """항목마다 역할(직접비/고정/요율)과 설계서에서 거꾸로 구한 요율. 설계서를 다시 계산해 안 맞는 항목은 직접비처럼 비율로."""
     roles = [_role(l) for l in items]
+    alts = [(b or "").split("|")[1:] for _, b in roles]  # 맞지 않으면 다음에 해 볼 바탕
+    roles = [(r, b.split("|")[0] if b else b) for r, b in roles]
     rates = [0.0] * len(items)
     d_amt = [l.amount for l in items]
 
     def base_of(base, amt):
         t = lambda k: sum(amt[i] for i, l in enumerate(items) if l.kind == k)  # noqa: E731
         d = lambda k: sum(amt[i] for i, l in enumerate(items) if l.kind == k and roles[i][0] == "direct")  # noqa: E731
-        return {"dm": d("material"), "dl": d("labor"), "L": t("labor"), "ML": t("material") + t("labor"),
+        return {"dm": d("material"), "dl": d("labor"), "dE": d("expense"), "D": t("material") + d("labor") + d("expense"),
+                "L": t("labor"), "ML": t("material") + t("labor"),
                 "MLE": t("material") + t("labor") + t("expense"), "LEO": t("labor") + t("expense") + t("overhead")}[base]
     # 요율 구하기 → 설계 금액 그대로 넣어 다시 계산 → 1원 넘게 다른 항목은 요율 대신 비율(직접비)로 바꾸고 요율을 처음부터 다시
-    for _ in range(len(items) + 1):
+    for _ in range(len(items) * 4 + 1):
         for i, (role, base) in enumerate(roles):
             if role != "rate":
                 continue
@@ -120,8 +126,11 @@ def _plan(items: list):
         if not bad:
             break
         for i in bad:
-            roles[i] = ("direct", None)
-            rates[i] = 0.0
+            if alts[i]:
+                roles[i] = ("rate", alts[i].pop(0))
+            else:
+                roles[i] = ("direct", None)
+                rates[i] = 0.0
     return roles, rates
 
 

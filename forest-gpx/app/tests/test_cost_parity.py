@@ -44,3 +44,18 @@ def test_js_matches_python_rate_only():
     assert js["amts"] == [r["applied"] for r in res["rows"]]
     assert js["vat"] == res["vat_applied"]
     assert js["warn"] == res["warning"] == ""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node 없음")
+def test_js_matches_python_with_env_and_guarantee_fee():
+    import math
+    from boundary_mark.designbook import CostLine as C
+    book = galmal()
+    base = 7_986_016 + 48_411_768 + 290_994
+    i = next(n for n, l in enumerate(book.cost) if l.label == "기타경비") + 1
+    book.cost[i:i] = [C("환경보전비", math.floor(base * 0.005), "expense"),
+                      C("건설기계대여금지급보증서", math.floor(base * 0.0017), "expense")]
+    ratio = award_ratio(book, 90_811_000)[0]
+    res = analyze(book, ratio, {}, 90_811_000)
+    js = _js(book, 90_811_000)
+    assert js["amts"] == [r["applied"] for r in res["rows"]]

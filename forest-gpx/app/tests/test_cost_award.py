@@ -4,6 +4,7 @@
 직접비만 0.89636923 배로 줄이고 나머지는 설계서 요율로 다시 계산, 국민건강·국민연금·노인장기요양보험료와
 산업안전보건관리비는 원설계금액 그대로, 총원가 82,555,455 + 부가세 8,255,545 = 90,811,000.
 """
+import math
 from boundary_mark.cost import analyze, award_ratio
 from boundary_mark.designbook import CostLine as C, DesignBook, parse_cost
 
@@ -96,3 +97,18 @@ def test_warns_when_award_out_of_range():
     res = analyze(book, award_ratio(book, 1_000_000)[0], {}, 1_000_000)
     assert res["warning"] and res["contract_applied"] == 1_000_000
     assert not analyze(book, award_ratio(book, 90_811_000)[0], {}, 90_811_000)["warning"]
+
+
+def test_env_and_guarantee_fee_are_rates_on_direct_cost():
+    """환경보전비·건설기계대여금 지급보증서 발급수수료 = (재료비 + 직접노무비 + 산출경비) × 요율 — 내역서에 없는 요율 항목."""
+    from boundary_mark.cost import _plan
+    book = galmal()
+    base = 7_986_016 + 48_411_768 + 290_994
+    items = [l for l in book.cost if l.kind != "vat"]
+    i = next(n for n, l in enumerate(items) if l.label == "기타경비") + 1
+    items[i:i] = [C("환경보전비", math.floor(base * 0.005), "expense"),
+                  C("건설기계대여금지급보증서발급수수료", math.floor(base * 0.0017), "expense")]
+    roles, rates = _plan(items)
+    got = {l.label: (r, rt) for l, r, rt in zip(items, roles, rates)}
+    assert got["환경보전비"] == (("rate", "D"), 0.005)
+    assert got["건설기계대여금지급보증서발급수수료"] == (("rate", "D"), 0.0017)
