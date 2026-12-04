@@ -347,13 +347,21 @@ def _get_con():
         return _cache["con"], _cache["meta"]
 
 
+NODATA_M = 1000  # 필지 둘레 이 거리 안에 구분도 도형이 하나도 없으면 '자료 없는 지역'(접경지역 등 공개에서 빠진 곳)
+
+
 def lookup(geometry: dict | None) -> list[dict] | None:
     """필지 경계(경위도 GeoJSON) → [{main, sub, pct}] (겹친 면적 큰 순). 자료가 없으면 None."""
+    return lookup_ex(geometry)[0]
+
+
+def lookup_ex(geometry: dict | None) -> tuple[list[dict] | None, bool]:
+    """(lookup 결과, 자료 없는 지역인지). 겹치는 도형이 없고 둘레 NODATA_M 안에도 없으면 True."""
     if not geometry:
-        return None
+        return None, False
     con, meta = _get_con()
     if con is None:
-        return None
+        return None, False
     from shapely import wkb
     from shapely.geometry import shape
     from shapely.ops import transform
@@ -374,9 +382,15 @@ def lookup(geometry: dict | None) -> list[dict] | None:
         a = z.intersection(g).area if z.intersects(g) else 0
         if a > 0:
             area[(main, sub)] = area.get((main, sub), 0) + a
+    if not area:
+        d = NODATA_M
+        with _lock:
+            near = con.execute("SELECT 1 FROM idx WHERE minx <= ? AND maxx >= ? AND miny <= ? AND maxy >= ? LIMIT 1",
+                               (x1 + d, x0 - d, y1 + d, y0 - d)).fetchone()
+        return [], near is None
     tot = g.area or 1
     out = [{"main": m, "sub": s, "pct": round(a / tot * 100)} for (m, s), a in sorted(area.items(), key=lambda kv: -kv[1])]
-    return [o for o in out if o["pct"] >= 1] or out[:1]
+    return [o for o in out if o["pct"] >= 1] or out[:1], False
 
 
 def status(db: Path | None = None) -> dict:

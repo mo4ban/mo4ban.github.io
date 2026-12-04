@@ -143,7 +143,8 @@
   function ffText(list) { return (list || []).map((f) => f.main + (f.pct < 100 ? ' ' + f.pct + '%' : '') + (f.sub ? ' (부: ' + f.sub + ')' : '')).join(', '); }
   function ffHtml(p) {
     if (p.forest_fn === null || p.forest_fn === undefined) return ST.ff && !ST.ff.ready ? '<button type="button" class="linkbtn" data-ffopen>자료 넣기</button>' : '';
-    if (!p.forest_fn.length) return '<span class="wait">해당 없음</span>';
+    if (p.forest_fn_nodata) return '<span class="wait" title="산림기능구분도 파일에 이 지역 도형이 없습니다. 접경지역 등 공개 자료에서 빠진 곳일 수 있습니다.">구분도 자료 없는 지역</span>';
+    if (!p.forest_fn.length) return '<span class="wait" title="둘레에는 구분도 도형이 있지만 이 필지와 겹치는 도형은 없습니다.">해당 없음</span>';
     return p.forest_fn.map((f) => '<span class="pchip ff">' + esc(f.main) + (f.pct < 100 ? ' ' + f.pct + '%' : '') + '</span>' + (f.sub ? '<small> 부: ' + esc(f.sub) + '</small>' : '')).join('<br>');
   }
   async function ffRefresh() {
@@ -388,7 +389,7 @@
       await Promise.all([...ST.sel.keys()].map(loadDetail));
       await new Promise((res) => { const t = setInterval(() => { if (![...ST.sel.values()].some((x) => x.loading)) { clearInterval(t); res(); } }, 100); });
       const parcels = [...ST.sel.values()].map(({ info: p }) => ({ name: shortName(p), pnu: p.pnu, addr: p.addr, zipcode: p.zipcode, jimok: p.jimok,
-        area: p.area, forest: p.forest, forest_fn: p.forest_fn, owner: p.owner, failed: p.failed }));
+        area: p.area, forest: p.forest, forest_fn: p.forest_fn, forest_fn_nodata: p.forest_fn_nodata, owner: p.owner, failed: p.failed }));
       await download('/api/parcel/xlsx', { parcels }, '필지정보.xlsx');
     } catch (e) { fx().toast(e.message); }
     bt.disabled = false;

@@ -170,8 +170,8 @@ def build(feature: dict, raw: dict, lon: float, lat: float) -> dict:
     if info["area"] is None and info["geometry"]:
         info["area"] = _geom_area(info["geometry"])
     try:  # PC 에 넣어 둔 산림기능구분도 (없으면 None)
-        from .forestfn import lookup
-        info["forest_fn"] = lookup(info["geometry"])
+        from .forestfn import lookup_ex
+        info["forest_fn"], info["forest_fn_nodata"] = lookup_ex(info["geometry"])
     except Exception as e:
         info["forest_fn"] = None
         info["failed"].append("산림기능")
@@ -384,6 +384,9 @@ XLSX_COLS = ("순번", "필지", "주소", "우편번호", "지목", "면적(㎡
 OWN_COL = XLSX_COLS.index("소유구분") + 1
 
 
+FF_NODATA = "구분도 자료 없는 지역"
+
+
 def ff_text(list_) -> str:
     """[{main, sub, pct}] → '수원함양림 70% (부: 산지재해방지림), 산지재해방지림 30%'."""
     return ", ".join(f["main"] + (f" {f['pct']}%" if f.get("pct", 100) < 100 else "") + (f" (부: {f['sub']})" if f.get("sub") else "")
@@ -447,7 +450,7 @@ def export_xlsx(parcels: list[dict]) -> bytes:
         own = o.get("kind", "") or ("조회 실패" if "토지소유" in (p.get("failed") or []) else "")
         vals = [i, p.get("name") or p.get("jibun", ""), p.get("addr", ""), p.get("zipcode", ""), p.get("jimok", ""),
                 a.get("m2"), float(a["ha"]) if a.get("ha") else None, a.get("pyeong"), a.get("src", ""),
-                ff_text(p.get("forest_fn")), ", ".join(p.get("forest") or []), own, o.get("agency", ""), p.get("pnu", "")]
+                FF_NODATA if p.get("forest_fn_nodata") else ff_text(p.get("forest_fn")), ", ".join(p.get("forest") or []), own, o.get("agency", ""), p.get("pnu", "")]
         r = H + i
         fill = PatternFill("solid", fgColor=STRIPE) if i % 2 == 0 else None
         for c, v in enumerate(vals, 1):

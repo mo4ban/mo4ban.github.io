@@ -66,6 +66,9 @@ def test_import_and_lookup(tmp_path, db, nested):
     assert st["fields"][0]["main"] == "FRFNC_NM" and st["fields"][0]["sub"] == "SUB_FNC"
     r = F.lookup(parcel(x0, y0))
     assert r == [{"main": "수원함양림", "sub": "산지재해방지림", "pct": 70}, {"main": "산지재해방지림", "sub": "", "pct": 30}]
+    assert F.lookup_ex(parcel(x0, y0))[1] is False
+    assert F.lookup_ex(parcel(x0 + 1000, y0)) == ([], False)   # 겹치는 건 없지만 둘레에 자료 있음 → '해당 없음'
+    assert F.lookup_ex(parcel(x0 - 3000, y0)) == ([], True)    # 1km 안에 도형 하나 없음 → '자료 없는 지역'
 
 
 def test_no_data(db):
