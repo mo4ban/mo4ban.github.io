@@ -726,19 +726,37 @@
     const items = state.design.book.cost.filter((l) => KINDS.includes(l.kind));
     if (!items.length || !sh.totals) return '';
     const { roles } = costPlan(items);
-    const direct = { material: 0, labor: 0, expense: 0 };
-    items.forEach((l, i) => { if (roles[i][0] === 'direct' && direct[l.kind] != null) direct[l.kind] += l.amount; });
+    const direct = { material: 0, labor: 0, expense: 0 }; const lines = { material: [], labor: [], expense: [] };
+    items.forEach((l, i) => { if (roles[i][0] === 'direct' && direct[l.kind] != null) { direct[l.kind] += l.amount; lines[l.kind].push(l); } });
     const names = { labor: '노무비', material: '재료비', expense: '경비' };
     const parts = Object.keys(names).filter((k) => sh.totals[k] != null && (sh.totals[k] || direct[k]));
     if (!parts.length) return '';
-    let bad = 0;
+    const diff = (k) => Math.round(sh.totals[k] || 0) - Math.round(direct[k]);
+    const open = parts.includes(state.billCheckOpen) ? state.billCheckOpen : null;
     const chips = parts.map((k) => {
-      const d = Math.round(sh.totals[k] || 0) - Math.round(direct[k]);
-      if (Math.abs(d) > 1) bad++;
-      return '<span class="chk ' + (Math.abs(d) > 1 ? 'no' : 'ok') + '" title="내역서 ' + won(sh.totals[k]) + '원 / 원가계산서 직접비 ' + won(direct[k]) + '원">' + names[k] +
-        (Math.abs(d) > 1 ? ' 차이 ' + (d > 0 ? '+' : '') + won(d) + '원' : ' 일치') + '</span>';
+      const d = diff(k); const no = Math.abs(d) > 1;
+      return '<button type="button" class="chk ' + (no ? 'no' : 'ok') + '" data-chk="' + k + '" aria-expanded="' + (open === k) + '">' + names[k] +
+        (no ? ' 차이 ' + (d > 0 ? '+' : '') + won(d) + '원' : ' 일치') + '</button>';
     });
-    return '<div class="billcheck"><b>원가계산서 대조</b>' + chips.join('') + (bad ? '<em>이 시트가 사업 일부만 담았거나 설계서 값이 다를 수 있음</em>' : '') + '</div>';
+    let detail = '';
+    if (open) {
+      const k = open; const d = diff(k);
+      // 다른 내역서 시트에 같은 종류 금액이 있으면 함께 (차이와 같은 시트는 표시)
+      const others = state.bill.sheets.filter((x) => x !== sh && x.totals && x.totals[k]);
+      const sumOthers = others.reduce((a, x) => a + Math.round(x.totals[k]), 0);
+      const row = (a, b, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + a + '</td><td class="num">' + b + '</td></tr>';
+      detail = '<div class="chkdetail"><table><tbody>' +
+        row('<b>원가계산서 ' + names[k] + ' (직접비)</b>', '<b>' + won(direct[k]) + '원</b>') +
+        lines[k].map((l) => row('　' + esc(l.label), won(l.amount) + '원')).join('') +
+        row('<b>내역서 "' + esc(sh.sheet.split(':').pop()) + '" ' + names[k] + '</b>', '<b>' + won(sh.totals[k]) + '원</b>') +
+        row('<b>차이</b> (내역서 − 원가계산서)', '<b>' + (d > 0 ? '+' : '') + won(d) + '원</b>', Math.abs(d) > 1 ? 'bad' : 'good') +
+        (others.length && Math.abs(d) > 1 ? row('<b>다른 내역서 시트의 ' + names[k] + '</b>', '') +
+          others.map((x) => row('　' + esc(x.sheet.split(':').pop()) + (Math.abs(Math.round(x.totals[k]) - Math.abs(d)) <= 1 ? ' <span class="chk ok">차이와 같음</span>' : ''), won(x.totals[k]) + '원')).join('') +
+          (others.length > 1 && Math.abs(sumOthers - Math.abs(d)) <= 1 ? row('　다른 시트 합계 <span class="chk ok">차이와 같음</span>', won(sumOthers) + '원') : '') : '') +
+        '</tbody></table>' +
+        (k === 'expense' ? '<p class="also">보험료·기타경비처럼 요율로 계산하는 경비는 내역서에 없어서 대조에서 뺍니다.</p>' : '') + '</div>';
+    }
+    return '<div class="billcheck"><b>원가계산서 대조</b>' + chips.join('') + '</div>' + detail;
   }
   // 내역서 노무비 투입률 = 원가계산서 직접노무비 투입률 (한쪽에서 바꾸면 다른 쪽도 같은 값)
   function laborLine() { const ls = state.design.book.cost.filter((l) => l.kind === 'labor'); return ls.find((l) => l.label.includes('직접')) || ls[0] || null; }
@@ -819,6 +837,7 @@
     bindCostTabs();
     saveDesignState();
     const sel = $('#billSheet'); if (sel) sel.addEventListener('change', () => { state.billSheet = sel.value; renderBill(); });
+    acontent.querySelectorAll('[data-chk]').forEach((bt) => bt.addEventListener('click', () => { state.billCheckOpen = state.billCheckOpen === bt.dataset.chk ? null : bt.dataset.chk; renderBill(); }));
     acontent.querySelectorAll('[data-raw]').forEach((bt) => bt.addEventListener('click', () => { state.billRaw = bt.dataset.raw === '1'; renderBill(); }));
     const billLab = () => {  // 투입 칸·카드만 새 값으로 (적고 있는 칸은 그대로)
       const p = billLaborPct();
