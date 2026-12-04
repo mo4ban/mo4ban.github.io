@@ -86,3 +86,19 @@ def test_applied_floor_and_export(tmp_path):
     vals = [[c.value for c in r] for r in ws.iter_rows(min_row=5)]
     assert vals[0][7] == applied(93_820_839, k)
     assert vals[2][6] == applied(3_000_000, k)
+
+
+def test_labor_pct_shared_with_cost_sheet(tmp_path):
+    from boundary_mark.billsheet import labor_label, labor_pct
+    book = galmal()
+    assert labor_label(book.cost) == "직접노무비"
+    assert labor_pct(book.cost, {"labor": 85}) == 85
+    assert labor_pct(book.cost, {"labor": 85, "직접노무비": 80}) == 80
+    ratio, note = award_ratio(book, 90_811_000)
+    res = analyze(book, ratio, {"labor": 85, "직접노무비": 90}, 90_811_000)
+    out = export_xlsx(book, res, note, tmp_path / "x.xlsx", bill=bills([("설계내역서", NAEYEOK)]))
+    ws = openpyxl.load_workbook(out)["낙찰적용_설계내역서"]
+    assert ws.cell(3, 11).value == "투입 노무비 (90%)"
+    k = res["direct_ratio"]
+    assert ws.cell(5, 11).value == applied(80_000_000, k) * 90 // 100
+    assert bills([("설계내역서", NAEYEOK)])["sheets"][0]["totals"]["labor"] == 80_000_000

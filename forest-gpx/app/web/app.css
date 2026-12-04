@@ -511,3 +511,6 @@ a.card:active { transform: scale(0.99); }
 .bill tr.sec td { font-weight: 600; background: var(--paper-2); }
 .bill tr.sub td { font-weight: 600; border-top: 1px solid var(--rule); }
 .bill tr.govt td { color: var(--ink-2); }
+.billbar .labpct { min-width: 0; width: 140px; flex: 0 0 140px; margin-left: auto; }
+.billbar .labpct input { width: 100%; }
+.bill td.spend, .bill th.spend { color: var(--pine); }

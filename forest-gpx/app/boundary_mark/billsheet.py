@@ -193,15 +193,17 @@ def _rank(name: str) -> int:
     return 3
 
 
-def _total(b: dict) -> int:
-    subs = [r for r in b["rows"] if r["type"] == "sub" and r["money"]["total"]["amount"]]
+def _total(b: dict, key: str = "total") -> int:
+    if not any(g["key"] == key for g in b["groups"]):
+        return 0
+    subs = [r for r in b["rows"] if r["type"] == "sub" and r["money"][key]["amount"] is not None]
     tot = [r for r in subs if re.match(r"^(총계|합계|총합계)$", _t(r["label"]))]
     grand = [r for r in tot if _t(r["label"]) in ("총계", "총합계")]
     if grand:
-        return grand[0]["money"]["total"]["amount"]
+        return grand[0]["money"][key]["amount"]
     if tot:  # 사업마다 합계가 따로 있으면 더한다
-        return sum(r["money"]["total"]["amount"] for r in tot)
-    items = [r["money"]["total"]["amount"] or 0 for r in b["rows"] if r["type"] == "item" and not r["govt"]]
+        return sum(r["money"][key]["amount"] for r in tot)
+    items = [r["money"][key]["amount"] or 0 for r in b["rows"] if r["type"] == "item" and not r["govt"]]
     return sum(items)
 
 
@@ -220,6 +222,7 @@ def bills(sheets) -> dict:
             continue
         b["sheet"] = nm
         b["total"] = _total(b)
+        b["totals"] = {g["key"]: _total(b, g["key"]) for g in b["groups"]}
         if not b["total"]:
             continue
         found.append(b)
@@ -232,3 +235,16 @@ def applied(v, k: float):
     if v is None or isinstance(v, str):
         return v
     return math.floor(v * k)  # 원가계산서 직접비와 같은 방식
+
+
+def labor_label(cost_lines) -> str | None:
+    """내역서 노무비에 해당하는 원가계산서 항목 (직접노무비). 투입률을 원가계산서와 같이 쓴다."""
+    labor = [l.label for l in cost_lines if l.kind == "labor"]
+    return next((x for x in labor if "직접" in x), labor[0] if labor else None)
+
+
+def labor_pct(cost_lines, use: dict) -> float:
+    lab = labor_label(cost_lines)
+    if lab and lab in use:
+        return float(use[lab])
+    return float(use.get("labor", 100.0))

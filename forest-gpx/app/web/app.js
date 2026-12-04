@@ -688,6 +688,10 @@
     catch (e) { state.bill = { error: e.message, sheets: [] }; }
     if (state.atab === 'cost' && state.ctab === 'bill' && !$('#view-analysis').hidden) renderBill();
   }
+  // 내역서 노무비 투입률 = 원가계산서 직접노무비 투입률 (한쪽에서 바꾸면 다른 쪽도 같은 값)
+  function laborLine() { const ls = state.design.book.cost.filter((l) => l.kind === 'labor'); return ls.find((l) => l.label.includes('직접')) || ls[0] || null; }
+  function billLaborPct() { const l = laborLine(); return l ? pctFor(l) : Number(state.use.labor ?? (state.fallback || {}).labor ?? 100); }
+  function setBillLaborPct(v) { const l = laborLine(); state.use[l ? l.label : 'labor'] = v; }
   function renderBill() {
     if (!state.bill) { acontent.innerHTML = costTabs() + '<p class="also">설계서에서 내역서를 읽는 중입니다.</p>'; bindCostTabs(); loadBill(); return; }
     const B = state.bill;
@@ -703,9 +707,13 @@
     // 단가가 한 줄도 없는 묶음은 금액 칸만
     const groups = sh.groups.map((g) => Object.assign({}, g, { unit: g.unit && sh.rows.some((r) => r.money && r.money[g.key] && r.money[g.key].unit != null) }));
     groups.forEach((g) => {
-      if (g.unit) { head1 += '<th colspan="2" class="num">' + esc(g.name) + '</th>'; head2 += '<th class="num">단가</th><th class="num">금액</th>'; }
-      else { head1 += '<th rowspan="2" class="num">' + esc(g.name) + '</th>'; }
+      const lab = g.key === 'labor';
+      if (g.unit || lab) {
+        head1 += '<th colspan="' + ((g.unit ? 2 : 1) + (lab ? 1 : 0)) + '" class="num">' + esc(g.name) + '</th>';
+        head2 += (g.unit ? '<th class="num">단가</th>' : '') + '<th class="num">금액</th>' + (lab ? '<th class="num spend">투입 노무비</th>' : '');
+      } else { head1 += '<th rowspan="2" class="num">' + esc(g.name) + '</th>'; }
     });
+    const lp = billLaborPct();
     if (sh.has_note) head1 += '<th rowspan="2">비고</th>';
     let body = '';
     sh.rows.forEach((r) => {
@@ -715,6 +723,7 @@
         const v = m ? m[g.key] || {} : {};
         if (g.unit) tds += '<td class="num">' + fmt(ap(v.unit, r.govt)) + '</td>';
         tds += '<td class="num">' + fmt(ap(v.amount, r.govt)) + '</td>';
+        if (g.key === 'labor') { const a = ap(v.amount, r.govt); tds += '<td class="num spend"' + (a == null ? '' : ' data-lab="' + a + '"') + '>' + (a == null ? '' : fmt(Math.floor(a * lp / 100))) + '</td>'; }
       });
       if (sh.has_note) tds += '<td>' + esc(r.note || '') + '</td>';
       body += '<tr class="' + r.type + (r.govt ? ' govt' : '') + '">' + tds + '</tr>';
@@ -724,14 +733,34 @@
     acontent.innerHTML = costTabs() +
       '<div class="billbar">' +
       (B.sheets.length > 1 ? '<label class="field">내역서 시트<select id="billSheet">' + B.sheets.map((x) => '<option value="' + esc(x.sheet) + '"' + (x === sh ? ' selected' : '') + '>' + esc(x.sheet.split(':').pop()) + ' (' + won(x.total) + '원)</option>').join('') + '</select></label>' : '<p class="facts"><b>' + esc(sh.sheet.split(':').pop()) + '</b></p>') +
+      (groups.some((g) => g.key === 'labor') ? '<label class="field labpct">노무비 투입률(%)<input id="billLab" type="text" inputmode="decimal" autocomplete="off" value="' + lp + '"></label>' : '') +
       '<div class="subtabs" role="group" aria-label="금액 보기"><button class="mini" type="button" data-raw="0" aria-pressed="' + !raw + '">낙찰 적용</button><button class="mini" type="button" data-raw="1" aria-pressed="' + raw + '">설계 원본</button></div></div>' +
       '<p class="facts">설계 ' + won(sh.total) + '원' + (awardSet ? ' → 낙찰 적용 <b class="num">' + won(tot) + '원</b> (직접비 적용 비율 ' + (k * 100).toFixed(6) + '%, 원 미만 버림)' : '') + '</p>' +
       (awardSet ? '' : '<p class="also">낙찰금액이나 낙찰률을 넣으면 원가계산서와 같은 비율로 줄여 보여 줍니다.</p>') +
+      (groups.some((g) => g.key === 'labor') ? '<p class="facts" id="billLabNote"></p>' : '') +
       '<div class="tablewrap"><table class="btable bill"><thead><tr>' + head1 + '</tr>' + (head2 ? '<tr>' + head2 + '</tr>' : '') + '</thead><tbody>' + body + '</tbody></table></div>' +
       (sh.rows.some((r) => r.govt) ? '<p class="also">관급자재는 발주처가 직접 사서 주는 자재라 낙찰률을 적용하지 않고 설계 금액 그대로 둡니다.</p>' : '');
     bindCostTabs();
     const sel = $('#billSheet'); if (sel) sel.addEventListener('change', () => { state.billSheet = sel.value; renderBill(); });
     acontent.querySelectorAll('[data-raw]').forEach((bt) => bt.addEventListener('click', () => { state.billRaw = bt.dataset.raw === '1'; renderBill(); }));
+    const labTot = ap(sh.totals && sh.totals.labor);
+    const billLab = () => {  // 투입 노무비 칸과 합계 줄만 새 값으로 (적고 있는 칸은 그대로)
+      const p = billLaborPct();
+      acontent.querySelectorAll('td[data-lab]').forEach((td) => { td.textContent = fmt(Math.floor(Number(td.dataset.lab) * p / 100)); });
+      const n = $('#billLabNote'); if (n && labTot != null) { const sp = Math.floor(labTot * p / 100); n.innerHTML = '노무비 ' + won(labTot) + '원 × 투입률 ' + p + '% = 투입 노무비 <b class="num">' + won(sp) + '원</b>, 남는 금액 <b class="num">' + won(labTot - sp) + '원</b> <span class="also">(원가계산서 ' + esc((laborLine() || { label: '노무비' }).label) + ' 투입률과 같은 값)</span>'; }
+    };
+    billLab();
+    const li = $('#billLab');
+    if (li) {
+      li.addEventListener('focus', () => li.select());
+      li.addEventListener('input', () => { const v = pctValue(li.value); if (v != null) { setBillLaborPct(v); billLab(); updateSummary(); syncKindInputs(); } });
+      li.addEventListener('change', () => { if (pctValue(li.value) == null) li.value = billLaborPct(); });
+      li.addEventListener('keydown', (e) => { if (e.key === 'Enter') li.blur(); });
+    }
+  }
+  // 내역서에서 노무비 투입률을 바꾸면 오른쪽 종류별 칸도 (직접노무비 항목이 없을 때) 같은 값으로
+  function syncKindInputs() {
+    apanel.querySelectorAll('input[data-kind]').forEach((el) => { if (el !== document.activeElement) el.value = state.use[el.dataset.kind] ?? (state.fallback || {})[el.dataset.kind] ?? 100; });
   }
   function pctValue(t) {
     const v = Number(String(t).replace(/[,\s%]/g, ''));
