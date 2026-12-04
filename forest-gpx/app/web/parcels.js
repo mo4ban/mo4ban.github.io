@@ -156,9 +156,11 @@
     box.innerHTML = '<div class="pc-sel"><h4><span>선택한 필지 ' + ST.sel.size + '</span><span>Ctrl+클릭으로 추가</span></h4><table>' + rows +
       '<tfoot><tr><td>합계' + (all ? '' : ' (일부)') + '</td><td></td><td class="num">' + (sum / 10000).toFixed(4) + ' ha · ' + num(Math.round(sum * 0.3025)) + '평</td></tr></tfoot></table>' +
       '<div class="pc-dxf"><label>범위<select id="pcRadius">' + RADII.map((r) => '<option value="' + r + '"' + (r === ST.radius ? ' selected' : '') + '>' + (r ? '반경 ' + r + 'm' : '선택 필지만') + '</option>').join('') + '</select></label>' +
-      '<button class="primary narrow" type="button" id="pcDxf">DXF 내보내기</button></div></div>';
+      '<button class="primary narrow" type="button" id="pcDxf">DXF 내보내기</button></div>' +
+      '<button class="ghost pc-xlsx" type="button" id="pcXlsx">필지정보 엑셀 내려받기</button></div>';
     $('#pcRadius').addEventListener('change', (e) => { ST.radius = +e.target.value; try { localStorage.setItem('fx.pcRadius', ST.radius); } catch (er) { /* 무시 */ } drawRadius(); });
     $('#pcDxf').addEventListener('click', exportDxf);
+    $('#pcXlsx').addEventListener('click', exportXlsx);
     drawRadius();
     box.querySelectorAll('tr[data-pnu]').forEach((tr) => tr.addEventListener('click', () => {
       const s = ST.sel.get(tr.dataset.pnu); ST.map.fitBounds(s.shape.getBounds(), { paddingTopLeft: [420, 40], maxZoom: 18 }); setCur(tr.dataset.pnu);
@@ -179,14 +181,28 @@
     const bt = $('#pcDxf'); bt.disabled = true; bt.textContent = '만드는 중';
     try {
       const body = { radius: ST.radius, parcels: [...ST.sel.values()].map(({ info: p }) => ({ pnu: p.pnu, name: shortName(p), jibun: shortName(p).split(' ').pop(), geometry: p.geometry })) };
-      const r = await fetch('/api/parcel/dxf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if (!r.ok) throw new Error((await r.json()).detail || 'DXF를 만들지 못했습니다.');
-      const blob = await r.blob(); const a = document.createElement('a');
-      const cd = r.headers.get('content-disposition') || ''; const m = cd.match(/filename\*=utf-8''([^;]+)/i);
-      a.href = URL.createObjectURL(blob); a.download = m ? decodeURIComponent(m[1]) : '필지.dxf'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      const r = await download('/api/parcel/dxf', body, '필지.dxf');
       fx().toast('DXF 저장: 선택 ' + ST.sel.size + '필지' + (ST.radius ? ' + 주변 ' + (r.headers.get('x-near-count') || '?') + '필지' : ''));
     } catch (e) { fx().toast(e.message); }
     bt.disabled = false; bt.textContent = 'DXF 내보내기';
+  }
+
+  async function download(url, body, fallback) {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error((await r.json()).detail || '파일을 만들지 못했습니다.');
+    const blob = await r.blob(); const a = document.createElement('a');
+    const cd = r.headers.get('content-disposition') || ''; const m = cd.match(/filename\*=utf-8''([^;]+)/i);
+    a.href = URL.createObjectURL(blob); a.download = m ? decodeURIComponent(m[1]) : fallback; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    return r;
+  }
+  async function exportXlsx() {
+    const bt = $('#pcXlsx'); bt.disabled = true;
+    try {
+      const parcels = [...ST.sel.values()].map(({ info: p }) => ({ name: shortName(p), pnu: p.pnu, addr: p.addr, zipcode: p.zipcode, jimok: p.jimok,
+        area: p.area, forest: p.forest, owner: p.owner, failed: p.failed }));
+      await download('/api/parcel/xlsx', { parcels }, '필지정보.xlsx');
+    } catch (e) { fx().toast(e.message); }
+    bt.disabled = false;
   }
 
   window.FXParcels = { open };

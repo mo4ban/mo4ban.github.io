@@ -309,3 +309,122 @@ def dxf_name(parcels: list[dict], epsg: int, radius: int) -> str:
     first = re.sub(r'[\\/:*?"<>|]', "", first).strip() or "필지"
     more = f" 외{len(parcels) - 1}필지" if len(parcels) > 1 else ""
     return f"{first}{more}" + (f" 반경{radius}미터" if radius else "") + f"-{epsg}.dxf"
+
+
+# ---------- 팝업 정보 → 엑셀 (필지별 한 줄) ----------
+XLSX_COLS = ("순번", "필지", "주소", "우편번호", "지목", "면적(㎡)", "면적(ha)", "면적(평)", "면적 출처",
+             "산지·산림", "소유구분", "관리기관", "PNU")
+
+
+def export_xlsx(parcels: list[dict]) -> bytes:
+    """선택 필지 정보를 보기 좋은 표로: 제목 → 요약 → 머리줄 → 필지별 한 줄(줄무늬) → 합계. A4 가로 한 쪽 너비."""
+    import datetime as dt
+    import io
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+    if not parcels:
+        raise VWorldError("선택한 필지가 없습니다.")
+    PINE, PINE_L, STRIPE, RULE, INK2 = "2E5A45", "DDE8DF", "F4F7F2", "C9D0C8", "4C5A52"
+    OWN = {"국유": ("DCE8F4", "2D5C8A"), "공유": ("F3EAD3", "8A5E0E"), "사유": ("ECEFEA", "1F2A24")}
+    F = "맑은 고딕"
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "필지정보"
+    ws.sheet_view.showGridLines = False
+    n = len(XLSX_COLS)
+    last = get_column_letter(n)
+    thin, hair = Side(style="thin", color=RULE), Side(style="hair", color=RULE)
+    center, left, right = (Alignment(horizontal=h, vertical="center", wrap_text=True) for h in ("center", "left", "right"))
+
+    # 제목·요약
+    ws.merge_cells(f"A1:{last}1")
+    ws["A1"] = "필지정보 조회"
+    ws["A1"].font = Font(name=F, size=16, bold=True, color=PINE)
+    ws["A1"].alignment = Alignment(vertical="center")
+    ws.row_dimensions[1].height = 30
+    tot = sum(float((p.get("area") or {}).get("m2") or 0) for p in parcels)
+    kinds = {}
+    for p in parcels:
+        k = (p.get("owner") or {}).get("kind") or "미확인"
+        kinds[k] = kinds.get(k, 0) + 1
+    ws.merge_cells(f"A2:{last}2")
+    ws["A2"] = (f"{len(parcels)}필지 · 합계 {tot / 10000:,.4f} ha ({tot:,.0f} ㎡ · {round(tot * 0.3025):,} 평) · "
+                + " · ".join(f"{k} {v}" for k, v in kinds.items()) + f"    조회일 {dt.date.today():%Y-%m-%d}")
+    ws["A2"].font = Font(name=F, size=10, color=INK2)
+    ws.row_dimensions[2].height = 20
+    ws.row_dimensions[3].height = 6
+
+    H = 4
+    for c, name in enumerate(XLSX_COLS, 1):
+        cell = ws.cell(H, c, name)
+        cell.font = Font(name=F, size=10, bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor=PINE)
+        cell.alignment = center
+        cell.border = Border(left=Side(style="thin", color=PINE), right=Side(style="thin", color=PINE))
+    ws.row_dimensions[H].height = 24
+
+    aligns = [center, left, left, center, center, right, right, right, center, left, center, center, center]
+    fmts = [None, None, None, "@", None, "#,##0.##", "0.0000", "#,##0", None, None, None, None, "@"]
+    for i, p in enumerate(parcels, 1):
+        a = p.get("area") or {}
+        o = p.get("owner") or {}
+        own = o.get("kind", "") or ("조회 실패" if "토지소유" in (p.get("failed") or []) else "")
+        vals = [i, p.get("name") or p.get("jibun", ""), p.get("addr", ""), p.get("zipcode", ""), p.get("jimok", ""),
+                a.get("m2"), float(a["ha"]) if a.get("ha") else None, a.get("pyeong"), a.get("src", ""),
+                ", ".join(p.get("forest") or []), own, o.get("agency", ""), p.get("pnu", "")]
+        r = H + i
+        fill = PatternFill("solid", fgColor=STRIPE) if i % 2 == 0 else None
+        for c, v in enumerate(vals, 1):
+            cell = ws.cell(r, c, v)
+            cell.font = Font(name=F, size=10, bold=(c == 2), color=INK2 if c in (1, 9, 13) else "1F2A24")
+            cell.alignment = aligns[c - 1]
+            cell.border = Border(bottom=hair)
+            if fmts[c - 1]:
+                cell.number_format = fmts[c - 1]
+            if fill:
+                cell.fill = fill
+        oc = ws.cell(r, 11)
+        hit = next((v for k, v in OWN.items() if own.startswith(k)), None)
+        if hit:
+            oc.fill = PatternFill("solid", fgColor=hit[0])
+            oc.font = Font(name=F, size=10, bold=True, color=hit[1])
+        elif own == "조회 실패":
+            oc.font = Font(name=F, size=10, color="C7362C")
+        ws.row_dimensions[r].height = 20
+
+    T = H + len(parcels) + 1
+    ws.merge_cells(start_row=T, start_column=1, end_row=T, end_column=5)
+    ws.cell(T, 1, "합계")
+    for c, v in ((6, round(tot, 2)), (7, round(tot / 10000, 4)), (8, round(tot * 0.3025))):
+        ws.cell(T, c, v).number_format = fmts[c - 1]
+    for c in range(1, n + 1):
+        cell = ws.cell(T, c)
+        cell.font = Font(name=F, size=10, bold=True, color=PINE)
+        cell.fill = PatternFill("solid", fgColor=PINE_L)
+        cell.alignment = center if c == 1 else aligns[c - 1]
+        cell.border = Border(top=Side(style="medium", color=PINE), bottom=Side(style="medium", color=PINE))
+    ws.row_dimensions[T].height = 24
+
+    for col, w in zip(range(1, n + 1), (6, 15, 40, 9, 7, 12, 10, 10, 11, 24, 10, 12, 22)):
+        ws.column_dimensions[get_column_letter(col)].width = w
+    ws.freeze_panes = ws.cell(H + 1, 3)
+    ws.auto_filter.ref = f"A{H}:{last}{H + len(parcels)}"
+    ws.print_title_rows = f"{H}:{H}"
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.print_options.horizontalCentered = True
+    ws.page_margins.left = ws.page_margins.right = 0.4
+    ws.oddFooter.center.text = "&P / &N"
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def xlsx_name(parcels: list[dict]) -> str:
+    first = (parcels[0].get("name") or parcels[0].get("jibun") or "필지") if parcels else "필지"
+    first = re.sub(r'[\\/:*?"<>|]', "", first).strip() or "필지"
+    return first + (f" 외{len(parcels) - 1}필지" if len(parcels) > 1 else "") + " 필지정보.xlsx"

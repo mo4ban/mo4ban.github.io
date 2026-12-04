@@ -436,6 +436,19 @@ def parcel_dxf(req: ParcelDxfReq):
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fn)}", "X-Near-Count": str(n)})
 
 
+class ParcelXlsxReq(BaseModel):
+    parcels: list[dict]
+
+
+@app.post("/api/parcel/xlsx")
+def parcel_xlsx(req: ParcelXlsxReq):
+    from urllib.parse import quote
+    from .parcelinfo import export_xlsx, xlsx_name
+    data = _parcel_call(export_xlsx, req.parcels)
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(xlsx_name(req.parcels))}"})
+
+
 @app.get("/api/bids")
 def bids(q: str = "", days: int = 30, kind: str = "all", org: str = "", region: str = "", industry: str = "",
          source: str = "site"):

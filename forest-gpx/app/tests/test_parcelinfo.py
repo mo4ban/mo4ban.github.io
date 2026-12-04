@@ -169,3 +169,22 @@ def test_export_selected_only():
     msp = doc.modelspace()
     assert n == 0 and len(msp.query('LWPOLYLINE[layer=="선택필지"]')) == 1 and not msp.query('LWPOLYLINE[layer=="반경"]')
     assert P.dxf_name([{"name": "문혜리 산12"}], 5186, 0) == "문혜리 산12-5186.dxf"
+
+
+def test_export_xlsx():
+    import io
+
+    import openpyxl
+    ps = [{"name": "문혜리 산12", "pnu": PNU, "addr": "강원 … 산12", "zipcode": "24046", "jimok": "임야",
+           "area": {"m2": 32150, "ha": "3.2150", "pyeong": 9725, "src": "공부"}, "forest": ["보전산지", "공익용산지"],
+           "owner": {"kind": "국유림", "agency": "산림청"}, "failed": []},
+          {"name": "문혜리 산14-2", "pnu": "4278025326200140002", "area": {"m2": 9620, "ha": "0.9620", "pyeong": 2910, "src": "공부"},
+           "owner": None, "failed": ["토지소유"]}]
+    ws = openpyxl.load_workbook(io.BytesIO(P.export_xlsx(ps)))["필지정보"]
+    assert ws["A1"].value == "필지정보 조회" and ws["A2"].value.startswith("2필지 · 합계 4.1770 ha")
+    assert [c.value for c in ws[4]] == list(P.XLSX_COLS)
+    assert [c.value for c in ws[5]][1:] == ["문혜리 산12", "강원 … 산12", "24046", "임야", 32150, 3.215, 9725, "공부",
+                                         "보전산지, 공익용산지", "국유림", "산림청", PNU]
+    assert ws.cell(6, 11).value == "조회 실패"
+    assert [ws.cell(7, c).value for c in (1, 6, 7, 8)] == ["합계", 41770, 4.177, 12635]
+    assert P.xlsx_name(ps) == "문혜리 산12 외1필지 필지정보.xlsx"
