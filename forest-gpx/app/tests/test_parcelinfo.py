@@ -99,3 +99,62 @@ def test_no_key(monkeypatch):
     monkeypatch.setattr(P, "load_key", lambda: (None, ""))
     with pytest.raises(VWorldError, match="설정"):
         P.lookup_point(127.0, 38.0)
+
+
+def test_export_dxf(tmp_path):
+    import ezdxf
+    from shapely.geometry import box
+
+    from boundary_mark.cadastral_check import Parcel
+    from boundary_mark.crs import transformer
+    sel = [{"pnu": PNU, "jibun": "산12", "geometry": SQ}]
+    t = transformer(4326, 5186)
+    x0, y0 = t.transform(127.0, 38.0)
+    asked = {}
+
+    def near(bounds, epsg):
+        asked["epsg"], asked["bounds"] = epsg, bounds
+        return [Parcel("13임", "13", box(x0 - 40, y0, x0 - 1, y0 + 50), "브이월드"),     # 반경 50m 안
+                Parcel("14임", "14", box(x0 - 400, y0, x0 - 300, y0 + 50), "브이월드"),  # 밖
+                Parcel("산12", "산12", box(x0 + 1, y0 + 1, x0 + 100, y0 + 100), "브이월드")]  # 선택 필지 자신
+    data, epsg, n = P.export_dxf(sel, 50, near)
+    assert epsg == 5186 and asked["epsg"] == 5186 and n == 1
+    assert asked["bounds"][0] == pytest.approx(x0 - 50, abs=0.01)
+    f = tmp_path / "a.dxf"
+    f.write_bytes(data)
+    doc = ezdxf.readfile(f)
+    assert doc.dxfversion == "AC1021"
+    msp = doc.modelspace()
+    assert len(msp.query('LWPOLYLINE[layer=="선택필지"]')) == 1
+    assert len(msp.query('LWPOLYLINE[layer=="주변필지"]')) == 1
+    assert len(msp.query('LWPOLYLINE[layer=="반경"]')) == 1
+    assert sorted(e.dxf.text for e in msp.query("TEXT")) == ["13", "산12"]
+    pts = msp.query('LWPOLYLINE[layer=="선택필지"]')[0].get_points("xy")
+    assert pts[0] == pytest.approx((x0, y0), abs=0.01)
+
+
+def test_export_dxf_rejects_bad_radius():
+    with pytest.raises(VWorldError, match="반경"):
+        P.export_dxf([{"pnu": PNU, "geometry": SQ}], 70, lambda b, e: [])
+    assert P.tm_epsg(125.5) == 5185 and P.tm_epsg(129.2) == 5187
+
+
+def test_dxf_name():
+    one = [{"name": "문혜리 산12", "jibun": "산12"}]
+    assert P.dxf_name(one, 5186, 50) == "문혜리 산12 반경50미터-5186.dxf"
+    assert P.dxf_name(one + [{"name": "문혜리 산13"}, {"name": "x"}], 5186, 100) == "문혜리 산12 외2필지 반경100미터-5186.dxf"
+
+
+def test_dxf_endpoint(monkeypatch):
+    from urllib.parse import unquote
+
+    from fastapi.testclient import TestClient
+
+    from boundary_mark import server, vworld
+    monkeypatch.setattr(vworld, "fetch_parcels", lambda bounds, epsg: [])
+    c = TestClient(server.app)
+    r = c.post("/api/parcel/dxf", json={"radius": 30, "parcels": [{"pnu": PNU, "name": "문혜리 산12", "jibun": "산12", "geometry": SQ},
+                                                                    {"pnu": "x", "name": "문혜리 산13", "geometry": SQ}]})
+    assert r.status_code == 200 and r.headers["x-near-count"] == "0"
+    assert unquote(r.headers["content-disposition"].split("''")[1]) == "문혜리 산12 외1필지 반경30미터-5186.dxf"
+    assert c.post("/api/parcel/dxf", json={"radius": 70, "parcels": [{"geometry": SQ}]}).status_code == 400

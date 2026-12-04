@@ -229,3 +229,80 @@ def search(q: str, fetch=None) -> dict | None:
 def _default_fetch():
     kp = _keyparams()
     return lambda url, params: _http(url, dict(params, **kp))
+
+
+# ---------- 선택 필지 + 반경 안 주변 필지 → DXF ----------
+RADII = (10, 30, 50, 100, 300, 500)
+DXF_LAYERS = {"선택필지": 2, "주변필지": 8, "지번": 7, "반경": 1}
+
+
+def tm_epsg(lon: float) -> int:
+    """경도로 지적 좌표계(GRS80 TM) 고르기: 서부 5185 / 중부 5186 / 동부 5187 / 동해 5188."""
+    return 5185 if lon < 126 else 5186 if lon < 128 else 5187 if lon < 130 else 5188
+
+
+def _polys(g):
+    return list(g.geoms) if hasattr(g, "geoms") else [g]
+
+
+def export_dxf(parcels: list[dict], radius: float, fetch_near=None) -> tuple[bytes, int, int]:
+    """(DXF 2007 바이트, 좌표계, 주변 필지 수). parcels = [{pnu, jibun, geometry(경위도 GeoJSON)}]."""
+    import io
+
+    import ezdxf
+    from shapely.geometry import shape
+    from shapely.ops import transform, unary_union
+
+    from .crs import transformer
+    if not parcels:
+        raise VWorldError("선택한 필지가 없습니다.")
+    if radius not in RADII:
+        raise VWorldError("반경은 " + ", ".join(map(str, RADII)) + "m 중에서 고르세요.")
+    geoms = [shape(p["geometry"]) for p in parcels]
+    epsg = tm_epsg(unary_union(geoms).centroid.x)
+    t = transformer(4326, epsg)
+    sel = [(p, transform(lambda x, y, z=None: t.transform(x, y), g)) for p, g in zip(parcels, geoms)]
+    area = unary_union([g for _, g in sel]).buffer(radius)
+    if fetch_near is None:
+        from .vworld import fetch_parcels
+        fetch_near = lambda bounds, e: fetch_parcels(bounds, e)  # noqa: E731
+    inside = unary_union([g for _, g in sel])
+    near = [q for q in fetch_near(area.bounds, epsg)
+            if q.geom.intersects(area) and not inside.contains(q.geom.representative_point())]
+
+    doc = ezdxf.new("R2007", setup=False)
+    doc.header["$INSUNITS"] = 6  # m
+    for name, color in DXF_LAYERS.items():
+        doc.layers.add(name, color=color)
+    msp = doc.modelspace()
+    th = max(1.0, min(4.0, radius / 25))
+
+    def poly(g, layer):
+        for pg in _polys(g):
+            for ring in [pg.exterior, *pg.interiors]:
+                msp.add_lwpolyline(list(ring.coords)[:-1], close=True, dxfattribs={"layer": layer})
+
+    def label(g, text):
+        if text:
+            pt = g.representative_point()
+            msp.add_text(text, height=th, dxfattribs={"layer": "지번", "style": "Standard"}).set_placement(
+                (pt.x, pt.y), align=ezdxf.enums.TextEntityAlignment.MIDDLE_CENTER)
+
+    for p, g in sel:
+        poly(g, "선택필지")
+        label(g, p.get("jibun") or jibun_label(p.get("pnu", ""), ""))
+    for q in near:
+        poly(q.geom, "주변필지")
+        label(q.geom, q.jibun or q.label)
+    poly(area, "반경")
+    buf = io.StringIO()
+    doc.write(buf)
+    return buf.getvalue().encode("utf-8"), epsg, len(near)
+
+
+def dxf_name(parcels: list[dict], epsg: int, radius: int) -> str:
+    """'문혜리 산12 반경50미터-5186.dxf' / 여러 필지면 '문혜리 산12 외2필지 반경50미터-5186.dxf'."""
+    first = (parcels[0].get("name") or parcels[0].get("jibun") or "필지") if parcels else "필지"
+    first = re.sub(r'[\\/:*?"<>|]', "", first).strip() or "필지"
+    more = f" 외{len(parcels) - 1}필지" if len(parcels) > 1 else ""
+    return f"{first}{more} 반경{radius}미터-{epsg}.dxf"

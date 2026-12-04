@@ -421,6 +421,21 @@ def parcel_search(q: str):
     return r
 
 
+class ParcelDxfReq(BaseModel):
+    parcels: list[dict]
+    radius: int = 50
+
+
+@app.post("/api/parcel/dxf")
+def parcel_dxf(req: ParcelDxfReq):
+    from urllib.parse import quote
+    from .parcelinfo import dxf_name, export_dxf
+    data, epsg, n = _parcel_call(export_dxf, req.parcels, req.radius)
+    fn = dxf_name(req.parcels, epsg, req.radius)
+    return Response(data, media_type="application/dxf",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fn)}", "X-Near-Count": str(n)})
+
+
 @app.get("/api/bids")
 def bids(q: str = "", days: int = 30, kind: str = "all", org: str = "", region: str = "", industry: str = "",
          source: str = "site"):
