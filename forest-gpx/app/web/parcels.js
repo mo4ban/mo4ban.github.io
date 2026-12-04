@@ -141,8 +141,17 @@
     $('#ffFile').addEventListener('change', async (e) => {
       const f = e.target.files[0]; e.target.value = ''; if (!f) return;
       const fd = new FormData(); fd.append('file', f);
-      $('#ffStatus').textContent = '파일 보내는 중';
-      try { await fx().api('/api/forestfn/import', { method: 'POST', body: fd }); } catch (er) { fx().toast(er.message); }
+      const stEl = $('#ffStatus'); const bar = $('#ffBar');
+      stEl.className = 'also'; stEl.textContent = '파일 보내는 중'; bar.hidden = false; bar.firstElementChild.style.width = '0%';
+      try {  // 전국 파일은 1.2GB 라 보내는 진행률을 보여 준다
+        await new Promise((ok, no) => {
+          const x = new XMLHttpRequest(); x.open('POST', '/api/forestfn/import');
+          x.upload.onprogress = (ev) => { if (ev.lengthComputable) { const pc = Math.round(ev.loaded / ev.total * 100); stEl.textContent = '파일 보내는 중 ' + pc + '%'; bar.firstElementChild.style.width = pc + '%'; } };
+          x.onload = () => { if (x.status < 300) ok(); else { let m = '넣기 실패 (' + x.status + ')'; try { m = JSON.parse(x.responseText).detail || m; } catch (e) { /* 무시 */ } no(new Error(m)); } };
+          x.onerror = () => no(new Error('파일을 보내지 못했습니다.'));
+          x.send(fd);
+        });
+      } catch (er) { fx().toast(er.message); }
       await ffRefresh();
       const wait = setInterval(async () => { if (ST.ff && !ST.ff.building) { clearInterval(wait); if (ST.ff.ready && !ST.ff.error) fx().toast('산림기능구분도를 넣었습니다.'); } }, 800);
     });
