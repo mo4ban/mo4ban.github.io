@@ -12,3 +12,4 @@ xlrd>=2.0
 pywebview>=5.3; sys_platform == "win32"
 pillow>=10
 pyshp>=2.3
+contourpy>=1.2

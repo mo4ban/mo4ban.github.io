@@ -583,7 +583,12 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .pc-sel tr.cur td { background: var(--caution-bg); }
 .pc-sel tfoot td { font-weight: 600; border: 0; padding-top: 7px; }
 .pc-sel .dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: #F2C230; margin-right: 6px; outline: 1px solid #b08a10; }
-.pcbase { position: absolute; right: 60px; top: 12px; z-index: 500; }
+.pcbase { position: absolute; right: 60px; top: 12px; z-index: 500; display: flex; align-items: center; gap: 6px; }
+.pccont { padding: 6px 10px; border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--sheet); color: var(--ink-2); font: inherit; font-size: 12px; cursor: pointer; }
+.pccont.on { background: #C8803A; border-color: #C8803A; color: #fff; }
+.pccnote:empty { display: none; }
+.pccnote { font-size: 11px; color: #fff; background: rgba(20, 28, 24, .72); padding: 3px 8px; border-radius: 10px; }
+.pctip { font-size: 11px; padding: 2px 6px; }
 .pcbase select { padding: 6px 8px; border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--sheet); color: var(--ink); font: inherit; font-size: 12px; }
 .pcnote:empty { display: none; }
 .pcnote { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 500; margin: 0;
@@ -616,6 +621,7 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .pc-dxf label { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
 .pc-dxf select { flex: 1; min-width: 0; height: 34px; padding: 0 8px; border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper); color: var(--ink); font: inherit; }
 .pc-dxf .primary { height: 34px; padding: 0 14px; width: auto; white-space: nowrap; }
+.pc-dxfbtn { width: 100%; margin-top: 8px; height: 34px; }
 .pc-xlsx { width: 100%; margin-top: 8px; height: 34px; }
 .pcsearch.folded { padding: 6px; border-radius: 22px; width: 460px; }
 .pc-thin { display: flex; align-items: center; gap: 6px; }

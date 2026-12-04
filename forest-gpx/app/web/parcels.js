@@ -7,8 +7,11 @@
   const num = (n) => Number(n).toLocaleString('ko-KR');
   const RADII = [0, 10, 30, 50, 100, 300, 500];  // 0 = 선택 필지만
   let savedR = 50; try { const v = localStorage.getItem('fx.pcRadius'); if (v != null) savedR = +v; } catch (e) { /* 무시 */ }
+  const CONTOURS = [0, 5, 10, 20, 50];  // DXF 등고선 간격 (0 = 넣지 않음)
+  let savedC = 0; try { savedC = +(localStorage.getItem('fx.pcContour') || 0); } catch (e) { /* 무시 */ }
+  let savedCm = false; try { savedCm = !!localStorage.getItem('fx.pcContourMap'); } catch (e) { /* 무시 */ }
   let savedFold = false; try { savedFold = !!localStorage.getItem('fx.pcFold'); } catch (e) { /* 무시 */ }
-  const ST = { fold: savedFold, radius: RADII.includes(savedR) ? savedR : 50, map: null, bases: {}, base: null, hyb: null, sel: new Map(), cur: null, rows: [{ q: '', st: '' }], shape: null };
+  const ST = { fold: savedFold, radius: RADII.includes(savedR) ? savedR : 50, map: null, bases: {}, base: null, hyb: null, sel: new Map(), cur: null, contour: CONTOURS.includes(savedC) ? savedC : 0, cmap: savedCm, cline: null, cseq: 0, rows: [{ q: '', st: '' }], shape: null };
   const SEL_STYLE = { color: '#F2C230', weight: 3.5, fillColor: '#F2C230', fillOpacity: 0.22 };
   const CUR_STYLE = { color: '#FFFFFF', weight: 1.4, dashArray: '6 5', fill: false };
 
@@ -44,10 +47,34 @@
     ST.layer = L.featureGroup().addTo(m);
     let view = null; try { view = JSON.parse(localStorage.getItem('fx.pcView')); } catch (e) { /* 무시 */ }
     if (view && view.c) m.setView(view.c, view.z); else m.setView([37.9, 127.6], 9);
+    $('#pcCont').classList.toggle('on', ST.cmap);
+    $('#pcCont').addEventListener('click', () => { ST.cmap = !ST.cmap; try { localStorage.setItem('fx.pcContourMap', ST.cmap ? '1' : ''); } catch (e) { /* 무시 */ } $('#pcCont').classList.toggle('on', ST.cmap); drawContours(); });
+    m.on('moveend', drawContours);
     m.on('moveend', () => { try { localStorage.setItem('fx.pcView', JSON.stringify({ c: m.getCenter(), z: m.getZoom() })); } catch (e) { /* 무시 */ } });
     m.on('click', (ev) => clickAt(ev));
     if (window.ResizeObserver) new ResizeObserver(() => m.invalidateSize({ pan: false })).observe(el);
     renderSearch();
+    drawContours();
+  }
+
+  // ---------- 등고선 (지도) : 보이는 범위만, 확대 단계에 따라 간격 50·20·10·5m ----------
+  let contTimer = null;
+  function drawContours() {
+    clearTimeout(contTimer);
+    contTimer = setTimeout(async () => {
+      const m = ST.map; const seq = ++ST.cseq; const note = $('#pcCNote');
+      if (!ST.cmap) { if (ST.cline) { m.removeLayer(ST.cline); ST.cline = null; } note.textContent = ''; return; }
+      const z = Math.round(m.getZoom());
+      if (z < 12) { if (ST.cline) { m.removeLayer(ST.cline); ST.cline = null; } note.textContent = '더 확대하면 보입니다'; return; }
+      const b = m.getBounds(); note.textContent = '불러오는 중';
+      let g; try { g = await fx().api('/api/contour?w=' + b.getWest() + '&s=' + b.getSouth() + '&e=' + b.getEast() + '&n=' + b.getNorth() + '&z=' + z); }
+      catch (e) { if (seq === ST.cseq) note.textContent = e.message; return; }
+      if (seq !== ST.cseq || !ST.cmap) return;  // 그 사이 지도를 또 움직였으면 버린다
+      if (ST.cline) m.removeLayer(ST.cline);
+      ST.cline = L.geoJSON(g, { interactive: true, style: (f) => ({ color: '#C8803A', weight: f.properties.index ? 1.8 : 0.9, opacity: f.properties.index ? 0.95 : 0.75 }),
+        onEachFeature: (f, l) => l.bindTooltip(f.properties.elev + ' m', { sticky: true, className: 'pctip' }) }).addTo(m);
+      note.textContent = g.interval + 'm 간격';
+    }, 250);
   }
   function setBase(name) {
     const m = ST.map; if (ST.base) m.removeLayer(ST.base);
@@ -262,9 +289,11 @@
     box.innerHTML = '<div class="pc-sel"><h4><span>선택한 필지 ' + ST.sel.size + '</span><span>Ctrl+클릭으로 추가</span></h4><table>' + rows +
       '<tfoot><tr><td>합계' + (all ? '' : ' (일부)') + '</td><td></td><td class="num">' + (sum / 10000).toFixed(4) + ' ha · ' + num(Math.round(sum * 0.3025)) + '평</td></tr></tfoot></table>' +
       '<div class="pc-dxf"><label>범위<select id="pcRadius">' + RADII.map((r) => '<option value="' + r + '"' + (r === ST.radius ? ' selected' : '') + '>' + (r ? '반경 ' + r + 'm' : '선택 필지만') + '</option>').join('') + '</select></label>' +
-      '<button class="primary narrow" type="button" id="pcDxf">DXF 내보내기</button></div>' +
+      '<label>등고선<select id="pcContour">' + CONTOURS.map((c) => '<option value="' + c + '"' + (c === ST.contour ? ' selected' : '') + '>' + (c ? c + 'm 간격' : '넣지 않음') + '</option>').join('') + '</select></label></div>' +
+      '<button class="primary pc-dxfbtn" type="button" id="pcDxf">DXF 내보내기</button>' +
       '<button class="ghost pc-xlsx" type="button" id="pcXlsx">필지정보 엑셀 내려받기</button></div>';
     $('#pcRadius').addEventListener('change', (e) => { ST.radius = +e.target.value; try { localStorage.setItem('fx.pcRadius', ST.radius); } catch (er) { /* 무시 */ } drawRadius(); });
+    $('#pcContour').addEventListener('change', (e) => { ST.contour = +e.target.value; try { localStorage.setItem('fx.pcContour', ST.contour); } catch (er) { /* 무시 */ } });
     $('#pcDxf').addEventListener('click', exportDxf);
     $('#pcXlsx').addEventListener('click', exportXlsx);
     drawRadius();
@@ -286,9 +315,9 @@
   async function exportDxf() {
     const bt = $('#pcDxf'); bt.disabled = true; bt.textContent = '만드는 중';
     try {
-      const body = { radius: ST.radius, parcels: [...ST.sel.values()].map(({ info: p }) => ({ pnu: p.pnu, name: shortName(p), jibun: shortName(p).split(' ').pop(), geometry: p.geometry })) };
+      const body = { radius: ST.radius, contour: ST.contour, parcels: [...ST.sel.values()].map(({ info: p }) => ({ pnu: p.pnu, name: shortName(p), jibun: shortName(p).split(' ').pop(), geometry: p.geometry })) };
       const r = await download('/api/parcel/dxf', body, '필지.dxf');
-      fx().toast('DXF 저장: 선택 ' + ST.sel.size + '필지' + (ST.radius ? ' + 주변 ' + (r.headers.get('x-near-count') || '?') + '필지' : ''));
+      fx().toast('DXF 저장: 선택 ' + ST.sel.size + '필지' + (ST.radius ? ' + 주변 ' + (r.headers.get('x-near-count') || '?') + '필지' : '') + (ST.contour ? ' + 등고선 ' + ST.contour + 'm' : ''));
     } catch (e) { fx().toast(e.message); }
     bt.disabled = false; bt.textContent = 'DXF 내보내기';
   }

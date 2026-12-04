@@ -241,6 +241,7 @@ def _default_fetch():
 # ---------- 선택 필지 + 반경 안 주변 필지 → DXF ----------
 RADII = (0, 10, 30, 50, 100, 300, 500)  # 0 = 선택 필지만
 DXF_LAYERS = {"선택필지": 2, "주변필지": 8, "지번": 7, "반경": 1}
+CONTOUR_LAYERS = {"등고선": 42, "계곡선": 32, "등고선표고": 32}  # 갈색 계열 (지형도처럼)
 
 
 def tm_epsg(lon: float) -> int:
@@ -252,8 +253,9 @@ def _polys(g):
     return list(g.geoms) if hasattr(g, "geoms") else [g]
 
 
-def export_dxf(parcels: list[dict], radius: float, fetch_near=None) -> tuple[bytes, int, int]:
-    """(DXF 2007 바이트, 좌표계, 주변 필지 수). parcels = [{pnu, jibun, geometry(경위도 GeoJSON)}]."""
+def export_dxf(parcels: list[dict], radius: float, fetch_near=None, contour: int = 0, get_tile=None) -> tuple[bytes, int, int]:
+    """(DXF 2007 바이트, 좌표계, 주변 필지 수). parcels = [{pnu, jibun, geometry(경위도 GeoJSON)}].
+    contour = 등고선 간격(m), 0 이면 넣지 않음."""
     import io
 
     import ezdxf
@@ -265,6 +267,9 @@ def export_dxf(parcels: list[dict], radius: float, fetch_near=None) -> tuple[byt
         raise VWorldError("선택한 필지가 없습니다.")
     if radius not in RADII:
         raise VWorldError("반경은 선택 필지만 또는 " + ", ".join(map(str, RADII[1:])) + "m 중에서 고르세요.")
+    from .contour import INTERVALS
+    if contour and contour not in INTERVALS:
+        raise VWorldError("등고선 간격은 " + ", ".join(map(str, INTERVALS)) + "m 중에서 고르세요.")
     geoms = [shape(p["geometry"]) for p in parcels]
     epsg = tm_epsg(unary_union(geoms).centroid.x)
     t = transformer(4326, epsg)
@@ -310,6 +315,24 @@ def export_dxf(parcels: list[dict], radius: float, fetch_near=None) -> tuple[byt
         label(q.geom, q.jibun or q.label)
     if radius:
         poly(area, "반경")
+    if contour:
+        from .contour import ContourError, is_index, tm_lines
+        try:
+            levels = tm_lines(area if radius else inside, epsg, contour, get_tile)
+        except ContourError as e:
+            raise VWorldError(str(e)) from e
+        for name, color in CONTOUR_LAYERS.items():
+            doc.layers.add(name, color=color)
+        doc.layers.get("계곡선").dxf.lineweight = 35
+        for lv, parts in levels:
+            idx = is_index(lv, contour)
+            for ln in parts:  # 선마다 높이값(elevation) = 표고 → CAD 에서 3D 로도 쓸 수 있게
+                msp.add_lwpolyline(list(ln.coords), dxfattribs={"layer": "계곡선" if idx else "등고선", "elevation": float(lv)})
+            if idx:
+                ln = max(parts, key=lambda q: q.length)
+                pt = ln.interpolate(0.5, normalized=True)
+                msp.add_text(f"{lv:g}", height=th * 0.8, dxfattribs={"layer": "등고선표고", "style": "굴림체"}).set_placement(
+                    (pt.x, pt.y), align=ezdxf.enums.TextEntityAlignment.MIDDLE_CENTER)
     buf = io.StringIO()
     doc.write(buf)
     return buf.getvalue().encode("utf-8"), epsg, len(near)

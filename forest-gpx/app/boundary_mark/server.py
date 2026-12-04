@@ -418,6 +418,15 @@ def forestfn_import(file: UploadFile = File(...)):
     return {"started": True, "name": name}
 
 
+@app.get("/api/contour")
+def contour_geojson(w: float, s: float, e: float, n: float, z: int):
+    from .contour import ContourError, geojson
+    try:
+        return geojson((w, s, e, n), z)
+    except ContourError as er:
+        raise HTTPException(400, str(er))
+
+
 @app.get("/api/forestfn/check-update")
 def forestfn_check_update():
     from .forestfn import check_update
@@ -467,13 +476,14 @@ def parcel_detail(req: ParcelDetailReq):
 class ParcelDxfReq(BaseModel):
     parcels: list[dict]
     radius: int = 50
+    contour: int = 0  # 등고선 간격(m), 0 = 넣지 않음
 
 
 @app.post("/api/parcel/dxf")
 def parcel_dxf(req: ParcelDxfReq):
     from urllib.parse import quote
     from .parcelinfo import dxf_name, export_dxf
-    data, epsg, n = _parcel_call(export_dxf, req.parcels, req.radius)
+    data, epsg, n = _parcel_call(export_dxf, req.parcels, req.radius, None, req.contour)
     fn = dxf_name(req.parcels, epsg, req.radius)
     return Response(data, media_type="application/dxf",
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fn)}", "X-Near-Count": str(n)})
