@@ -164,3 +164,13 @@ def test_dxf_vworld_note():
     assert info["contour_source"] == "vworld"
     assert "※ 등고선: 브이월드 자료" in [e.dxf.text for e in msp.query("TEXT")]
     assert len(msp.query('LWPOLYLINE[layer=="계곡선"]')) == 1
+
+
+def test_fit_zoom_keeps_tile_limit():
+    wide = (127.0, 37.9, 127.25, 38.05)  # 넓은 화면 + 둘레
+    z = C._fit_zoom(wide, 14)
+    assert z < 14
+    x0, y0 = C._tile_xy(wide[0], wide[3], z)
+    x1, y1 = C._tile_xy(wide[2], wide[1], z)
+    assert (int(x1) - int(x0) + 1) * (int(y1) - int(y0) + 1) <= C.MAX_TILES
+    assert C._fit_zoom((127.0, 38.0, 127.01, 38.01), 14) == 14

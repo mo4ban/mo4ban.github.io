@@ -63,17 +63,20 @@
     clearTimeout(contTimer);
     contTimer = setTimeout(async () => {
       const m = ST.map; const seq = ++ST.cseq; const note = $('#pcCNote');
-      if (!ST.cmap) { if (ST.cline) { m.removeLayer(ST.cline); ST.cline = null; } note.textContent = ''; if (ST.cattr) { m.attributionControl.removeAttribution(ST.cattr); ST.cattr = ''; } return; }
+      if (!ST.cmap) { ST.cbox = null; if (ST.cline) { m.removeLayer(ST.cline); ST.cline = null; } note.textContent = ''; if (ST.cattr) { m.attributionControl.removeAttribution(ST.cattr); ST.cattr = ''; } return; }
       const z = Math.round(m.getZoom());
       if (z < 12) { if (ST.cline) { m.removeLayer(ST.cline); ST.cline = null; } note.textContent = '더 확대하면 보입니다'; return; }
-      const b = m.getBounds(); note.textContent = '불러오는 중';
-      let g; try { g = await fx().api('/api/contour?w=' + b.getWest() + '&s=' + b.getSouth() + '&e=' + b.getEast() + '&n=' + b.getNorth() + '&z=' + z); }
+      const view = m.getBounds();
+      if (ST.cline && ST.cz === z && ST.cbox && ST.cbox.contains(view)) return;  // 이미 받아 둔 범위 안에서 움직이면 다시 안 받음
+      const b = view.pad(0.3); note.textContent = '불러오는 중';  // 둘레를 넉넉히 받아 조금씩 끌 때는 서버에 안 묻게
+      let g; try { g = await fx().api('/api/contour?w=' + b.getWest().toFixed(6) + '&s=' + b.getSouth().toFixed(6) + '&e=' + b.getEast().toFixed(6) + '&n=' + b.getNorth().toFixed(6) + '&z=' + z); }
       catch (e) { if (seq === ST.cseq) note.textContent = e.message; return; }
       if (seq !== ST.cseq || !ST.cmap) return;  // 그 사이 지도를 또 움직였으면 버린다
       if (ST.cline) m.removeLayer(ST.cline);
+      ST.cbox = b; ST.cz = z;
       const est = (f) => f.properties.src === 'dem';  // 추정 선만 점선
       ST.cline = L.geoJSON(g, { interactive: true, style: (f) => ({ color: est(f) ? '#C8803A' : '#B4561E', weight: f.properties.index ? 1.8 : 0.9, opacity: f.properties.index ? 0.95 : 0.8, dashArray: est(f) ? '6 4' : null }),
-        onEachFeature: (f, l) => l.bindTooltip(f.properties.elev + ' m' + (est(f) ? ' (추정)' : f.properties.src === 'topo' ? ' (수치지형도)' : ''), { sticky: true, className: 'pctip' }) }).addTo(m);
+        onEachFeature: (f, l) => { if (!f.properties.index) { l.options.interactive = false; return; } l.bindTooltip(f.properties.elev + ' m' + (est(f) ? ' (추정)' : f.properties.src === 'topo' ? ' (수치지형도)' : ''), { sticky: true, className: 'pctip' }); } }).addTo(m);
       const hasTopo = /topo/.test(g.source);
       note.textContent = g.approx ? (hasTopo ? '수치지형도 + 일부 추정 ' : '추정 ') + g.interval + 'm · 추정은 정확하지 않을 수 있음'
         : (hasTopo ? '수치지형도 ' : '브이월드 ') + g.interval + 'm 간격';

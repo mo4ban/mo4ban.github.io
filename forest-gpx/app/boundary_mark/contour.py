@@ -120,7 +120,7 @@ def lines(bounds, interval: float, z: int = MAX_ZOOM, get_tile=None) -> list[tup
     out = []
     lv = lo
     while lv <= hi:
-        segs = [[(float(x), float(y)) for x, y in seg] for seg in gen.lines(lv) if len(seg) >= 2]
+        segs = [seg.tolist() for seg in gen.lines(lv) if len(seg) >= 2]
         if segs:
             out.append((lv, segs))
         lv += interval
@@ -255,6 +255,19 @@ def map_interval(zoom: int) -> int:
     return 5 if zoom >= 16 else 10 if zoom >= 15 else 20 if zoom >= 14 else 50
 
 
+def _fit_zoom(bounds, z: int) -> int:
+    """표고 타일이 MAX_TILES 를 넘지 않는 가장 큰 줌 (넓은 화면·둘레까지 받을 때). 두 단계까지만 낮춘다."""
+    w, s, e, n = bounds
+    floor = max(8, z - 2)
+    while z > floor:
+        x0, y0 = _tile_xy(w, n, z)
+        x1, y1 = _tile_xy(e, s, z)
+        if (int(x1) - int(x0) + 1) * (int(y1) - int(y0) + 1) <= MAX_TILES:
+            break
+        z -= 1
+    return z
+
+
 def geojson(bounds, zoom: int, get_tile=None, vw_get=None) -> dict:
     """지도에 그릴 등고선 (보이는 범위). 수치지형도 → 브이월드 → 추정 순서, 조각마다 출처를 붙인다."""
     from shapely.geometry import box
@@ -268,11 +281,15 @@ def geojson(bounds, zoom: int, get_tile=None, vw_get=None) -> dict:
     back = transformer(5179, 4326)
     area = transform(lambda x, y, z=None: to.transform(x, y), box(*bounds).segmentize((bounds[2] - bounds[0]) / 8))
     px = 156543.0 * math.cos(math.radians((bounds[1] + bounds[3]) / 2)) / 2 ** zoom  # 화면 1화소 = 몇 m
-    chunks = compose(area, 5179, iv, get_tile, vw_get, simplify=px * 0.5, use_topo=zoom >= 13, dem_zoom=min(MAX_ZOOM, zoom))
+    chunks = compose(area, 5179, iv, get_tile, vw_get, simplify=px * 1.0, use_topo=zoom >= 13, dem_zoom=_fit_zoom(bounds, min(MAX_ZOOM, zoom)))
     feats = []
     for ch in chunks:
         for lv, parts in ch["lines"]:
-            coords = [[list(back.transform(x, y)) for x, y in ln.coords] for ln in parts]
+            coords = []
+            for ln in parts:  # 한 번에 바꾸고 소수 6자리(약 0.1m)로 줄여 보내는 양을 줄인다
+                xy = np.asarray(ln.coords)
+                lo_, la_ = back.transform(xy[:, 0], xy[:, 1])
+                coords.append(np.round(np.column_stack([lo_, la_]), 6).tolist())
             feats.append({"type": "Feature", "properties": {"elev": lv, "index": is_index(lv, iv), "src": ch["src"]},
                           "geometry": {"type": "MultiLineString", "coordinates": coords}})
     srcs = [ch["src"] for ch in chunks]
@@ -299,14 +316,14 @@ def compose(area, epsg: int, interval: float, get_tile=None, vw_get=None, simpli
                                "cover": part["cover"]})
             rest = f["rest"]
     if rest is not None and not rest.is_empty:
-        lines_, src = tm_lines(rest, epsg, interval, get_tile, vw_get, dem_zoom)
+        lines_, src = tm_lines(rest, epsg, interval, get_tile, vw_get, dem_zoom, simplify)
         if lines_:
             chunks.append({"src": src, "label": "브이월드" if src == "vworld" else "추정(" + DEM_SOURCE + ")",
                            "lines": lines_, "points": [], "cover": rest})
     return chunks
 
 
-def tm_lines(area, epsg: int, interval: float, get_tile=None, vw_get=None, dem_zoom: int = MAX_ZOOM):
+def tm_lines(area, epsg: int, interval: float, get_tile=None, vw_get=None, dem_zoom: int = MAX_ZOOM, simplify: float = 0.0):
     """TM 좌표 범위(shapely 도형) 안의 등고선 → ([(표고, LineString…)], 출처) (범위로 잘라서)."""
     from shapely.geometry import LineString, MultiLineString
     from shapely.ops import transform
@@ -319,10 +336,11 @@ def tm_lines(area, epsg: int, interval: float, get_tile=None, vw_get=None, dem_z
     out = []
     found, src = best_lines(ll.bounds, interval, dem_zoom, get_tile, vw_get)
     for lv, segs in found:
-        ml = MultiLineString([[fwd.transform(x, y) for x, y in s] for s in segs])
+        ml = MultiLineString([np.column_stack(fwd.transform(*np.asarray(s).T)) for s in segs])
         cut = ml.intersection(area)
         parts = [cut] if isinstance(cut, LineString) else list(getattr(cut, "geoms", []))
-        parts = [p.simplify(0.3) for p in parts if isinstance(p, LineString) and p.length > 1]
+        tol = max(0.3, simplify)  # 지도용은 화면 1화소만큼 줄여 점 수를 크게 줄인다
+        parts = [p.simplify(tol) for p in parts if isinstance(p, LineString) and p.length > max(1, tol * 2)]
         if parts:
             out.append((lv, parts))
     return out, src
