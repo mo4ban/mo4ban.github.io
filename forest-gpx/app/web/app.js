@@ -1206,6 +1206,8 @@
     sel.value = geo.bases[pick] ? pick : first;
     sel.addEventListener('change', () => { setBase(sel.value); try { localStorage.setItem('fx.base', sel.value); } catch (e) { /* 무시 */ } });
     geo.map = m; setBase(sel.value);
+    // 지도 칸 크기가 바뀌면(처음 보일 때, 창 크기, 패널) 다시 맞춘다 — 크기가 0일 때 맞추면 최대 확대 + 모서리만 그려짐
+    if (window.ResizeObserver) new ResizeObserver(() => { if (el.clientWidth && el.clientHeight) { m.invalidateSize({ pan: false }); fitPending(); } }).observe(el);
     m.on('zoomend', () => { updateMapNote(); });
     m.on('moveend', googleAttribution);
     return m;
@@ -1267,13 +1269,22 @@
       poly.addTo(geo.bnd); all.push(...r.pts);
     });
     syncGeoLayers();
-    geo.map.invalidateSize();
-    if (all.length && state.geoFitFor !== state.id) { geo.map.fitBounds(all, { padding: [40, 40], maxZoom: 17, animate: false }); state.geoFitFor = state.id; }
+    if (all.length && state.geoFitFor !== state.id) geo.pendingFit = { pts: all, id: state.id };
+    geo.map.invalidateSize({ pan: false });
+    fitPending(); requestAnimationFrame(fitPending); setTimeout(fitPending, 300);
     if (!state.epsg || ep !== state.epsg) {
       let n = $('#mapCrsNote');
       if (!n) { n = document.createElement('div'); n.id = 'mapCrsNote'; n.className = 'map-note map-note-b'; $('#map').appendChild(n); }
       n.hidden = false; n.textContent = (state.epsg ? '점검 결과(EPSG:' + state.epsg + ')와 다르게 EPSG:' + ep + ' 로 얹어 보는 중입니다.' : '좌표계를 아직 점검하지 않아 EPSG:' + ep + ' 로 얹었습니다.') + ' 브이월드 지적선과 안 맞으면 위의 5174/5186 을 바꿔 보세요.';
     } else { const n = $('#mapCrsNote'); if (n) n.hidden = true; }
+  }
+  // 경계에 맞춰 보기: 지도 칸이 실제 크기를 가진 뒤에만 (크기 0에서 맞추면 최대 확대로 가 버림)
+  function fitPending() {
+    const f = geo.pendingFit; const el = $('#map');
+    if (!f || !geo.map || el.hidden || el.clientWidth < 80 || el.clientHeight < 80) return;
+    geo.map.invalidateSize({ pan: false });
+    geo.map.fitBounds(f.pts, { padding: [40, 40], maxZoom: 17, animate: false });
+    state.geoFitFor = f.id; geo.pendingFit = null;
   }
   // 좌표계 후보 두 곳을 지도에 찍고 고르게 한다
   async function showMap(cands, chosen) {
