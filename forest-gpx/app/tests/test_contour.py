@@ -9,6 +9,16 @@ from boundary_mark import contour as C
 from boundary_mark import parcelinfo as P
 
 
+@pytest.fixture(autouse=True)
+def no_vworld(tmp_path, monkeypatch):
+    """기본: 브이월드 등고선 없음 (키 없음과 같음) → 추정 등고선."""
+    def nokey(params):
+        raise C.TileError(400, "브이월드 키가 없습니다")
+    monkeypatch.setattr(C, "_vw_get", nokey)
+    monkeypatch.setattr(C, "CACHE", tmp_path / "tiles")
+    C._FAIL["until"] = 0
+
+
 def slope_tile(z, x, y):
     """표고 = 100 + 경도 기준 동쪽으로 1km 에 약 100m (Terrarium 인코딩)."""
     px = (np.arange(256) + 0.5) / 256 + x
@@ -58,7 +68,9 @@ def test_dxf_with_contours():
     idx = msp.query('LWPOLYLINE[layer=="계곡선"]')
     assert len(main) >= 3 and len(idx) >= 1
     assert all(e.dxf.elevation % 25 == 0 for e in idx) and all(e.dxf.elevation % 5 == 0 and e.dxf.elevation % 25 for e in main)
-    assert {e.dxf.text for e in msp.query('TEXT[layer=="등고선표고"]')} == {f"{e.dxf.elevation:g}" for e in idx}
+    texts = [e.dxf.text for e in msp.query('TEXT[layer=="등고선표고"]')]
+    assert {t for t in texts if not t.startswith("※")} == {f"{e.dxf.elevation:g}" for e in idx}
+    assert [t for t in texts if t.startswith("※")] == ["※ 등고선(추정): " + C.APPROX_NOTE]
     # 범위(선택 필지 + 50m) 안으로 잘렸다
     from shapely.geometry import LineString, shape
     from shapely.ops import transform
@@ -87,4 +99,65 @@ def test_contour_endpoint(monkeypatch):
     c = TestClient(server.app)
     r = c.get("/api/contour", params={"w": 127.0, "s": 38.0, "e": 127.005, "n": 38.004, "z": 15})
     assert r.status_code == 200 and r.json()["interval"] == 10 and r.json()["features"]
+    assert r.json()["approx"] is True and "정확하지 않을 수 있습니다" in r.json()["note"]
     assert c.get("/api/contour", params={"w": 127.0, "s": 38.0, "e": 127.1, "n": 38.1, "z": 9}).status_code == 400
+
+
+CAPS = """<?xml version="1.0"?><wfs:WFS_Capabilities xmlns:wfs="http://www.opengis.net/wfs"><FeatureTypeList>
+<FeatureType><Name>lp_pa_cbnd_bubun</Name><Title>연속지적도</Title></FeatureType>
+<FeatureType><Name>lt_l_contour</Name><Title>등고선</Title></FeatureType></FeatureTypeList></wfs:WFS_Capabilities>"""
+SCHEMA = """<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"><xsd:complexType><xsd:sequence>
+<xsd:element name="gid" type="xsd:int"/><xsd:element name="ag_geom" type="gml:MultiLineStringPropertyType"/>
+<xsd:element name="cont_val" type="xsd:double"/></xsd:sequence></xsd:complexType></xsd:schema>"""
+
+
+def fake_vw(lines_for_bbox):
+    calls = []
+
+    def get(params):
+        calls.append(params)
+        if params["request"] == "GetCapabilities":
+            return CAPS.encode("utf-8")
+        if params["request"] == "DescribeFeatureType":
+            return SCHEMA.encode("utf-8")
+        import json
+        feats = [{"type": "Feature", "properties": {"gid": i, "cont_val": lv},
+                  "geometry": {"type": "MultiLineString", "coordinates": [[list(C._merc(*p)) for p in pts]]}}
+                 for i, (lv, pts) in enumerate(lines_for_bbox)]
+        return json.dumps({"type": "FeatureCollection", "features": feats}).encode()
+    get.calls = calls
+    return get
+
+
+def test_vworld_layer_found_and_cached(tmp_path):
+    get = fake_vw([])
+    f = C.vw_layer(get, cache=tmp_path / "c.json")
+    assert f == {"layer": "lt_l_contour", "title": "등고선", "field": "cont_val"}
+    assert C.vw_layer(lambda p: 1 / 0, cache=tmp_path / "c.json") == f  # 오늘은 다시 묻지 않음
+
+
+def test_vworld_lines_preferred():
+    ls = [(100.0, [(127.001, 38.001), (127.004, 38.003)]), (105.0, [(127.001, 38.0015), (127.004, 38.0035)]),
+          (110.0, [(127.001, 38.002), (127.004, 38.004)])]
+    g = C.geojson((127.0, 38.0, 127.005, 38.005), 15, get_tile=lambda *a: 1 / 0, vw_get=fake_vw(ls))
+    assert g["source"] == "vworld" and g["approx"] is False and g["note"] == ""
+    assert [f["properties"]["elev"] for f in g["features"]] == [100.0, 110.0]  # 10m 간격만
+    c = g["features"][0]["geometry"]["coordinates"][0][0]
+    assert c == pytest.approx([127.001, 38.001], abs=1e-6)
+
+
+def test_vworld_empty_falls_back_to_dem():
+    g = C.geojson((127.0, 38.0, 127.005, 38.004), 16, get_tile=slope_tile, vw_get=fake_vw([]))
+    assert g["source"] == "dem" and g["approx"] is True and g["features"]
+
+
+def test_dxf_vworld_note():
+    import ezdxf
+    ls = [(100.0, [(127.0005, 38.002), (127.0035, 38.002)])]
+    info = {}
+    data, _, _ = P.export_dxf([{"pnu": "1", "geometry": SQ}], 0, lambda b, e: [], contour=5, get_tile=lambda *a: 1 / 0,
+                              info=info, vw_get=fake_vw(ls))
+    msp = ezdxf.read(io.StringIO(data.decode("utf-8"))).modelspace()
+    assert info["contour_source"] == "vworld"
+    assert "※ 등고선: 브이월드 자료" in [e.dxf.text for e in msp.query("TEXT")]
+    assert len(msp.query('LWPOLYLINE[layer=="계곡선"]')) == 1

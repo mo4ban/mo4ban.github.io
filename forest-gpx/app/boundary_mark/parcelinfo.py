@@ -253,9 +253,10 @@ def _polys(g):
     return list(g.geoms) if hasattr(g, "geoms") else [g]
 
 
-def export_dxf(parcels: list[dict], radius: float, fetch_near=None, contour: int = 0, get_tile=None) -> tuple[bytes, int, int]:
+def export_dxf(parcels: list[dict], radius: float, fetch_near=None, contour: int = 0, get_tile=None,
+               info: dict | None = None, vw_get=None) -> tuple[bytes, int, int]:
     """(DXF 2007 바이트, 좌표계, 주변 필지 수). parcels = [{pnu, jibun, geometry(경위도 GeoJSON)}].
-    contour = 등고선 간격(m), 0 이면 넣지 않음."""
+    contour = 등고선 간격(m), 0 이면 넣지 않음. info 에 등고선 출처('vworld'|'dem')를 적어 준다."""
     import io
 
     import ezdxf
@@ -316,9 +317,10 @@ def export_dxf(parcels: list[dict], radius: float, fetch_near=None, contour: int
     if radius:
         poly(area, "반경")
     if contour:
-        from .contour import ContourError, is_index, tm_lines
+        from .contour import APPROX_NOTE, ContourError, is_index, tm_lines
+        rng = area if radius else inside
         try:
-            levels = tm_lines(area if radius else inside, epsg, contour, get_tile)
+            levels, src = tm_lines(rng, epsg, contour, get_tile, vw_get)
         except ContourError as e:
             raise VWorldError(str(e)) from e
         for name, color in CONTOUR_LAYERS.items():
@@ -333,6 +335,12 @@ def export_dxf(parcels: list[dict], radius: float, fetch_near=None, contour: int
                 pt = ln.interpolate(0.5, normalized=True)
                 msp.add_text(f"{lv:g}", height=th * 0.8, dxfattribs={"layer": "등고선표고", "style": "굴림체"}).set_placement(
                     (pt.x, pt.y), align=ezdxf.enums.TextEntityAlignment.MIDDLE_CENTER)
+        x0, y0, _x1, _y1 = rng.bounds
+        note = "※ 등고선: 브이월드 자료" if src == "vworld" else "※ 등고선(추정): " + APPROX_NOTE
+        msp.add_text(note, height=th, dxfattribs={"layer": "등고선표고", "style": "굴림체", "color": 1 if src != "vworld" else 256}).set_placement(
+            (x0, y0 - th * 2.5), align=ezdxf.enums.TextEntityAlignment.LEFT)
+        if info is not None:
+            info["contour_source"] = src
     buf = io.StringIO()
     doc.write(buf)
     return buf.getvalue().encode("utf-8"), epsg, len(near)

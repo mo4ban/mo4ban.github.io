@@ -25,9 +25,9 @@
   // ---------- 공통 ----------
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
   let toastT;
-  function toast(msg) {
+  function toast(msg, ms) {
     const t = $('#toast'); t.textContent = msg; t.dataset.show = 'true';
-    clearTimeout(toastT); toastT = setTimeout(() => { t.dataset.show = 'false'; }, 3200);
+    clearTimeout(toastT); toastT = setTimeout(() => { t.dataset.show = 'false'; }, ms || 3200);
   }
   async function api(path, opts) {
     let r;

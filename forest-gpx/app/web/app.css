@@ -588,6 +588,7 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .pccont.on { background: #C8803A; border-color: #C8803A; color: #fff; }
 .pccnote:empty { display: none; }
 .pccnote { font-size: 11px; color: #fff; background: rgba(20, 28, 24, .72); padding: 3px 8px; border-radius: 10px; }
+.pccnote.approx { background: #B45309; }
 .pctip { font-size: 11px; padding: 2px 6px; }
 .pcbase select { padding: 6px 8px; border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--sheet); color: var(--ink); font: inherit; font-size: 12px; }
 .pcnote:empty { display: none; }

@@ -1,13 +1,21 @@
-"""등고선: 공개 표고 타일(AWS Terrain Tiles, Terrarium PNG, 키 없음)을 받아 PC 에서 등고선을 그린다.
+"""등고선: 브이월드 등고선을 먼저 쓰고, 없으면 공개 표고 타일로 PC 에서 그린 '추정' 등고선.
 
-- 한국은 원자료가 약 30m 격자(SRTM 등)라 참고용. 5m 보다 촘촘한 간격은 의미가 없다.
+- 브이월드: WFS 목록(GetCapabilities)에서 제목에 '등고선'이 든 레이어와 높이 칸을 찾아 쓴다 (하루 한 번 확인, PC 에 기억).
+- 없거나 그 범위에 선이 없으면: AWS Terrain Tiles(Terrarium PNG, 키 없음). 한국은 약 30m 격자라 정확하지 않을 수 있다고 표시.
 - 지도: 보이는 범위의 등고선을 GeoJSON 으로 (간격은 지도 확대 단계에 따라).
 - DXF: 범위(선택 필지 + 반경) 안의 등고선을 TM 좌표로 잘라 '등고선'·'계곡선' 레이어에 넣는다 (선마다 표고 = 높이값).
 """
 from __future__ import annotations
 
+import datetime as dt
 import io
+import json
 import math
+import re
+import urllib.parse
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import numpy as np
 
@@ -17,6 +25,11 @@ URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 MAX_ZOOM = 14          # 원자료가 30m 라 그 이상은 늘린 그림
 MAX_TILES = 64
 INTERVALS = (5, 10, 20, 50)
+APPROX_NOTE = "브이월드 등고선이 없는 곳이라 30m 표고자료로 계산한 추정 등고선입니다. 정확하지 않을 수 있습니다."
+VW_WFS = "https://api.vworld.kr/req/wfs"
+VW_MAX_PAGES = 10
+ELEV_HINT = re.compile(r"ELEV|HEIGHT|HGT|ALT|CONT|ZVAL|Z_VAL|VAL|높이|표고|등고", re.I)
+ID_HINT = re.compile(r"^(OBJECTID|FID|GID|ID|SEQ|UFID|SHAPE.*|.*_ID|.*_NO|.*_CD|.*CODE.*)$", re.I)
 
 
 class ContourError(RuntimeError):
@@ -111,6 +124,125 @@ def lines(bounds, interval: float, z: int = MAX_ZOOM, get_tile=None) -> list[tup
     return out
 
 
+# ---------- 브이월드 등고선 ----------
+def _vw_get(params: dict) -> bytes:
+    from .tiles import _vw_key
+    key, domain = _vw_key()
+    q = urllib.parse.urlencode({**params, "key": key, "domain": domain})
+    return _fetch(f"{VW_WFS}?{q}", headers={"Referer": domain}, timeout=30)[0]
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def vw_layer(vw_get=None, cache: Path | None = None) -> dict | None:
+    """브이월드 WFS 에서 등고선 레이어 {layer, field, title} 찾기. 없으면 None. 하루 한 번만 묻는다."""
+    cache = cache or (CACHE.parent / "vworld_contour.json")
+    today = dt.date.today().isoformat()
+    try:
+        c = json.loads(cache.read_text(encoding="utf-8"))
+        if c.get("checked") == today:
+            return c.get("found")
+    except (OSError, ValueError):
+        pass
+    vw_get = vw_get or _vw_get
+    root = ET.fromstring(vw_get({"service": "WFS", "version": "1.1.0", "request": "GetCapabilities"}))
+    found = None
+    for ft in root.iter():
+        if _local(ft.tag) != "FeatureType":
+            continue
+        name = title = ""
+        for ch in ft:
+            if _local(ch.tag) == "Name":
+                name = (ch.text or "").strip()
+            elif _local(ch.tag) == "Title":
+                title = (ch.text or "").strip()
+        if "등고선" in title or re.search(r"contour", name + title, re.I):
+            found = {"layer": name, "title": title}
+            break
+    if found:
+        sch = ET.fromstring(vw_get({"service": "WFS", "version": "1.1.0", "request": "DescribeFeatureType", "typename": found["layer"]}))
+        nums = []
+        for el in sch.iter():
+            if _local(el.tag) == "element" and el.get("name") and re.search(r"(double|decimal|float|int|long|short)", el.get("type", ""), re.I):
+                nums.append(el.get("name"))
+        pick = next((n for n in nums if ELEV_HINT.search(n) and not ID_HINT.match(n)), None) or next((n for n in nums if not ID_HINT.match(n)), None)
+        found["field"] = pick
+        if not pick:
+            found = None
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps({"checked": today, "found": found}, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+    return found
+
+
+def _merc(lon, lat):
+    x = lon * 20037508.34 / 180
+    y = math.log(math.tan((90 + lat) * math.pi / 360)) * 6378137.0
+    return x, y
+
+
+def _unmerc(x, y):
+    return x / 20037508.34 * 180, math.degrees(2 * math.atan(math.exp(y / 6378137.0)) - math.pi / 2)
+
+
+def vw_lines(bounds, interval: float, vw_get=None, layer: dict | None = None):
+    """브이월드 등고선 [(표고, [선…])]. 레이어가 없거나 범위에 선이 없으면 None."""
+    vw_get = vw_get or _vw_get
+    layer = layer or vw_layer(vw_get)
+    if not layer:
+        return None
+    w, s, e, n = bounds
+    x0, y0 = _merc(w, s)
+    x1, y1 = _merc(e, n)
+    by: dict[float, list] = {}
+    got = 0
+    for page in range(VW_MAX_PAGES):
+        raw = vw_get({"service": "WFS", "version": "1.1.0", "request": "GetFeature", "typename": layer["layer"],
+                      "bbox": f"{x0},{y0},{x1},{y1}", "srsname": "EPSG:900913", "output": "application/json",
+                      "maxfeatures": 1000, "startindex": page * 1000})
+        fc = json.loads(raw.decode("utf-8"))
+        feats = fc.get("features") or []
+        for f in feats:
+            try:
+                lv = float((f.get("properties") or {}).get(layer["field"]))
+            except (TypeError, ValueError):
+                continue
+            g = f.get("geometry") or {}
+            parts = [g["coordinates"]] if g.get("type") == "LineString" else g.get("coordinates", []) if g.get("type") == "MultiLineString" else []
+            for part in parts:
+                pts = [_unmerc(p[0], p[1]) if abs(p[0]) > 180 else (p[0], p[1]) for p in part]
+                if len(pts) >= 2:
+                    by.setdefault(lv, []).append(pts)
+        got += len(feats)
+        if len(feats) < 1000:
+            break
+    else:
+        return None  # 너무 많음 → 범위를 줄이거나 추정 등고선
+    if not got:
+        return None
+    return [(lv, segs) for lv, segs in sorted(by.items()) if abs(lv / interval - round(lv / interval)) < 1e-6]
+
+
+_FAIL = {"until": 0.0}
+
+
+def best_lines(bounds, interval: float, z: int = MAX_ZOOM, get_tile=None, vw_get=None):
+    """(선들, 출처 'vworld'|'dem'). 브이월드를 먼저, 안 되면 추정."""
+    v = None
+    if vw_get is not None or time.time() >= _FAIL["until"]:
+        try:
+            v = vw_lines(bounds, interval, vw_get)
+        except Exception:  # 키 없음·접속 안 됨·형식 다름 → 추정 등고선으로 (10분 동안은 다시 묻지 않음)
+            _FAIL["until"] = time.time() + 600
+    if v is not None:
+        return v, "vworld"
+    return lines(bounds, interval, z, get_tile), "dem"
+
+
 def is_index(level: float, interval: float) -> bool:
     """계곡선 (주곡선 5개마다 굵은 선)."""
     return round(level / interval) % 5 == 0
@@ -120,20 +252,22 @@ def map_interval(zoom: int) -> int:
     return 5 if zoom >= 16 else 10 if zoom >= 15 else 20 if zoom >= 14 else 50
 
 
-def geojson(bounds, zoom: int, get_tile=None) -> dict:
+def geojson(bounds, zoom: int, get_tile=None, vw_get=None) -> dict:
     """지도에 그릴 등고선 (보이는 범위)."""
     if zoom < 12:
         raise ContourError("등고선은 지도를 더 확대하면 보입니다.")
     iv = map_interval(zoom)
     feats = []
-    for lv, segs in lines(bounds, iv, min(MAX_ZOOM, zoom), get_tile):
+    found, src = best_lines(bounds, iv, min(MAX_ZOOM, zoom), get_tile, vw_get)
+    for lv, segs in found:
         feats.append({"type": "Feature", "properties": {"elev": lv, "index": is_index(lv, iv)},
                       "geometry": {"type": "MultiLineString", "coordinates": [[list(p) for p in s] for s in segs]}})
-    return {"type": "FeatureCollection", "interval": iv, "features": feats}
+    return {"type": "FeatureCollection", "interval": iv, "features": feats, "source": src,
+            "approx": src == "dem", "note": APPROX_NOTE if src == "dem" else ""}
 
 
-def tm_lines(area, epsg: int, interval: float, get_tile=None):
-    """TM 좌표 범위(shapely 도형) 안의 등고선 → [(표고, LineString…)] (범위로 잘라서)."""
+def tm_lines(area, epsg: int, interval: float, get_tile=None, vw_get=None):
+    """TM 좌표 범위(shapely 도형) 안의 등고선 → ([(표고, LineString…)], 출처) (범위로 잘라서)."""
     from shapely.geometry import LineString, MultiLineString
     from shapely.ops import transform
 
@@ -143,12 +277,13 @@ def tm_lines(area, epsg: int, interval: float, get_tile=None):
     g = area.buffer(30)  # 가장자리 선이 끊기지 않게 조금 넓게 받아서 자른다
     ll = transform(lambda x, y, zz=None: back.transform(x, y), g.envelope)
     out = []
-    for lv, segs in lines(ll.bounds, interval, MAX_ZOOM, get_tile):
+    found, src = best_lines(ll.bounds, interval, MAX_ZOOM, get_tile, vw_get)
+    for lv, segs in found:
         ml = MultiLineString([[fwd.transform(x, y) for x, y in s] for s in segs])
         cut = ml.intersection(area)
         parts = [cut] if isinstance(cut, LineString) else list(getattr(cut, "geoms", []))
         parts = [p.simplify(0.3) for p in parts if isinstance(p, LineString) and p.length > 1]
         if parts:
             out.append((lv, parts))
-    return out
+    return out, src
 

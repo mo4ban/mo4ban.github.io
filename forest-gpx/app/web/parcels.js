@@ -71,9 +71,10 @@
       catch (e) { if (seq === ST.cseq) note.textContent = e.message; return; }
       if (seq !== ST.cseq || !ST.cmap) return;  // 그 사이 지도를 또 움직였으면 버린다
       if (ST.cline) m.removeLayer(ST.cline);
-      ST.cline = L.geoJSON(g, { interactive: true, style: (f) => ({ color: '#C8803A', weight: f.properties.index ? 1.8 : 0.9, opacity: f.properties.index ? 0.95 : 0.75 }),
-        onEachFeature: (f, l) => l.bindTooltip(f.properties.elev + ' m', { sticky: true, className: 'pctip' }) }).addTo(m);
-      note.textContent = g.interval + 'm 간격';
+      ST.cline = L.geoJSON(g, { interactive: true, style: (f) => ({ color: '#C8803A', weight: f.properties.index ? 1.8 : 0.9, opacity: f.properties.index ? 0.95 : 0.75, dashArray: g.approx ? '6 4' : null }),
+        onEachFeature: (f, l) => l.bindTooltip(f.properties.elev + ' m' + (g.approx ? ' (추정)' : ''), { sticky: true, className: 'pctip' }) }).addTo(m);
+      note.textContent = g.approx ? '추정 ' + g.interval + 'm · 정확하지 않을 수 있음' : '브이월드 ' + g.interval + 'm 간격';
+      note.classList.toggle('approx', !!g.approx); note.title = g.note || '';
     }, 250);
   }
   function setBase(name) {
@@ -317,7 +318,7 @@
     try {
       const body = { radius: ST.radius, contour: ST.contour, parcels: [...ST.sel.values()].map(({ info: p }) => ({ pnu: p.pnu, name: shortName(p), jibun: shortName(p).split(' ').pop(), geometry: p.geometry })) };
       const r = await download('/api/parcel/dxf', body, '필지.dxf');
-      fx().toast('DXF 저장: 선택 ' + ST.sel.size + '필지' + (ST.radius ? ' + 주변 ' + (r.headers.get('x-near-count') || '?') + '필지' : '') + (ST.contour ? ' + 등고선 ' + ST.contour + 'm' : ''));
+      fx().toast('DXF 저장: 선택 ' + ST.sel.size + '필지' + (ST.radius ? ' + 주변 ' + (r.headers.get('x-near-count') || '?') + '필지' : '') + (ST.contour ? ' + 등고선 ' + ST.contour + 'm' + (r.headers.get('x-contour-source') === 'dem' ? ' (브이월드 자료가 없어 추정 등고선 — 정확하지 않을 수 있음)' : ' (브이월드)') : ''), r.headers.get('x-contour-source') === 'dem' ? 8000 : undefined);
     } catch (e) { fx().toast(e.message); }
     bt.disabled = false; bt.textContent = 'DXF 내보내기';
   }

@@ -483,10 +483,12 @@ class ParcelDxfReq(BaseModel):
 def parcel_dxf(req: ParcelDxfReq):
     from urllib.parse import quote
     from .parcelinfo import dxf_name, export_dxf
-    data, epsg, n = _parcel_call(export_dxf, req.parcels, req.radius, None, req.contour)
+    info: dict = {}
+    data, epsg, n = _parcel_call(export_dxf, req.parcels, req.radius, None, req.contour, None, info)
     fn = dxf_name(req.parcels, epsg, req.radius)
     return Response(data, media_type="application/dxf",
-                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fn)}", "X-Near-Count": str(n)})
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fn)}", "X-Near-Count": str(n),
+                             "X-Contour-Source": info.get("contour_source", "")})
 
 
 class ParcelXlsxReq(BaseModel):
