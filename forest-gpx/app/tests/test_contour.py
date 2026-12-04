@@ -16,6 +16,7 @@ def no_vworld(tmp_path, monkeypatch):
         raise C.TileError(400, "브이월드 키가 없습니다")
     monkeypatch.setattr(C, "_vw_get", nokey)
     monkeypatch.setattr(C, "CACHE", tmp_path / "tiles")
+    monkeypatch.setenv("TOPO_DB", str(tmp_path / "topo.sqlite"))  # 수치지형도 없음
     C._FAIL["until"] = 0
 
 
@@ -64,13 +65,14 @@ def test_dxf_with_contours():
     import ezdxf
     data, epsg, n = P.export_dxf([{"pnu": "1", "jibun": "산12", "geometry": SQ}], 50, lambda b, e: [], contour=5, get_tile=slope_tile)
     msp = ezdxf.read(io.StringIO(data.decode("utf-8"))).modelspace()
-    main = msp.query('LWPOLYLINE[layer=="등고선"]')
-    idx = msp.query('LWPOLYLINE[layer=="계곡선"]')
+    main = msp.query('LWPOLYLINE[layer=="등고선_추정"]')
+    idx = msp.query('LWPOLYLINE[layer=="계곡선_추정"]')
+    assert not msp.query('LWPOLYLINE[layer=="등고선"]')
     assert len(main) >= 3 and len(idx) >= 1
     assert all(e.dxf.elevation % 25 == 0 for e in idx) and all(e.dxf.elevation % 5 == 0 and e.dxf.elevation % 25 for e in main)
     texts = [e.dxf.text for e in msp.query('TEXT[layer=="등고선표고"]')]
     assert {t for t in texts if not t.startswith(("※", " "))} == {f"{e.dxf.elevation:g}" for e in idx}
-    assert [t for t in texts if t.startswith("※")] == ["※ 등고선(추정): " + C.APPROX_NOTE.split(" 출처:")[0]]
+    assert [t for t in texts if t.startswith("※")] == ["※ 등고선(추정) 전체: " + C.APPROX_NOTE.split(" 출처:")[0]]
     assert any("SRTM" in t for t in texts) and any(C.FINE_NOTE in t for t in texts)
     # 범위(선택 필지 + 50m) 안으로 잘렸다
     from shapely.geometry import LineString, shape
@@ -86,7 +88,7 @@ def test_dxf_without_contours_and_bad_interval():
     import ezdxf
     data, _, _ = P.export_dxf([{"pnu": "1", "geometry": SQ}], 0, lambda b, e: [], contour=0, get_tile=lambda *a: 1 / 0)
     msp = ezdxf.read(io.StringIO(data.decode("utf-8"))).modelspace()
-    assert not msp.query('LWPOLYLINE[layer=="등고선"]')
+    assert not msp.query('LWPOLYLINE[layer=="등고선_추정"]')
     from boundary_mark.vworld import VWorldError
     with pytest.raises(VWorldError, match="등고선 간격"):
         P.export_dxf([{"pnu": "1", "geometry": SQ}], 0, lambda b, e: [], contour=7)

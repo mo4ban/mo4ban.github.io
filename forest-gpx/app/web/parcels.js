@@ -16,7 +16,7 @@
   const CUR_STYLE = { color: '#FFFFFF', weight: 1.4, dashArray: '6 5', fill: false };
 
   async function open() {
-    ffBind();
+    ffBind(); topoBind();
     ffRefresh().then((st) => {
       let last = ''; try { last = localStorage.getItem('fx.ffChecked') || ''; } catch (e) { /* 무시 */ }
       if (st && st.ready && last !== new Date().toISOString().slice(0, 10)) ffCheck(true);  // 하루 한 번, 새 버전일 때만 알림
@@ -71,9 +71,12 @@
       catch (e) { if (seq === ST.cseq) note.textContent = e.message; return; }
       if (seq !== ST.cseq || !ST.cmap) return;  // 그 사이 지도를 또 움직였으면 버린다
       if (ST.cline) m.removeLayer(ST.cline);
-      ST.cline = L.geoJSON(g, { interactive: true, style: (f) => ({ color: '#C8803A', weight: f.properties.index ? 1.8 : 0.9, opacity: f.properties.index ? 0.95 : 0.75, dashArray: g.approx ? '6 4' : null }),
-        onEachFeature: (f, l) => l.bindTooltip(f.properties.elev + ' m' + (g.approx ? ' (추정)' : ''), { sticky: true, className: 'pctip' }) }).addTo(m);
-      note.textContent = g.approx ? '추정 ' + g.interval + 'm · 정확하지 않을 수 있음' : '브이월드 ' + g.interval + 'm 간격';
+      const est = (f) => f.properties.src === 'dem';  // 추정 선만 점선
+      ST.cline = L.geoJSON(g, { interactive: true, style: (f) => ({ color: est(f) ? '#C8803A' : '#B4561E', weight: f.properties.index ? 1.8 : 0.9, opacity: f.properties.index ? 0.95 : 0.8, dashArray: est(f) ? '6 4' : null }),
+        onEachFeature: (f, l) => l.bindTooltip(f.properties.elev + ' m' + (est(f) ? ' (추정)' : f.properties.src === 'topo' ? ' (수치지형도)' : ''), { sticky: true, className: 'pctip' }) }).addTo(m);
+      const hasTopo = /topo/.test(g.source);
+      note.textContent = g.approx ? (hasTopo ? '수치지형도 + 일부 추정 ' : '추정 ') + g.interval + 'm · 추정은 정확하지 않을 수 있음'
+        : (hasTopo ? '수치지형도 ' : '브이월드 ') + g.interval + 'm 간격';
       note.classList.toggle('approx', !!g.approx); note.title = g.note || '';
       const ac = m.attributionControl; if (ST.cattr) ac.removeAttribution(ST.cattr); ST.cattr = g.attribution || ''; if (ST.cattr) ac.addAttribution(ST.cattr);
     }, 250);
@@ -163,6 +166,47 @@
     if (r.missing) { if (!quiet) fx().toast('브이월드 산림기능구분도 최신 날짜 ' + r.latest + ' (아직 넣지 않음)'); return; }
     if (r.newer) fx().toast('산림기능구분도 새 버전이 있습니다 (브이월드 ' + r.latest + ', 넣은 파일 ' + r.file_date + '). 설정에서 다시 넣어 주세요.');
     else if (!quiet) fx().toast('최신입니다 (브이월드 ' + r.latest + ', 넣은 파일 ' + r.file_date + ').');
+  }
+  // ---------- 수치지형도 등고선 (PC 에 넣어 둔 자료) ----------
+  function upload(url, files, stEl, bar) {
+    const fd = new FormData(); for (const f of files) fd.append(files.length > 1 || url.includes('topo') ? 'files' : 'file', f);
+    stEl.className = 'also'; stEl.textContent = '파일 보내는 중'; bar.hidden = false; bar.firstElementChild.style.width = '0%';
+    return new Promise((ok, no) => {
+      const x = new XMLHttpRequest(); x.open('POST', url);
+      x.upload.onprogress = (ev) => { if (ev.lengthComputable) { const pc = Math.round(ev.loaded / ev.total * 100); stEl.textContent = '파일 보내는 중 ' + pc + '%'; bar.firstElementChild.style.width = pc + '%'; } };
+      x.onload = () => { if (x.status < 300) ok(); else { let m = '넣기 실패 (' + x.status + ')'; try { m = JSON.parse(x.responseText).detail || m; } catch (e) { /* 무시 */ } no(new Error(m)); } };
+      x.onerror = () => no(new Error('파일을 보내지 못했습니다.'));
+      x.send(fd);
+    });
+  }
+  async function topoRefresh() {
+    let st; try { st = await fx().api('/api/topo/status'); } catch (e) { return null; }
+    const el = $('#topoStatus'); const bar = $('#topoBar'); if (!el) return st;
+    el.className = 'also' + (st.error ? ' bad' : '');
+    const sc = (st.scales || []).map((x) => '1:' + num(x.scale) + ' ' + num(x.sheets) + '도엽 (' + (x.date_from === x.date_to ? x.date_to : x.date_from + '~' + x.date_to) + ')').join(' · ');
+    el.textContent = st.building ? (st.message || '넣는 중') + ' ' + Math.round(st.progress * 100) + '%'
+      : (st.error ? st.error + (sc ? ' — 넣어 둔 것: ' + sc : '') : sc ? '넣어 둔 수치지형도: ' + sc : '아직 없음. 넣지 않은 곳은 추정 등고선(30m 표고자료)으로 표시합니다.');
+    bar.hidden = !st.building; bar.firstElementChild.style.width = Math.round(st.progress * 100) + '%';
+    if (st.building) setTimeout(topoRefresh, 700);
+    return st;
+  }
+  function topoBind() {
+    const pick = $('#topoPick'); if (!pick || pick.dataset.bound) return; pick.dataset.bound = '1';
+    pick.addEventListener('click', () => $('#topoFile').click());
+    $('#topoFile').addEventListener('change', async (e) => {
+      const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+      try { await upload('/api/topo/import', files, $('#topoStatus'), $('#topoBar')); } catch (er) { fx().toast(er.message); }
+      await topoRefresh();
+      const wait = setInterval(async () => {
+        const st = await topoRefresh(); if (st && !st.building) { clearInterval(wait); fx().toast(st.error ? st.error : '수치지형도를 넣었습니다 (' + (st.message || '') + ').'); if (ST.map) drawContours(); }
+      }, 1000);
+    });
+    $('#topoClear').addEventListener('click', async () => {
+      if (!confirm('넣어 둔 수치지형도 등고선을 모두 지울까요?')) return;
+      try { await fx().api('/api/topo/clear', { method: 'POST' }); fx().toast('지웠습니다.'); } catch (er) { fx().toast(er.message); }
+      topoRefresh(); if (ST.map) drawContours();
+    });
+    $('#settingsBtn').addEventListener('click', topoRefresh);
   }
   function ffBind() {
     const pick = $('#ffPick'); if (!pick || pick.dataset.bound) return; pick.dataset.bound = '1';
@@ -319,11 +363,17 @@
     try {
       const body = { radius: ST.radius, contour: ST.contour, parcels: [...ST.sel.values()].map(({ info: p }) => ({ pnu: p.pnu, name: shortName(p), jibun: shortName(p).split(' ').pop(), geometry: p.geometry })) };
       const r = await download('/api/parcel/dxf', body, '필지.dxf');
-      fx().toast('DXF 저장: 선택 ' + ST.sel.size + '필지' + (ST.radius ? ' + 주변 ' + (r.headers.get('x-near-count') || '?') + '필지' : '') + (ST.contour ? ' + 등고선 ' + ST.contour + 'm' + (r.headers.get('x-contour-source') === 'dem' ? ' (브이월드 자료가 없어 추정 등고선 — 정확하지 않을 수 있음. 출처: SRTM 30m / Terrain Tiles)' : ' (브이월드)') : ''), r.headers.get('x-contour-source') === 'dem' ? 8000 : undefined);
+      fx().toast('DXF 저장: 선택 ' + ST.sel.size + '필지' + (ST.radius ? ' + 주변 ' + (r.headers.get('x-near-count') || '?') + '필지' : '') + (ST.contour ? ' + 등고선 ' + ST.contour + 'm' + contSrcText(r.headers.get('x-contour-source') || '') : ''), /dem/.test(r.headers.get('x-contour-source') || '') ? 8000 : undefined);
     } catch (e) { fx().toast(e.message); }
     bt.disabled = false; bt.textContent = 'DXF 내보내기';
   }
 
+  function contSrcText(src) {
+    const t = /dem/.test(src);
+    if (/topo/.test(src)) return t ? ' (수치지형도 + 넣지 않은 곳은 추정 등고선 — 추정은 정확하지 않을 수 있음, \'_추정\' 레이어)' : ' (수치지형도)';
+    if (t) return ' (수치지형도를 넣지 않은 곳이라 추정 등고선 — 정확하지 않을 수 있음. 출처: SRTM 30m / Terrain Tiles)';
+    return /vworld/.test(src) ? ' (브이월드)' : '';
+  }
   async function download(url, body, fallback) {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!r.ok) throw new Error((await r.json()).detail || '파일을 만들지 못했습니다.');

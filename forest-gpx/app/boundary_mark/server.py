@@ -418,6 +418,44 @@ def forestfn_import(file: UploadFile = File(...)):
     return {"started": True, "name": name}
 
 
+@app.get("/api/topo/status")
+def topo_status():
+    from .topo import status
+    return status()
+
+
+@app.post("/api/topo/import")
+def topo_import(files: list[UploadFile] = File(...)):
+    import re as _re
+
+    from .topo import TopoError, start_import
+    up = Path.home() / ".boundary_mark" / "topo_upload"
+    up.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for i, f in enumerate(files):
+        name = Path(f.filename or "topo.zip").name
+        if Path(name).suffix.lower() != ".zip":
+            raise HTTPException(400, "국토정보플랫폼에서 받은 수치지형도 zip 파일을 넣어 주세요.")
+        dst = up / f"{i}_{_re.sub(r'[^0-9A-Za-z가-힣_.-]', '_', name)}"  # 원래 이름(…MAP5000…)으로 축척을 안다
+        with open(dst, "wb") as out:
+            shutil.copyfileobj(f.file, out, 4 << 20)
+        paths.append(dst)
+    try:
+        start_import(paths)
+    except TopoError as e:
+        raise HTTPException(409, str(e))
+    return {"started": True, "files": len(paths)}
+
+
+@app.post("/api/topo/clear")
+def topo_clear():
+    from .topo import STATE, clear
+    if STATE["building"]:
+        raise HTTPException(409, "넣는 중에는 지울 수 없습니다.")
+    clear()
+    return {"ok": True}
+
+
 @app.get("/api/contour")
 def contour_geojson(w: float, s: float, e: float, n: float, z: int):
     from .contour import ContourError, geojson

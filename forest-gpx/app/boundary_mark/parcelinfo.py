@@ -241,7 +241,7 @@ def _default_fetch():
 # ---------- 선택 필지 + 반경 안 주변 필지 → DXF ----------
 RADII = (0, 10, 30, 50, 100, 300, 500)  # 0 = 선택 필지만
 DXF_LAYERS = {"선택필지": 2, "주변필지": 8, "지번": 7, "반경": 1}
-CONTOUR_LAYERS = {"등고선": 42, "계곡선": 32, "등고선표고": 32}  # 갈색 계열 (지형도처럼)
+CONTOUR_LAYERS = {"등고선": 42, "계곡선": 32, "등고선표고": 32, "표고점": 32}  # 갈색 계열 (지형도처럼)
 
 
 def tm_epsg(lon: float) -> int:
@@ -317,32 +317,54 @@ def export_dxf(parcels: list[dict], radius: float, fetch_near=None, contour: int
     if radius:
         poly(area, "반경")
     if contour:
-        from .contour import APPROX_NOTE, FINE_NOTE, ContourError, is_index, tm_lines
+        from .contour import APPROX_NOTE, FINE_NOTE, ContourError, compose, is_index
         rng = area if radius else inside
         try:
-            levels, src = tm_lines(rng, epsg, contour, get_tile, vw_get)
+            chunks = compose(rng, epsg, contour, get_tile, vw_get)
         except ContourError as e:
             raise VWorldError(str(e)) from e
         for name, color in CONTOUR_LAYERS.items():
             doc.layers.add(name, color=color)
         doc.layers.get("계곡선").dxf.lineweight = 35
-        for lv, parts in levels:
-            idx = is_index(lv, contour)
-            for ln in parts:  # 선마다 높이값(elevation) = 표고 → CAD 에서 3D 로도 쓸 수 있게
-                msp.add_lwpolyline(list(ln.coords), dxfattribs={"layer": "계곡선" if idx else "등고선", "elevation": float(lv)})
-            if idx:
-                ln = max(parts, key=lambda q: q.length)
-                pt = ln.interpolate(0.5, normalized=True)
-                msp.add_text(f"{lv:g}", height=th * 0.8, dxfattribs={"layer": "등고선표고", "style": "굴림체"}).set_placement(
-                    (pt.x, pt.y), align=ezdxf.enums.TextEntityAlignment.MIDDLE_CENTER)
+        if any(ch["src"] == "dem" for ch in chunks):  # 추정 등고선은 따로 (점선) → CAD 에서 끄고 켤 수 있게
+            if "DASHED" not in doc.linetypes:
+                doc.linetypes.add("DASHED", pattern=[3.0, 2.0, -1.0], description="추정 등고선 - - -")
+            for name, color in (("등고선_추정", 42), ("계곡선_추정", 32)):
+                doc.layers.add(name, color=color, linetype="DASHED")
+            doc.layers.get("계곡선_추정").dxf.lineweight = 35
+        for ch in chunks:
+            est = "_추정" if ch["src"] == "dem" else ""
+            for lv, parts in ch["lines"]:
+                idx = is_index(lv, contour)
+                for ln in parts:  # 선마다 높이값(elevation) = 표고 → CAD 에서 3D 로도 쓸 수 있게
+                    msp.add_lwpolyline(list(ln.coords), dxfattribs={"layer": ("계곡선" if idx else "등고선") + est, "elevation": float(lv)})
+                if idx:
+                    ln = max(parts, key=lambda q: q.length)
+                    pt = ln.interpolate(0.5, normalized=True)
+                    msp.add_text(f"{lv:g}", height=th * 0.8, dxfattribs={"layer": "등고선표고", "style": "굴림체"}).set_placement(
+                        (pt.x, pt.y), align=ezdxf.enums.TextEntityAlignment.MIDDLE_CENTER)
+            for x, y, ev in ch["points"]:  # 표고점 (수치지형도)
+                msp.add_point((x, y, ev), dxfattribs={"layer": "표고점"})
+                msp.add_text(f"{ev:g}", height=th * 0.6, dxfattribs={"layer": "표고점", "style": "굴림체"}).set_placement(
+                    (x + th * 0.3, y), align=ezdxf.enums.TextEntityAlignment.MIDDLE_LEFT)
         x0, y0, _x1, _y1 = rng.bounds
-        notes = ["※ 등고선: 브이월드 자료"] if src == "vworld" else \
-            ["※ 등고선(추정): " + APPROX_NOTE.split(" 출처:")[0], "   출처: " + APPROX_NOTE.split("출처: ")[1]] + (["   " + FINE_NOTE] if contour <= 5 else [])
-        for i, note in enumerate(notes):
-            msp.add_text(note, height=th, dxfattribs={"layer": "등고선표고", "style": "굴림체", "color": 1 if src != "vworld" else 256}).set_placement(
+        notes = []
+        for ch in chunks:
+            if ch["src"] == "topo":
+                notes.append(("※ 등고선: " + ch["label"], 256))
+            elif ch["src"] == "vworld":
+                notes.append(("※ 등고선: 브이월드 자료", 256))
+            else:
+                where = "일부(수치지형도를 넣지 않은 곳, '_추정' 레이어)" if len(chunks) > 1 else "전체"
+                notes.append((f"※ 등고선(추정) {where}: " + APPROX_NOTE.split(" 출처:")[0], 1))
+                notes.append(("   출처: " + APPROX_NOTE.split("출처: ")[1], 1))
+                if contour <= 5:
+                    notes.append(("   " + FINE_NOTE, 1))
+        for i, (note, color) in enumerate(notes):
+            msp.add_text(note, height=th, dxfattribs={"layer": "등고선표고", "style": "굴림체", "color": color}).set_placement(
                 (x0, y0 - th * (2.5 + 1.6 * i)), align=ezdxf.enums.TextEntityAlignment.LEFT)
         if info is not None:
-            info["contour_source"] = src
+            info["contour_source"] = "+".join(dict.fromkeys(ch["src"] for ch in chunks)) or "none"
     buf = io.StringIO()
     doc.write(buf)
     return buf.getvalue().encode("utf-8"), epsg, len(near)

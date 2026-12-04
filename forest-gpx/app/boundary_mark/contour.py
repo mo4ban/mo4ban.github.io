@@ -256,21 +256,57 @@ def map_interval(zoom: int) -> int:
 
 
 def geojson(bounds, zoom: int, get_tile=None, vw_get=None) -> dict:
-    """지도에 그릴 등고선 (보이는 범위)."""
+    """지도에 그릴 등고선 (보이는 범위). 수치지형도 → 브이월드 → 추정 순서, 조각마다 출처를 붙인다."""
+    from shapely.geometry import box
+    from shapely.ops import transform
+
+    from .crs import transformer
     if zoom < 12:
         raise ContourError("등고선은 지도를 더 확대하면 보입니다.")
     iv = map_interval(zoom)
+    to = transformer(4326, 5179)
+    back = transformer(5179, 4326)
+    area = transform(lambda x, y, z=None: to.transform(x, y), box(*bounds).segmentize((bounds[2] - bounds[0]) / 8))
+    px = 156543.0 * math.cos(math.radians((bounds[1] + bounds[3]) / 2)) / 2 ** zoom  # 화면 1화소 = 몇 m
+    chunks = compose(area, 5179, iv, get_tile, vw_get, simplify=px * 0.5, use_topo=zoom >= 13, dem_zoom=min(MAX_ZOOM, zoom))
     feats = []
-    found, src = best_lines(bounds, iv, min(MAX_ZOOM, zoom), get_tile, vw_get)
-    for lv, segs in found:
-        feats.append({"type": "Feature", "properties": {"elev": lv, "index": is_index(lv, iv)},
-                      "geometry": {"type": "MultiLineString", "coordinates": [[list(p) for p in s] for s in segs]}})
-    return {"type": "FeatureCollection", "interval": iv, "features": feats, "source": src,
-            "approx": src == "dem", "note": (APPROX_NOTE + (" " + FINE_NOTE if iv <= 5 else "")) if src == "dem" else "",
-            "attribution": "등고선(추정): " + DEM_SOURCE if src == "dem" else "등고선: 브이월드"}
+    for ch in chunks:
+        for lv, parts in ch["lines"]:
+            coords = [[list(back.transform(x, y)) for x, y in ln.coords] for ln in parts]
+            feats.append({"type": "Feature", "properties": {"elev": lv, "index": is_index(lv, iv), "src": ch["src"]},
+                          "geometry": {"type": "MultiLineString", "coordinates": coords}})
+    srcs = [ch["src"] for ch in chunks]
+    approx = "dem" in srcs
+    labels = [ch["label"] for ch in chunks]
+    return {"type": "FeatureCollection", "interval": iv, "features": feats, "source": "+".join(dict.fromkeys(srcs)) or "none",
+            "approx": approx, "sources": labels, "topo_only": bool(srcs) and set(srcs) == {"topo"},
+            "note": (APPROX_NOTE + (" " + FINE_NOTE if iv <= 5 else "")) if approx else "",
+            "attribution": "등고선: " + " / ".join(dict.fromkeys(labels))}
 
 
-def tm_lines(area, epsg: int, interval: float, get_tile=None, vw_get=None):
+def compose(area, epsg: int, interval: float, get_tile=None, vw_get=None, simplify: float = 0.0, use_topo: bool = True,
+            dem_zoom: int = MAX_ZOOM) -> list[dict]:
+    """범위(TM, epsg) 안 등고선 조각들 [{src: topo|vworld|dem, label, lines: [(표고, [LineString…])], points: [(x, y, 표고)]}].
+    넣어 둔 수치지형도를 먼저 쓰고, 그 밖의 곳만 브이월드·추정으로 채운다."""
+    from . import topo
+    chunks = []
+    rest = area
+    if use_topo:
+        f = topo.find(area, epsg, interval, simplify)
+        if f:
+            for part in f["parts"]:
+                chunks.append({"src": "topo", "label": topo.label(part), "lines": part["lines"], "points": part["points"],
+                               "cover": part["cover"]})
+            rest = f["rest"]
+    if rest is not None and not rest.is_empty:
+        lines_, src = tm_lines(rest, epsg, interval, get_tile, vw_get, dem_zoom)
+        if lines_:
+            chunks.append({"src": src, "label": "브이월드" if src == "vworld" else "추정(" + DEM_SOURCE + ")",
+                           "lines": lines_, "points": [], "cover": rest})
+    return chunks
+
+
+def tm_lines(area, epsg: int, interval: float, get_tile=None, vw_get=None, dem_zoom: int = MAX_ZOOM):
     """TM 좌표 범위(shapely 도형) 안의 등고선 → ([(표고, LineString…)], 출처) (범위로 잘라서)."""
     from shapely.geometry import LineString, MultiLineString
     from shapely.ops import transform
@@ -281,7 +317,7 @@ def tm_lines(area, epsg: int, interval: float, get_tile=None, vw_get=None):
     g = area.buffer(30)  # 가장자리 선이 끊기지 않게 조금 넓게 받아서 자른다
     ll = transform(lambda x, y, zz=None: back.transform(x, y), g.envelope)
     out = []
-    found, src = best_lines(ll.bounds, interval, MAX_ZOOM, get_tile, vw_get)
+    found, src = best_lines(ll.bounds, interval, dem_zoom, get_tile, vw_get)
     for lv, segs in found:
         ml = MultiLineString([[fwd.transform(x, y) for x, y in s] for s in segs])
         cut = ml.intersection(area)
