@@ -1,4 +1,4 @@
-"""리(법정리) 경계·이름 — 브이월드 2D 데이터 API 의 LT_C_ADRI 레이어.
+"""리(법정리) 경계·이름 — 브이월드 2D 데이터 API 의 LT_C_ADRI_INFO 레이어.
 
 지도에서 보이는 범위를 0.05° 칸으로 나눠 칸마다 한 번 받아 PC 에 30일 저장해 두고 다시 쓴다.
 """
@@ -10,7 +10,7 @@ import os
 import time
 from pathlib import Path
 
-LAYER = "LT_C_ADRI"
+LAYER = "LT_C_ADRI_INFO"
 CELL = 0.05          # 약 5km 칸
 MAX_CELLS = 36       # 이보다 넓으면 더 확대해 달라고 한다
 CACHE_DAYS = 30

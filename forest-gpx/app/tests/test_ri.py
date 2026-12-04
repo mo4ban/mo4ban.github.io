@@ -17,7 +17,7 @@ def fake():
 
     def get(p):
         calls.append(p)
-        assert p["data"] == "LT_C_ADRI" and p["crs"] == "EPSG:4326"
+        assert p["data"] == "LT_C_ADRI_INFO" and p["crs"] == "EPSG:4326"
         return {"total_pages": 1, "features": [
             {"id": "a", "geometry": sq(127.30, 38.15), "properties": {"li_cd": "4278025625", "li_kor_nm": "문혜리", "full_nm": "강원특별자치도 철원군 갈말읍 문혜리"}},
             {"id": "b", "geometry": sq(127.33, 38.15), "properties": {"LI_CD": "4278025626", "full_nm": "강원특별자치도 철원군 갈말읍 지포리"}}]}
