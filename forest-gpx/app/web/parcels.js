@@ -7,7 +7,8 @@
   const num = (n) => Number(n).toLocaleString('ko-KR');
   const RADII = [0, 10, 30, 50, 100, 300, 500];  // 0 = 선택 필지만
   let savedR = 50; try { const v = localStorage.getItem('fx.pcRadius'); if (v != null) savedR = +v; } catch (e) { /* 무시 */ }
-  const ST = { radius: RADII.includes(savedR) ? savedR : 50, map: null, bases: {}, base: null, hyb: null, sel: new Map(), cur: null, rows: [{ q: '', st: '' }], shape: null };
+  let savedFold = false; try { savedFold = !!localStorage.getItem('fx.pcFold'); } catch (e) { /* 무시 */ }
+  const ST = { fold: savedFold, radius: RADII.includes(savedR) ? savedR : 50, map: null, bases: {}, base: null, hyb: null, sel: new Map(), cur: null, rows: [{ q: '', st: '' }], shape: null };
   const SEL_STYLE = { color: '#F2C230', weight: 3.5, fillColor: '#F2C230', fillOpacity: 0.22 };
   const CUR_STYLE = { color: '#FFFFFF', weight: 1.4, dashArray: '6 5', fill: false };
 
@@ -116,19 +117,36 @@
   }
 
   // ---------- 검색 패널 ----------
+  function setFold(v) { ST.fold = v; try { localStorage.setItem('fx.pcFold', v ? '1' : ''); } catch (e) { /* 무시 */ } renderSearch(); }
   function renderSearch() {
     const box = $('#pcSearch');
+    box.classList.toggle('folded', !!ST.fold);
+    if (ST.fold) {  // 접힘: 얇은 검색줄 하나 (첫 칸), 나머지 칸·선택 목록은 숨김
+      const r = ST.rows[0]; const more = ST.rows.filter((x, i) => i && x.q.trim()).length;
+      box.innerHTML = '<form id="pcForm" class="pc-thin" autocomplete="off"><label class="pc-field' + (r.st === 'ok' ? ' found' : r.st === 'no' ? ' miss' : '') + '">' +
+        '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>' +
+        '<input data-i="0" value="' + esc(r.q) + '" placeholder="주소 검색 (예: 문혜리 산12)" spellcheck="false">' +
+        (more ? '<span class="tag">외 ' + more + '칸</span>' : '') + (ST.sel.size ? '<span class="tag ok">선택 ' + ST.sel.size + '</span>' : '') +
+        '</label><button class="primary narrow" type="submit">찾기</button>' +
+        '<button class="pc-fold" type="button" id="pcFold" aria-expanded="false" title="펼치기">▾</button></form>';
+      box.querySelector('input').addEventListener('input', (e) => { r.q = e.target.value; });
+      $('#pcFold').addEventListener('click', () => setFold(false));
+      $('#pcForm').addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
+      return;
+    }
     box.innerHTML = '<form id="pcForm" autocomplete="off">' + ST.rows.map((r, i) =>
       '<div class="pc-row"><label class="pc-field' + (r.st === 'ok' ? ' found' : r.st === 'no' ? ' miss' : '') + '"><span class="n">' + (i + 1) + '</span>' +
       '<input data-i="' + i + '" value="' + esc(r.q) + '" placeholder="예: 철원군 갈말읍 문혜리 산12" spellcheck="false">' +
       (r.st === 'ok' ? '<span class="tag ok">찾음</span>' : r.st === 'no' ? '<span class="tag no">못 찾음</span>' : r.st === 'busy' ? '<span class="tag">찾는 중</span>' : '') +
       '</label>' + (ST.rows.length > 1 ? '<button class="x" type="button" data-del="' + i + '" aria-label="칸 지우기">×</button>' : '') + '</div>').join('') +
-      '<div class="pc-acts"><button class="pc-add" type="button" id="pcAdd">＋ 필지 추가</button><button class="primary narrow" type="submit">찾기</button></div></form>' +
+      '<div class="pc-acts"><button class="pc-add" type="button" id="pcAdd">＋ 필지 추가</button><button class="primary narrow" type="submit">찾기</button>' +
+      '<button class="pc-fold" type="button" id="pcFold" aria-expanded="true" title="접기">▴</button></div></form>' +
       '<div id="pcList"></div>';
     box.querySelectorAll('input[data-i]').forEach((inp) => inp.addEventListener('input', () => { const r = ST.rows[+inp.dataset.i]; r.q = inp.value; }));
     box.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => { ST.rows.splice(+b.dataset.del, 1); renderSearch(); }));
     $('#pcAdd').addEventListener('click', () => { ST.rows.push({ q: '', st: '' }); renderSearch(); const ins = box.querySelectorAll('input[data-i]'); ins[ins.length - 1].focus(); });
     $('#pcForm').addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
+    $('#pcFold').addEventListener('click', () => setFold(true));
     renderList();
   }
   async function runSearch() {

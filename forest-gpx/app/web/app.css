@@ -617,3 +617,11 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .pc-dxf select { flex: 1; min-width: 0; height: 34px; padding: 0 8px; border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper); color: var(--ink); font: inherit; }
 .pc-dxf .primary { height: 34px; padding: 0 14px; width: auto; white-space: nowrap; }
 .pc-xlsx { width: 100%; margin-top: 8px; height: 34px; }
+.pcsearch.folded { padding: 6px; border-radius: 22px; width: 460px; }
+.pc-thin { display: flex; align-items: center; gap: 6px; }
+.pc-thin .pc-field { height: 34px; border-radius: 17px; background: var(--sheet); border-color: transparent; }
+.pc-thin .pc-field:focus-within { border-color: var(--focus); }
+.pc-thin .ic { width: 16px; height: 16px; fill: none; stroke: var(--ink-2); stroke-width: 2; stroke-linecap: round; flex: none; }
+.pc-thin .primary { height: 34px; border-radius: 17px; padding: 0 16px; width: auto; }
+.pc-fold { flex: none; width: 34px; height: 34px; border: 1px solid var(--rule); background: var(--sheet); border-radius: 17px; color: var(--ink-2); font-size: 14px; cursor: pointer; }
+.pc-fold:hover { color: var(--ink); border-color: var(--ink-2); }
