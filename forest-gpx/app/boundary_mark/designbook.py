@@ -86,7 +86,29 @@ def open_xlsx(path: str, read_only: bool = True):
 
 
 
+_SHEET_CACHE: dict = {}
+_SHEET_LOCK = __import__("threading").Lock()
+
+
 def _sheets(path: str) -> list[tuple[str, list[list]]]:
+    """시트별 값. 같은 파일은 한 번만 연다 (원가·필지 읽기, 공정·장비, 내역서가 같이 씀 — 큰 파일은 여는 데만 10초)."""
+    try:
+        st = Path(path).stat()
+        key = (str(Path(path).resolve()), st.st_size, st.st_mtime_ns)
+    except OSError:
+        return _read_sheets(path)
+    with _SHEET_LOCK:
+        lock = _SHEET_CACHE.setdefault(("lock",) + key, __import__("threading").Lock())
+    with lock:  # 같은 파일을 동시에 두 번 열지 않게
+        if key not in _SHEET_CACHE:
+            _SHEET_CACHE[key] = _read_sheets(path)
+            data_keys = [k for k in _SHEET_CACHE if k[0] != "lock"]
+            for old in data_keys[:-12]:  # 최근 파일 12개만 남김
+                _SHEET_CACHE.pop(old, None)
+        return _SHEET_CACHE[key]
+
+
+def _read_sheets(path: str) -> list[tuple[str, list[list]]]:
     p = Path(path)
     if p.suffix.lower() == ".xls":
         import xlrd

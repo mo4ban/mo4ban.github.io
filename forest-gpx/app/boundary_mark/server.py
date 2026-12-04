@@ -283,6 +283,10 @@ def _read_design(jid: str, did: str, folder: Path, paths: list[str]) -> None:
         except Exception as e:
             job.update(state="failed", error=f"설계서를 읽지 못했습니다: {e}")
             return
+    try:  # 내역서는 금방 끝나니 먼저 (열어 둔 시트를 그대로 씀)
+        _bill(_design(did))
+    except Exception:
+        pass
     try:  # 공정·장비·사진은 화면을 먼저 보여 준 뒤 이어서 미리 뽑아 둔다
         design_extras(did)
     except Exception:
@@ -496,6 +500,13 @@ def design_extras(did: str):
 
 def _bill(d: dict) -> dict:
     """설계서의 내역서 시트들 (설계내역서 → 총괄설계내역서 → '…내역서'). 처음 한 번만 읽는다."""
+    if "bill" in d:
+        return d["bill"]
+    with d.setdefault("bill_lock", threading.Lock()):  # 동시에 여러 번 불려도 한 번만 읽음
+        return _bill_read(d)
+
+
+def _bill_read(d: dict) -> dict:
     if "bill" not in d:
         from .billsheet import bills
         from .designbook import _sheets

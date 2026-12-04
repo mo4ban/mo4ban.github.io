@@ -488,7 +488,7 @@
       }
       if (j.state === 'failed') throw new Error(j.error);
       const r = j.design;
-      state.design = r; state.extras = null; state.bill = null; state.billSheet = null;
+      state.design = r; state.extras = null; state.bill = null; state.billSheet = null; state.billLoading = null;
       await loadPresets();
       if ($('#pname') && !$('#pname').value.trim() && r.book.project) { $('#pname').value = r.book.project; state.autoName = false; }
       const failed = j.files.filter((f) => f.status === 'failed');
@@ -682,11 +682,17 @@
     refreshCost(true);
   }
   // 설계내역서: 설계서의 내역서 시트를 원가계산서와 같은 직접비 적용 비율로 줄여 보여 준다 (원 미만 버림, 관급자재는 그대로)
-  async function loadBill() {
+  function loadBill() {
     const id = state.design.id;
-    try { const r = await api('/api/design/' + id + '/bill'); if (state.design && state.design.id === id) state.bill = r; }
-    catch (e) { state.bill = { error: e.message, sheets: [] }; }
-    if (state.atab === 'cost' && state.ctab === 'bill' && !$('#view-analysis').hidden) renderBill();
+    if (state.billLoading && state.billLoading.id === id) return state.billLoading.p;  // 이미 읽는 중이면 또 부르지 않음
+    const p = (async () => {
+      try { const r = await api('/api/design/' + id + '/bill'); if (state.design && state.design.id === id) state.bill = r; }
+      catch (e) { if (state.design && state.design.id === id) state.bill = { error: '내역서를 읽지 못했습니다: ' + e.message, sheets: [] }; }
+      finally { if (state.billLoading && state.billLoading.id === id) state.billLoading = null; }
+      if (state.atab === 'cost' && state.ctab === 'bill' && !$('#view-analysis').hidden) renderBill();
+    })();
+    state.billLoading = { id, p };
+    return p;
   }
   // 내역서 노무비 투입률 = 원가계산서 직접노무비 투입률 (한쪽에서 바꾸면 다른 쪽도 같은 값)
   function laborLine() { const ls = state.design.book.cost.filter((l) => l.kind === 'labor'); return ls.find((l) => l.label.includes('직접')) || ls[0] || null; }
@@ -697,6 +703,8 @@
     const B = state.bill;
     if (B.error || !B.sheets.length) {
       acontent.innerHTML = costTabs() + '<p class="also' + (B.error ? ' bad' : '') + '">' + esc(B.error || '이 설계서에서 내역서 시트(설계내역서, 총괄설계내역서, 이름에 \'내역서\'가 들어간 시트)를 찾지 못했습니다.') + '</p>';
+      if (B.error) acontent.insertAdjacentHTML('beforeend', '<button class="ghost" type="button" id="billRetry">다시 읽기</button>');
+      const rt = $('#billRetry'); if (rt) rt.addEventListener('click', () => { state.bill = null; renderBill(); });
       bindCostTabs(); return;
     }
     const sh = B.sheets.find((x) => x.sheet === state.billSheet) || B.sheets[0];
