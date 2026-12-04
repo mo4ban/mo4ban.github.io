@@ -49,34 +49,51 @@ def _json(raw: bytes):
         raise FgisError("산림청 지도 서버가 알 수 없는 답을 했습니다: " + raw[:200].decode("utf-8", "replace")) from e
 
 
-def _sublayers(node) -> list[str]:
-    """layers.json 안의 실제 자료 레이어 이름들 (이름@데이터원본)."""
-    out = []
+def _names(node, out=None) -> list[str]:
+    """layers.json 어디에 있든 'name' 값을 모두 모은다 (서버마다 감싸는 모양이 다르다)."""
+    out = [] if out is None else out
     if isinstance(node, list):
         for x in node:
-            out += _sublayers(x)
+            _names(x, out)
     elif isinstance(node, dict):
-        subs = (node.get("subLayers") or {}).get("layers") if isinstance(node.get("subLayers"), dict) else None
-        if subs:
-            out += _sublayers(subs)
-        elif node.get("name") and (node.get("datasetInfo") or "@" in str(node.get("name"))):
-            out.append(str(node["name"]))
+        for k in ("name", "caption"):
+            v = node.get(k)
+            if isinstance(v, str) and v and v not in out:
+                out.append(v)
+        for v in node.values():
+            if isinstance(v, (list, dict)):
+                _names(v, out)
+    return out
+
+
+def _candidates(names: list[str]) -> list[str]:
+    """물어볼 레이어 이름 후보 (자료 레이어 '이름@데이터원본' 먼저, 구분도 이름이 든 것 먼저)."""
+    at = [n for n in names if "@" in n]
+    rest = [n for n in names if "@" not in n]
+    key = lambda n: (0 if ("FGDI" in n.upper() or "CNMP" in n.upper()) else 1)  # noqa: E731
+    out = sorted(at, key=key) + sorted(rest, key=key)
+    for n in ("TB_FGDI_CNMP", "TB_FGDI_CNMP@FDMS", "TB_FGDI_CNMP@fdms"):
+        if n not in out:
+            out.append(n)
     return out
 
 
 def info(fetch=None) -> dict:
-    """{epsg, layer} — 지도 좌표계와 물어볼 레이어 이름 (한 번 알아내면 기억)."""
+    """{epsg, layers(후보), raw} — 지도 좌표계와 물어볼 레이어 이름 후보 (한 번 알아내면 기억)."""
     with _lock:
         if "info" in _state:
             return _state["info"]
     m = _json(_http(BASE + ".json", fetch=fetch))
-    pcs = m.get("prjCoordSys") or {}
+    pcs = m.get("prjCoordSys") or {} if isinstance(m, dict) else {}
     epsg = int(pcs.get("epsgCode") or 0) or 5179
-    layers = _sublayers(_json(_http(BASE + "/layers.json", fetch=fetch)))
-    if not layers:
-        raise FgisError("산림청 지도 서버에서 산림기능구분도 레이어를 찾지 못했습니다.")
-    layer = next((n for n in layers if "FGDI" in n.upper() or "CNMP" in n.upper()), layers[0])
-    got = {"epsg": epsg, "layer": layer, "layers": layers}
+    raw = b""
+    names: list[str] = []
+    try:
+        raw = _http(BASE + "/layers.json", fetch=fetch)
+        names = _names(_json(raw))
+    except FgisError:
+        pass
+    got = {"epsg": epsg, "layers": _candidates(names), "raw": raw[:600].decode("utf-8", "replace")}
     with _lock:
         _state["info"] = got
     return got
@@ -114,12 +131,26 @@ def query(geom_tm, fetch=None) -> list[tuple[str, str, object]]:
     """지도 좌표계 도형과 겹치는 [(주기능, 부기능, shapely 도형)]."""
     from .forestfn import _pick_fields, norm_fn
     inf = info(fetch)
-    body = {"queryMode": "SpatialQuery", "spatialQueryMode": "INTERSECT", "geometry": _region(geom_tm),
-            "queryParameters": {"queryParams": [{"name": inf["layer"]}], "startRecord": 0, "expectCount": 200,
-                                "queryOption": "ATTRIBUTEANDGEOMETRY"}}
-    res = _json(_http(BASE + "/queryResults.json?returnContent=true", body, fetch=fetch))
-    if isinstance(res, dict) and res.get("error"):
-        raise FgisError("산림청 지도 서버 오류: " + json.dumps(res["error"], ensure_ascii=False)[:200])
+    names = ([_state["layer"]] if _state.get("layer") else []) + [n for n in inf["layers"] if n != _state.get("layer")]
+    res, errs = None, []
+    for name in names[:8]:  # 이름 후보를 차례로 — 처음 된 이름은 기억해 둔다
+        body = {"queryMode": "SpatialQuery", "spatialQueryMode": "INTERSECT", "geometry": _region(geom_tm),
+                "queryParameters": {"queryParams": [{"name": name}], "startRecord": 0, "expectCount": 200,
+                                    "queryOption": "ATTRIBUTEANDGEOMETRY"}}
+        try:
+            r = _json(_http(BASE + "/queryResults.json?returnContent=true", body, fetch=fetch))
+        except FgisError as e:
+            errs.append(f"{name}: {e}")
+            continue
+        if isinstance(r, dict) and r.get("error"):
+            errs.append(f"{name}: " + json.dumps(r["error"], ensure_ascii=False)[:150])
+            continue
+        res = r
+        _state["layer"] = name
+        break
+    if res is None:
+        raise FgisError("산림청 지도 서버에 물어볼 레이어 이름이 맞지 않습니다. " + " | ".join(errs[:3])
+                        + (" | 레이어 목록 원문: " + inf["raw"][:300] if inf.get("raw") else ""))
     out = []
     for rs in (res.get("recordsets") or []) if isinstance(res, dict) else []:
         feats = rs.get("features") or []
@@ -179,13 +210,15 @@ def test(lon: float = 127.33, lat: float = 38.16, fetch=None) -> dict:
     rep: dict = {"ok": False, "steps": []}
     try:
         inf = info(fetch)
-        rep["steps"].append(f"지도 정보: 좌표계 EPSG {inf['epsg']}, 레이어 {', '.join(inf['layers'][:5])}")
+        rep["steps"].append(f"지도 정보: 좌표계 EPSG {inf['epsg']}, 레이어 후보 {', '.join(inf['layers'][:5])}")
         d = 0.002
         geo = {"type": "Polygon", "coordinates": [[[lon - d, lat - d], [lon + d, lat - d], [lon + d, lat + d], [lon - d, lat + d], [lon - d, lat - d]]]}
         r = lookup(geo, fetch)
         rep["steps"].append("조회 결과: " + (", ".join(f"{x['main']} {x['pct']}%" + (f" (부: {x['sub']})" if x["sub"] else "") for x in r) if r else "겹치는 도형 없음"))
         rep["ok"] = bool(r)
         rep["result"] = r
+        if _state.get("layer"):
+            rep["steps"].append("쓴 레이어: " + _state["layer"])
     except Exception as e:
         rep["steps"].append("실패: " + str(e))
     return rep

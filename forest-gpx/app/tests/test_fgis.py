@@ -70,3 +70,22 @@ def test_test_report():
     fetch, _ = fake_server(0, 0, fail=True)
     rep = G.test(fetch=fetch)
     assert rep["ok"] is False and "실패" in rep["steps"][-1]
+
+
+def test_other_layer_list_shape_and_retry():
+    x0, y0 = 985000.0, 2016000.0
+    base, _ = fake_server(x0, y0)
+    tried = []
+
+    def fetch(url, body):
+        if url.endswith("/layers.json"):  # 다른 모양: 안쪽 깊이, 'subLayers' 없이
+            return json.dumps({"content": {"items": [{"title": "구분도", "detail": {"name": "TB_FGDI_CNMP@FGIS"}}, {"name": "배경"}]}}).encode()
+        if "queryResults" in url:
+            name = body["queryParameters"]["queryParams"][0]["name"]
+            tried.append(name)
+            if name != "TB_FGDI_CNMP@FDMS":
+                return json.dumps({"succeed": False, "error": {"code": 400, "errorMsg": "layer not found"}}).encode()
+        return base(url, body)
+    r = G.lookup(parcel(x0, y0), fetch)
+    assert r and r[0]["main"] == "수원함양림"
+    assert tried[0] == "TB_FGDI_CNMP@FGIS" and G._state["layer"] == "TB_FGDI_CNMP@FDMS"
