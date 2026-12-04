@@ -210,7 +210,7 @@ def test_dxf_uses_topo_and_marks_estimate(tmp_path):
     sq = {"type": "Polygon", "coordinates": [[[lon, lat], [lon + d, lat], [lon + d, lat + d], [lon, lat + d], [lon, lat]]]}
     from tests.test_contour import slope_tile
     info = {}
-    data, epsg, _ = P.export_dxf([{"pnu": "1", "jibun": "산1", "geometry": sq}], 300, lambda b, e: [], contour=5, get_tile=slope_tile, info=info)
+    data, epsg, _ = P.export_dxf([{"pnu": "1", "jibun": "산1", "geometry": sq}], 500, lambda b, e: [], contour=5, get_tile=slope_tile, info=info)
     msp = ezdxf.read(io.StringIO(data.decode("utf-8"))).modelspace()
     assert info["contour_source"] == "topo+dem"  # 도엽 밖(북쪽)은 추정
     assert msp.query('LWPOLYLINE[layer=="등고선"]') and msp.query('LWPOLYLINE[layer=="등고선_추정"]')

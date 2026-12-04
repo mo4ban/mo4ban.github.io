@@ -5,13 +5,13 @@
   const fx = () => window.FX;
   const esc = (s) => fx().esc(s);
   const num = (n) => Number(n).toLocaleString('ko-KR');
-  const RADII = [0, 10, 30, 50, 100, 300, 500];  // 0 = 선택 필지만
-  let savedR = 50; try { const v = localStorage.getItem('fx.pcRadius'); if (v != null) savedR = +v; } catch (e) { /* 무시 */ }
+  const RADII = [0, 100, 500, 1000, 2000, 3000, 4000, 5000];  // 0 = 선택 필지만
+  let savedR = 100; try { const v = localStorage.getItem('fx.pcRadius'); if (v != null) savedR = +v; } catch (e) { /* 무시 */ }
   const CONTOURS = [0, 5, 10, 20, 50];  // DXF 등고선 간격 (0 = 넣지 않음)
-  let savedC = 0; try { savedC = +(localStorage.getItem('fx.pcContour') || 0); } catch (e) { /* 무시 */ }
+  let savedC = 5; try { const v = localStorage.getItem('fx.pcContour2'); if (v != null) savedC = +v; } catch (e) { /* 무시 */ }
   let savedCm = false; try { savedCm = !!localStorage.getItem('fx.pcContourMap'); } catch (e) { /* 무시 */ }
   let savedFold = false; try { savedFold = !!localStorage.getItem('fx.pcFold'); } catch (e) { /* 무시 */ }
-  const ST = { fold: savedFold, radius: RADII.includes(savedR) ? savedR : 50, map: null, bases: {}, base: null, hyb: null, sel: new Map(), cur: null, contour: CONTOURS.includes(savedC) ? savedC : 0, cmap: savedCm, cline: null, cseq: 0, rows: [{ q: '', st: '' }], shape: null };
+  const ST = { fold: savedFold, radius: RADII.includes(savedR) ? savedR : 100, map: null, bases: {}, base: null, hyb: null, sel: new Map(), cur: null, contour: CONTOURS.includes(savedC) ? savedC : 5, cmap: savedCm, cline: null, cseq: 0, rows: [{ q: '', st: '' }], shape: null };
   const SEL_STYLE = { color: '#F2C230', weight: 3.5, fillColor: '#F2C230', fillOpacity: 0.22 };
   const CUR_STYLE = { color: '#FFFFFF', weight: 1.4, dashArray: '6 5', fill: false };
 
@@ -334,12 +334,12 @@
     }).join('');
     box.innerHTML = '<div class="pc-sel"><h4><span>선택한 필지 ' + ST.sel.size + '</span><span>Ctrl+클릭으로 추가</span></h4><table>' + rows +
       '<tfoot><tr><td>합계' + (all ? '' : ' (일부)') + '</td><td></td><td class="num">' + (sum / 10000).toFixed(4) + ' ha · ' + num(Math.round(sum * 0.3025)) + '평</td></tr></tfoot></table>' +
-      '<div class="pc-dxf"><label>범위<select id="pcRadius">' + RADII.map((r) => '<option value="' + r + '"' + (r === ST.radius ? ' selected' : '') + '>' + (r ? '반경 ' + r + 'm' : '선택 필지만') + '</option>').join('') + '</select></label>' +
+      '<div class="pc-dxf"><label>범위<select id="pcRadius">' + RADII.map((r) => '<option value="' + r + '"' + (r === ST.radius ? ' selected' : '') + '>' + (r ? '반경 ' + (r >= 1000 ? r / 1000 + 'km' : r + 'm') : '선택 필지만') + '</option>').join('') + '</select></label>' +
       '<label>등고선<select id="pcContour">' + CONTOURS.map((c) => '<option value="' + c + '"' + (c === ST.contour ? ' selected' : '') + '>' + (c ? c + 'm 간격' : '넣지 않음') + '</option>').join('') + '</select></label></div>' +
       '<button class="primary pc-dxfbtn" type="button" id="pcDxf">DXF 내보내기</button>' +
       '<button class="ghost pc-xlsx" type="button" id="pcXlsx">필지정보 엑셀 내려받기</button></div>';
     $('#pcRadius').addEventListener('change', (e) => { ST.radius = +e.target.value; try { localStorage.setItem('fx.pcRadius', ST.radius); } catch (er) { /* 무시 */ } drawRadius(); });
-    $('#pcContour').addEventListener('change', (e) => { ST.contour = +e.target.value; try { localStorage.setItem('fx.pcContour', ST.contour); } catch (er) { /* 무시 */ } });
+    $('#pcContour').addEventListener('change', (e) => { ST.contour = +e.target.value; try { localStorage.setItem('fx.pcContour2', ST.contour); } catch (er) { /* 무시 */ } });
     $('#pcDxf').addEventListener('click', exportDxf);
     $('#pcXlsx').addEventListener('click', exportXlsx);
     drawRadius();

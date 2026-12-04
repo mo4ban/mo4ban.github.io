@@ -535,7 +535,7 @@ def parcel_detail(req: ParcelDetailReq):
 
 class ParcelDxfReq(BaseModel):
     parcels: list[dict]
-    radius: int = 50
+    radius: int = 100
     contour: int = 0  # 등고선 간격(m), 0 = 넣지 않음
 
 

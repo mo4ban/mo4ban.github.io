@@ -114,12 +114,12 @@ def test_export_dxf(tmp_path):
 
     def near(bounds, epsg):
         asked["epsg"], asked["bounds"] = epsg, bounds
-        return [Parcel("13임", "13", box(x0 - 40, y0, x0 - 1, y0 + 50), "브이월드"),     # 반경 50m 안
+        return [Parcel("13임", "13", box(x0 - 40, y0, x0 - 1, y0 + 50), "브이월드"),     # 반경 100m 안
                 Parcel("14임", "14", box(x0 - 400, y0, x0 - 300, y0 + 50), "브이월드"),  # 밖
                 Parcel("산12", "산12", box(x0 + 1, y0 + 1, x0 + 100, y0 + 100), "브이월드")]  # 선택 필지 자신
-    data, epsg, n = P.export_dxf(sel, 50, near)
+    data, epsg, n = P.export_dxf(sel, 100, near)
     assert epsg == 5186 and asked["epsg"] == 5186 and n == 1
-    assert asked["bounds"][0] == pytest.approx(x0 - 50, abs=0.01)
+    assert asked["bounds"][0] == pytest.approx(x0 - 100, abs=0.01)
     f = tmp_path / "a.dxf"
     f.write_bytes(data)
     doc = ezdxf.readfile(f)
@@ -157,10 +157,10 @@ def test_dxf_endpoint(monkeypatch):
     from boundary_mark import server, vworld
     monkeypatch.setattr(vworld, "fetch_parcels", lambda bounds, epsg: [])
     c = TestClient(server.app)
-    r = c.post("/api/parcel/dxf", json={"radius": 30, "parcels": [{"pnu": PNU, "name": "문혜리 산12", "jibun": "산12", "geometry": SQ},
+    r = c.post("/api/parcel/dxf", json={"radius": 100, "parcels": [{"pnu": PNU, "name": "문혜리 산12", "jibun": "산12", "geometry": SQ},
                                                                     {"pnu": "x", "name": "문혜리 산13", "geometry": SQ}]})
     assert r.status_code == 200 and r.headers["x-near-count"] == "0"
-    assert unquote(r.headers["content-disposition"].split("''")[1]) == "문혜리 산12 외1필지 반경30미터-5186.dxf"
+    assert unquote(r.headers["content-disposition"].split("''")[1]) == "문혜리 산12 외1필지 반경100미터-5186.dxf"
     assert c.post("/api/parcel/dxf", json={"radius": 70, "parcels": [{"geometry": SQ}]}).status_code == 400
 
 

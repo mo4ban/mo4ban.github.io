@@ -63,7 +63,7 @@ SQ = {"type": "Polygon", "coordinates": [[[127.001, 38.001], [127.003, 38.001], 
 
 def test_dxf_with_contours():
     import ezdxf
-    data, epsg, n = P.export_dxf([{"pnu": "1", "jibun": "산12", "geometry": SQ}], 50, lambda b, e: [], contour=5, get_tile=slope_tile)
+    data, epsg, n = P.export_dxf([{"pnu": "1", "jibun": "산12", "geometry": SQ}], 100, lambda b, e: [], contour=5, get_tile=slope_tile)
     msp = ezdxf.read(io.StringIO(data.decode("utf-8"))).modelspace()
     main = msp.query('LWPOLYLINE[layer=="등고선_추정"]')
     idx = msp.query('LWPOLYLINE[layer=="계곡선_추정"]')
@@ -74,13 +74,13 @@ def test_dxf_with_contours():
     assert {t for t in texts if not t.startswith(("※", " "))} == {f"{e.dxf.elevation:g}" for e in idx}
     assert [t for t in texts if t.startswith("※")] == ["※ 등고선(추정) 전체: " + C.APPROX_NOTE.split(" 출처:")[0]]
     assert any("SRTM" in t for t in texts) and any(C.FINE_NOTE in t for t in texts)
-    # 범위(선택 필지 + 50m) 안으로 잘렸다
+    # 범위(선택 필지 + 100m) 안으로 잘렸다
     from shapely.geometry import LineString, shape
     from shapely.ops import transform
 
     from boundary_mark.crs import transformer
     t = transformer(4326, epsg)
-    area = transform(lambda x, y, z=None: t.transform(x, y), shape(SQ)).buffer(50.5)
+    area = transform(lambda x, y, z=None: t.transform(x, y), shape(SQ)).buffer(100.5)
     assert all(area.contains(LineString(e.get_points("xy"))) for e in list(main) + list(idx))
 
 
