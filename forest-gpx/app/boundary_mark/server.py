@@ -494,8 +494,20 @@ def design_extras(did: str):
         with d.setdefault("lock", threading.Lock()):
             if "extras" not in d:
                 paths = d["book"].path.split(";")
-                d["extras"] = extras(paths, Path(d["folder"]) / "_사진")
+                d["extras"] = extras(paths)  # 사진은 사진 탭을 열 때 따로 (/photos)
     return d["extras"]
+
+
+@app.get("/api/design/{did}/photos")
+def design_photos(did: str):
+    """설계서 엑셀에 붙은 사진. 큰 파일은 오래 걸려 사진 탭을 처음 열 때만 뽑는다."""
+    from .design_extras import photos
+    d = _design(did)
+    if "photos" not in d:
+        with d.setdefault("photo_lock", threading.Lock()):
+            if "photos" not in d:
+                d["photos"] = photos(d["book"].path.split(";"), Path(d["folder"]) / "_사진")
+    return {"photos": d["photos"]}
 
 
 def _bill(d: dict) -> dict:

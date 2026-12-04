@@ -311,7 +311,12 @@ def _bill_sheet(wb, sh: dict, k: float, labor_pct: float = 100.0) -> None:
     ws.append([f"{sh['sheet'].split(':')[-1]} (낙찰 적용)"])
     ws["A1"].font = Font(size=14, bold=True)
     ws.append([f"설계 금액 × 직접비 적용 비율 {k * 100:.6f}% (원 미만 버림, 관급자재는 그대로) · 노무비 투입률 {labor_pct:g}%"])
-    h1, h2 = list(sh["left"]), [""] * len(sh["left"])
+    # 왼쪽 칸 중 모든 줄이 비었거나 0인 칸은 뺀다 (화면과 같게, 첫 칸은 늘 둔다)
+    keep = [i == 0 or any((r["texts"][i] or "").strip() not in ("", "0") and not re.fullmatch(r"0(\.0+)?", (r["texts"][i] or "").strip())
+                          for r in sh["rows"]) for i in range(len(sh["left"]))]
+    h1 = [n for n, k in zip(sh["left"], keep) if k]
+    h2 = [""] * len(h1)
+    nleft = len(h1)
     for g in sh["groups"]:
         if g["unit"]:
             h1 += [g["name"], ""]
@@ -336,7 +341,7 @@ def _bill_sheet(wb, sh: dict, k: float, labor_pct: float = 100.0) -> None:
             c.font = Font(bold=True)
             c.fill = PatternFill("solid", fgColor="DDE8DF")
     for r in sh["rows"]:
-        vals = list(r["texts"])
+        vals = [t for t, k in zip(r["texts"], keep) if k]
         m = r.get("money")
         kk = 1.0 if r.get("govt") else k
         for g in sh["groups"]:
@@ -355,7 +360,7 @@ def _bill_sheet(wb, sh: dict, k: float, labor_pct: float = 100.0) -> None:
         if r["type"] != "item":
             for c in ws[ws.max_row]:
                 c.font = Font(bold=True)
-    n0 = len(sh["left"])
+    n0 = nleft
     for row in ws.iter_rows(min_row=5):
         for c in row[n0:]:
             if isinstance(c.value, (int, float)):

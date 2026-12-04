@@ -413,7 +413,8 @@ def _caption(ws, row, col) -> str:
     return ""
 
 
-def extras(paths: list[str], photo_dir: Path) -> dict:
+def extras(paths: list[str], photo_dir: Path | None = None) -> dict:
+    """공정·장비·설명. 사진은 느려서(큰 엑셀을 통째로 열어야 함) photo_dir 를 줄 때만."""
     sheets = []
     for p in paths:
         try:
@@ -421,4 +422,4 @@ def extras(paths: list[str], photo_dir: Path) -> dict:
         except Exception:
             continue
     return {"works": works(sheets), "equipment": equipment(sheets), "notes": notes(sheets),
-            "photos": photos(paths, photo_dir)}
+            **({"photos": photos(paths, photo_dir)} if photo_dir is not None else {})}

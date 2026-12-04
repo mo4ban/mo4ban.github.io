@@ -351,7 +351,7 @@ def test_koneps_parse(monkeypatch):
     sample = {"response": {"header": {"resultCode": "00"}, "body": {"items": [{
         "bidNtceNo": "20261234567", "bidNtceOrd": "00", "bidNtceNm": "2026 ○○ 숲가꾸기", "dminsttNm": "○○군",
         "bidwinnrNm": "○○산림", "sucsfbidAmt": "7920000", "sucsfbidRate": "87.745", "rlOpengDt": "2026-03-02 11:00"}]}}}
-    monkeypatch.setattr(koneps, "_call", lambda base, op, params, key: sample if op.endswith("Cnstwk") else {"response": {"body": {"items": []}}})
+    monkeypatch.setattr(koneps, "_call", lambda base, op, params, key: sample if "Cnstwk" in op else {"response": {"body": {"items": []}}})
     a = koneps.find_award("20261234567-00", key="K")
     assert a[0].amount == 7_920_000 and a[0].rate == 87.745 and a[0].winner == "○○산림" and a[0].kind == "공사"
 
@@ -399,3 +399,18 @@ def test_designbook_real_formats(tmp_path):
     assert [p.jibun for p in b.parcels] == ["산47", "산48", "산56"]
     assert abs(b.parcels[0].work_m2 - 7400) < 1e-6 and b.parcels[1].address.endswith("이평")
     assert len(b.parcel_tables) == 2
+
+
+def test_koneps_award_new_address_first(monkeypatch):
+    """개편 뒤 낙찰정보서비스: 새 주소(…02)부터 묻고, 낙찰 결과가 아직 없으면 오류가 아니라 빈 목록."""
+    from boundary_mark import koneps
+    seen = []
+
+    def fake(base, op, params, key):
+        seen.append((base, op))
+        return {"response": {"body": {"items": []}}}
+    monkeypatch.setattr(koneps, "_call", fake)
+    assert koneps.find_award("R26BK01446099-000", key="K") == []
+    assert seen[0] == ("https://apis.data.go.kr/1230000/as/ScsbidInfoService02", "getScsbidListSttusCnstwk02")
+    assert "NO_OPENAPI" not in koneps._friendly(400, '{"errMsg": "NO_OPENAPI_SERVICE_ERROR"}', koneps.BASES[1]) \
+        and "없습니다" in koneps._friendly(400, '{"errMsg": "NO_OPENAPI_SERVICE_ERROR"}', koneps.BASES[1])

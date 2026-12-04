@@ -455,6 +455,24 @@
     state.presets = r; state.fallback = r.fallback;
     if (!state.preset) { state.preset = r.default; state.use = Object.assign({}, r.fallback, presetUse(r.default)); }
   }
+  // 설계서별로 낙찰금액·투입률·고른 내역서를 기억한다 (같은 설계서를 다시 열면 그대로)
+  function designKey() { const d = state.design; return d ? 'fx.d.' + (d.book.project || '') + '|' + d.file : null; }
+  function saveDesignState() {
+    const k = designKey(); if (!k || state.restoring) return;
+    const a = state.award;
+    try { localStorage.setItem(k, JSON.stringify({ award: { amount: a.amount, rate: a.rate, info: a.info, bidNo: a.bidNo }, use: state.use, preset: state.preset, billSheet: state.billSheet, ctab: state.ctab, billRaw: state.billRaw, t: Date.now() })); } catch (e) { /* 무시 */ }
+  }
+  function restoreDesignState() {
+    let v = null; try { v = JSON.parse(localStorage.getItem(designKey()) || 'null'); } catch (e) { /* 무시 */ }
+    state.award = { amount: null, rate: null, info: null };  // 다른 설계서의 낙찰금액이 따라오지 않게
+    state.nameCands = null; state.nameSearchFor = null; state.panelOpen = false;
+    if (!v) { if (state.presets) { state.preset = state.presets.default; state.use = Object.assign({}, state.fallback, presetUse(state.preset)); } return; }
+    state.award = Object.assign({ amount: null, rate: null, info: null }, v.award || {});
+    if (v.use) state.use = v.use;
+    if (v.preset) state.preset = v.preset;
+    state.billSheet = v.billSheet || null; state.ctab = v.ctab || 'cost'; state.billRaw = !!v.billRaw;
+    if (state.award.amount || state.award.rate) state.nameSearchFor = state.design.id;  // 저장된 낙찰값이 있으면 이름 검색은 버튼으로만
+  }
   function presetUse(name) { const p = state.presets || {}; return (p.builtin || {})[name] || (p.user || {})[name] || {}; }
   // 설계서 읽기: 파일을 올리면 뒤에서 읽고, 파일마다 진행 상황을 보여 준다.
   let designSeq = 0;
@@ -488,6 +506,7 @@
       const r = j.design;
       state.design = r; state.extras = null; state.bill = null; state.billSheet = null; state.billLoading = null;
       await loadPresets();
+      restoreDesignState();
       if ($('#pname') && !$('#pname').value.trim() && r.book.project) { $('#pname').value = r.book.project; state.autoName = false; }
       const failed = j.files.filter((f) => f.status === 'failed');
       toast('설계서를 읽었습니다: 원가 항목 ' + r.book.cost.length + '개, 필지 ' + r.book.parcels.length + '개' + (failed.length ? ' (못 읽은 파일 ' + failed.length + '개: 설계서 칸을 보세요)' : ''));
@@ -702,6 +721,25 @@
     state.billLoading = { id, p };
     return p;
   }
+  // 원가계산서 대조: 내역서 총계(설계 원본)와 원가계산서 직접비(직접재료비·직접노무비·기계경비 등)가 같은지
+  function billCheck(sh) {
+    const items = state.design.book.cost.filter((l) => KINDS.includes(l.kind));
+    if (!items.length || !sh.totals) return '';
+    const { roles } = costPlan(items);
+    const direct = { material: 0, labor: 0, expense: 0 };
+    items.forEach((l, i) => { if (roles[i][0] === 'direct' && direct[l.kind] != null) direct[l.kind] += l.amount; });
+    const names = { labor: '노무비', material: '재료비', expense: '경비' };
+    const parts = Object.keys(names).filter((k) => sh.totals[k] != null && (sh.totals[k] || direct[k]));
+    if (!parts.length) return '';
+    let bad = 0;
+    const chips = parts.map((k) => {
+      const d = Math.round(sh.totals[k] || 0) - Math.round(direct[k]);
+      if (Math.abs(d) > 1) bad++;
+      return '<span class="chk ' + (Math.abs(d) > 1 ? 'no' : 'ok') + '" title="내역서 ' + won(sh.totals[k]) + '원 / 원가계산서 직접비 ' + won(direct[k]) + '원">' + names[k] +
+        (Math.abs(d) > 1 ? ' 차이 ' + (d > 0 ? '+' : '') + won(d) + '원' : ' 일치') + '</span>';
+    });
+    return '<div class="billcheck"><b>원가계산서 대조</b>' + chips.join('') + (bad ? '<em>이 시트가 사업 일부만 담았거나 설계서 값이 다를 수 있음</em>' : '') + '</div>';
+  }
   // 내역서 노무비 투입률 = 원가계산서 직접노무비 투입률 (한쪽에서 바꾸면 다른 쪽도 같은 값)
   function laborLine() { const ls = state.design.book.cost.filter((l) => l.kind === 'labor'); return ls.find((l) => l.label.includes('직접')) || ls[0] || null; }
   function billLaborPct() { const l = laborLine(); return l ? pctFor(l) : Number(state.use.labor ?? (state.fallback || {}).labor ?? 100); }
@@ -723,9 +761,13 @@
     const groups = sh.groups.map((g) => Object.assign({}, g, { unit: g.unit && sh.rows.some((r) => r.money && r.money[g.key] && r.money[g.key].unit != null) }));
     const hasLab = groups.some((g) => g.key === 'labor');
     const lp = billLaborPct();
+    // 왼쪽 칸 중 모든 줄이 비었거나 0인 칸은 숨긴다 (작업로연장 0 등). 첫 칸은 늘 둔다
+    const keep = sh.left.map((_, i) => i === 0 || sh.rows.some((r) => { const t = (r.texts[i] || '').trim(); return t !== '' && !/^0(\.0+)?$/.test(t); }));
+    const left = sh.left.filter((_, i) => keep[i]);
+    const textsOf = (r) => r.texts.filter((_, i) => keep[i]);
     // 머리: 왼쪽 글자 칸 / 돈 묶음마다 (단가)·금액, 노무비는 투입 단가·투입 금액까지
-    let head1 = sh.left.map((n, i) => '<th rowspan="2" class="lc' + (i === 0 ? ' first' : '') + '">' + esc(n) + '</th>').join(''); let head2 = '';
-    let ncol = sh.left.length;
+    let head1 = left.map((n, i) => '<th rowspan="2" class="lc' + (i === 0 ? ' first' : '') + '">' + esc(n) + '</th>').join(''); let head2 = '';
+    let ncol = left.length;
     groups.forEach((g) => {
       const lab = g.key === 'labor';
       const cols = [];
@@ -740,8 +782,8 @@
     let body = '';
     sh.rows.forEach((r) => {
       const m = r.money || null;
-      if (r.type === 'sec' && !m) { body += '<tr class="sec"><td colspan="' + ncol + '">' + esc(r.texts.filter(Boolean).join(' ')) + '</td></tr>'; return; }
-      let tds = r.texts.map((t, i) => '<td class="lc' + (i === 0 ? ' first' : '') + (t && /^[\d.,]+$/.test(t) ? ' num' : '') + '">' + esc(t) + '</td>').join('');
+      if (r.type === 'sec' && !m) { body += '<tr class="sec"><td colspan="' + ncol + '">' + esc(textsOf(r).filter(Boolean).join(' ')) + '</td></tr>'; return; }
+      let tds = textsOf(r).map((t, i) => '<td class="lc' + (i === 0 ? ' first' : '') + (t && /^[\d.,]+$/.test(t) ? ' num' : '') + '">' + esc(t) + '</td>').join('');
       groups.forEach((g) => {
         const v = m ? m[g.key] || {} : {};
         const cells = [];
@@ -771,9 +813,11 @@
       card(raw ? '설계 원본 보기' : '낙찰 적용 금액', won(ap(sh.total)) + '원', awardSet ? '직접비 적용 비율 ' + (k * 100).toFixed(4) + '%' : '낙찰 정보 없음') +
       (hasLab && labTot != null ? card('노무비', won(labTot) + '원', raw ? '설계 원본' : '낙찰 적용') + card('투입 노무비', '', '', 'spend') + card('남는 노무비', '', '', 'remain') : '') +
       '</div>' +
+      billCheck(sh) +
       '<div class="tablewrap"><table class="btable bill"><thead><tr>' + head1 + '</tr><tr>' + head2 + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
       '';
     bindCostTabs();
+    saveDesignState();
     const sel = $('#billSheet'); if (sel) sel.addEventListener('change', () => { state.billSheet = sel.value; renderBill(); });
     acontent.querySelectorAll('[data-raw]').forEach((bt) => bt.addEventListener('click', () => { state.billRaw = bt.dataset.raw === '1'; renderBill(); }));
     const billLab = () => {  // 투입 칸·카드만 새 값으로 (적고 있는 칸은 그대로)
@@ -825,6 +869,7 @@
     t.querySelectorAll('[data-tot]').forEach((td) => { td.textContent = won(tot[td.dataset.f]); });
   }
   function updateSummary() {
+    saveDesignState();
     if (!state.design || !$('#profitBig')) return;
     const c = calc();
     $('#profitBig').textContent = won(c.profit) + '원';
@@ -1001,8 +1046,15 @@
       ps.map((p) => '<tr><td>' + esc(p.address) + '</td><td class="nowrap">' + esc(p.label) + '</td><td>' + esc(p.jimok) + '</td><td class="num">' + (p.parcel_m2 != null ? won(p.parcel_m2) + '㎡' : '-') + '</td><td class="num">' + haTxt(p.work_m2) + '</td><td>' + esc(p.owner) + '</td><td>' + esc(p.owner_addr) + '</td><td class="nowrap">' + (p.contact ? '<a href="tel:' + esc(p.contact.replace(/[^0-9+]/g, '')) + '">' + esc(p.contact) + '</a>' : '') + '</td><td>' + esc(p.memo) + '</td></tr>').join('') + '</tbody></table>';
   }
   // --- 대상지 사진 ---
-  function renderPhotos() {
-    const ph = state.extras.photos;
+  async function renderPhotos() {
+    if (!state.photos || state.photos.id !== state.design.id) {
+      const id = state.design.id;
+      acontent.innerHTML = '<p class="also">사진 꺼내는 중</p>';
+      try { const r = await api('/api/design/' + id + '/photos'); state.photos = { id, list: r.photos }; }
+      catch (e) { if (state.atab === 'photos') acontent.innerHTML = '<p class="also bad">' + esc(e.message) + '</p>'; return; }
+      if (state.atab !== 'photos' || !state.design || state.design.id !== id) return;
+    }
+    const ph = state.photos.list;
     if (!ph.length) { acontent.innerHTML = '<p class="also">사진 없음</p>'; return; }
     const fig = (p, i) => '<figure><a href="/api/design/' + state.design.id + '/photo/' + encodeURIComponent(p.file) + '" target="_blank" rel="noopener"><img loading="lazy" alt="' + esc(p.caption || p.sheet) + '" src="/api/design/' + state.design.id + '/photo/' + encodeURIComponent(p.file) + '"></a><figcaption>' + esc(p.caption || (p.sheet + ' ' + (i + 1))) + '</figcaption></figure>';
     const site = ph.filter((p) => p.kind === '현장사진'); const other = ph.filter((p) => p.kind !== '현장사진');

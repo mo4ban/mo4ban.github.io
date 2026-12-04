@@ -14,7 +14,12 @@ import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass
 
-BASES = ["https://apis.data.go.kr/1230000/as/ScsbidInfoService", "https://apis.data.go.kr/1230000/ScsbidInfoService"]
+# 낙찰정보서비스: 2026-11 개편 뒤 주소·기능 이름 끝에 02 (입찰공고정보서비스와 같음). 옛 주소는 NO_OPENAPI 로 막힘 → 새 주소부터
+AWARD_APIS = [("https://apis.data.go.kr/1230000/as/ScsbidInfoService02", "02"),
+              ("https://apis.data.go.kr/1230000/as/ScsbidInfoService", ""),
+              ("https://apis.data.go.kr/1230000/ScsbidInfoService", "")]
+BASES = [b for b, _ in AWARD_APIS]
+_SFX = dict(AWARD_APIS)
 OPS = [("공사", "getScsbidListSttusCnstwk"), ("용역", "getScsbidListSttusServc"), ("물품", "getScsbidListSttusThng")]
 KEYFILE_NAME = "koneps.key"
 
@@ -138,6 +143,19 @@ def _svc_name(base: str) -> str:
     return "입찰공고정보서비스" if "BidPublic" in base else "낙찰정보서비스" if "Scsbid" in base else "조달청 서비스"
 
 
+def _friendly(code: int, body: str, base: str) -> str:
+    """조달청 오류 응답을 짧은 한글로."""
+    svc = _svc_name(base)
+    if "NO_OPENAPI" in body:
+        return f"{svc}: 이 주소의 API 가 없습니다 (조달청 개편). 공공데이터포털에서 새 '{svc}' 활용신청을 확인하세요."
+    if "LIMITED_NUMBER" in body or "EXCEEDS" in body:
+        return f"{svc}: 오늘 조회 한도를 넘었습니다. 내일 다시 하세요."
+    if "SERVICE_KEY" in body or "UNREGISTERED" in body:
+        return f"{svc}: 서비스키가 등록되지 않았습니다. 설정의 키와 활용신청을 확인하세요."
+    m = re.search(r'"errMsg"\s*:\s*"([^"]+)"|<errMsg>([^<]+)', body)
+    return f"{svc} 오류 {code}" + (": " + (m.group(1) or m.group(2)) if m else "")
+
+
 def _call(base: str, op: str, params: dict, key: str) -> dict:
     q = urllib.parse.urlencode(params)
     last = None
@@ -156,8 +174,11 @@ def _call(base: str, op: str, params: dict, key: str) -> dict:
                     + (f" [{body.strip()[:80]}]" if body.strip() else ""))
                 last.status = e.code
                 continue  # 다른 모양의 키로 한 번 더
-            err = KonepsError(f"조달청 API 응답 {e.code} ({_svc_name(base)})" + (f": {body.strip()[:80]}" if body.strip() else ""))
+            err = KonepsError(_friendly(e.code, body, base))
             err.status = e.code
+            if "NO_OPENAPI" in body:  # 없어진 주소·기능 → 다음 주소로
+                last = err
+                break
             raise err from e
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             raise KonepsError(f"조달청 API 에 연결하지 못했습니다: {e}") from e
@@ -190,18 +211,21 @@ def find_award(bid_no: str, key: str | None = None) -> list[Award]:
         raise KonepsError("낙찰정보서비스 키가 없습니다. 설정에서 넣어 주세요.")
     no = re.sub(r"\s", "", bid_no)
     no, _, _ord = no.partition("-")
-    last_err = None
+    last_err, answered = None, False
     for base in BASES:
         out = []
         for kind, op in OPS:
             try:
-                data = _call(base, op, {"numOfRows": 20, "pageNo": 1, "type": "json", "inqryDiv": 4, "bidNtceNo": no}, key)
+                data = _call(base, op + _SFX.get(base, ""), {"numOfRows": 20, "pageNo": 1, "type": "json", "inqryDiv": 4, "bidNtceNo": no}, key)
             except KonepsError as e:
                 last_err = e
                 continue
+            answered = True
             out += [_award(kind, it) for it in _items(data)]
         if out:
             return out
+        if answered:  # 주소는 맞는데 아직 낙찰 결과가 없음 (개찰 전)
+            return []
     if last_err:
         raise last_err
     return []
@@ -525,7 +549,7 @@ def _search_awards(keyword: str, wins, kinds, key: str, org: str = "") -> list[A
                         p["bidNtceNm"] = keyword
                     if org:
                         p["dminsttNm"] = org
-                    out += [_award(BID_OPS[k][0], it) for it in _paged(base, AWARD_SEARCH_OPS[k], p, key)]
+                    out += [_award(BID_OPS[k][0], it) for it in _paged(base, AWARD_SEARCH_OPS[k] + _SFX.get(base, ""), p, key)]
             return out
         except KonepsError as e:
             last, out = e, []
