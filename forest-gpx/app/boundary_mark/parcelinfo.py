@@ -317,7 +317,7 @@ def export_dxf(parcels: list[dict], radius: float, fetch_near=None, contour: int
     if radius:
         poly(area, "반경")
     if contour:
-        from .contour import APPROX_NOTE, ContourError, is_index, tm_lines
+        from .contour import APPROX_NOTE, FINE_NOTE, ContourError, is_index, tm_lines
         rng = area if radius else inside
         try:
             levels, src = tm_lines(rng, epsg, contour, get_tile, vw_get)
@@ -336,9 +336,11 @@ def export_dxf(parcels: list[dict], radius: float, fetch_near=None, contour: int
                 msp.add_text(f"{lv:g}", height=th * 0.8, dxfattribs={"layer": "등고선표고", "style": "굴림체"}).set_placement(
                     (pt.x, pt.y), align=ezdxf.enums.TextEntityAlignment.MIDDLE_CENTER)
         x0, y0, _x1, _y1 = rng.bounds
-        note = "※ 등고선: 브이월드 자료" if src == "vworld" else "※ 등고선(추정): " + APPROX_NOTE
-        msp.add_text(note, height=th, dxfattribs={"layer": "등고선표고", "style": "굴림체", "color": 1 if src != "vworld" else 256}).set_placement(
-            (x0, y0 - th * 2.5), align=ezdxf.enums.TextEntityAlignment.LEFT)
+        notes = ["※ 등고선: 브이월드 자료"] if src == "vworld" else \
+            ["※ 등고선(추정): " + APPROX_NOTE.split(" 출처:")[0], "   출처: " + APPROX_NOTE.split("출처: ")[1]] + (["   " + FINE_NOTE] if contour <= 5 else [])
+        for i, note in enumerate(notes):
+            msp.add_text(note, height=th, dxfattribs={"layer": "등고선표고", "style": "굴림체", "color": 1 if src != "vworld" else 256}).set_placement(
+                (x0, y0 - th * (2.5 + 1.6 * i)), align=ezdxf.enums.TextEntityAlignment.LEFT)
         if info is not None:
             info["contour_source"] = src
     buf = io.StringIO()

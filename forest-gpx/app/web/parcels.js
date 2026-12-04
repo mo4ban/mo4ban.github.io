@@ -63,7 +63,7 @@
     clearTimeout(contTimer);
     contTimer = setTimeout(async () => {
       const m = ST.map; const seq = ++ST.cseq; const note = $('#pcCNote');
-      if (!ST.cmap) { if (ST.cline) { m.removeLayer(ST.cline); ST.cline = null; } note.textContent = ''; return; }
+      if (!ST.cmap) { if (ST.cline) { m.removeLayer(ST.cline); ST.cline = null; } note.textContent = ''; if (ST.cattr) { m.attributionControl.removeAttribution(ST.cattr); ST.cattr = ''; } return; }
       const z = Math.round(m.getZoom());
       if (z < 12) { if (ST.cline) { m.removeLayer(ST.cline); ST.cline = null; } note.textContent = '더 확대하면 보입니다'; return; }
       const b = m.getBounds(); note.textContent = '불러오는 중';
@@ -75,6 +75,7 @@
         onEachFeature: (f, l) => l.bindTooltip(f.properties.elev + ' m' + (g.approx ? ' (추정)' : ''), { sticky: true, className: 'pctip' }) }).addTo(m);
       note.textContent = g.approx ? '추정 ' + g.interval + 'm · 정확하지 않을 수 있음' : '브이월드 ' + g.interval + 'm 간격';
       note.classList.toggle('approx', !!g.approx); note.title = g.note || '';
+      const ac = m.attributionControl; if (ST.cattr) ac.removeAttribution(ST.cattr); ST.cattr = g.attribution || ''; if (ST.cattr) ac.addAttribution(ST.cattr);
     }, 250);
   }
   function setBase(name) {
@@ -318,7 +319,7 @@
     try {
       const body = { radius: ST.radius, contour: ST.contour, parcels: [...ST.sel.values()].map(({ info: p }) => ({ pnu: p.pnu, name: shortName(p), jibun: shortName(p).split(' ').pop(), geometry: p.geometry })) };
       const r = await download('/api/parcel/dxf', body, '필지.dxf');
-      fx().toast('DXF 저장: 선택 ' + ST.sel.size + '필지' + (ST.radius ? ' + 주변 ' + (r.headers.get('x-near-count') || '?') + '필지' : '') + (ST.contour ? ' + 등고선 ' + ST.contour + 'm' + (r.headers.get('x-contour-source') === 'dem' ? ' (브이월드 자료가 없어 추정 등고선 — 정확하지 않을 수 있음)' : ' (브이월드)') : ''), r.headers.get('x-contour-source') === 'dem' ? 8000 : undefined);
+      fx().toast('DXF 저장: 선택 ' + ST.sel.size + '필지' + (ST.radius ? ' + 주변 ' + (r.headers.get('x-near-count') || '?') + '필지' : '') + (ST.contour ? ' + 등고선 ' + ST.contour + 'm' + (r.headers.get('x-contour-source') === 'dem' ? ' (브이월드 자료가 없어 추정 등고선 — 정확하지 않을 수 있음. 출처: SRTM 30m / Terrain Tiles)' : ' (브이월드)') : ''), r.headers.get('x-contour-source') === 'dem' ? 8000 : undefined);
     } catch (e) { fx().toast(e.message); }
     bt.disabled = false; bt.textContent = 'DXF 내보내기';
   }

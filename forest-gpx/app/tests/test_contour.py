@@ -69,8 +69,9 @@ def test_dxf_with_contours():
     assert len(main) >= 3 and len(idx) >= 1
     assert all(e.dxf.elevation % 25 == 0 for e in idx) and all(e.dxf.elevation % 5 == 0 and e.dxf.elevation % 25 for e in main)
     texts = [e.dxf.text for e in msp.query('TEXT[layer=="등고선표고"]')]
-    assert {t for t in texts if not t.startswith("※")} == {f"{e.dxf.elevation:g}" for e in idx}
-    assert [t for t in texts if t.startswith("※")] == ["※ 등고선(추정): " + C.APPROX_NOTE]
+    assert {t for t in texts if not t.startswith(("※", " "))} == {f"{e.dxf.elevation:g}" for e in idx}
+    assert [t for t in texts if t.startswith("※")] == ["※ 등고선(추정): " + C.APPROX_NOTE.split(" 출처:")[0]]
+    assert any("SRTM" in t for t in texts) and any(C.FINE_NOTE in t for t in texts)
     # 범위(선택 필지 + 50m) 안으로 잘렸다
     from shapely.geometry import LineString, shape
     from shapely.ops import transform
@@ -99,7 +100,7 @@ def test_contour_endpoint(monkeypatch):
     c = TestClient(server.app)
     r = c.get("/api/contour", params={"w": 127.0, "s": 38.0, "e": 127.005, "n": 38.004, "z": 15})
     assert r.status_code == 200 and r.json()["interval"] == 10 and r.json()["features"]
-    assert r.json()["approx"] is True and "정확하지 않을 수 있습니다" in r.json()["note"]
+    assert r.json()["approx"] is True and "정확하지 않을 수 있습니다" in r.json()["note"] and "SRTM" in r.json()["attribution"]
     assert c.get("/api/contour", params={"w": 127.0, "s": 38.0, "e": 127.1, "n": 38.1, "z": 9}).status_code == 400
 
 

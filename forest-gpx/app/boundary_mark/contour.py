@@ -25,7 +25,10 @@ URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 MAX_ZOOM = 14          # 원자료가 30m 라 그 이상은 늘린 그림
 MAX_TILES = 64
 INTERVALS = (5, 10, 20, 50)
-APPROX_NOTE = "브이월드 등고선이 없는 곳이라 30m 표고자료로 계산한 추정 등고선입니다. 정확하지 않을 수 있습니다."
+DEM_SOURCE = "Terrain Tiles (Mapzen·AWS 공개자료), 원자료 NASA SRTM 2000년 촬영, 약 30m 격자"
+APPROX_NOTE = ("브이월드 등고선이 없는 곳이라 30m 표고자료로 계산한 추정 등고선입니다. 정확하지 않을 수 있습니다 "
+               "(높이 오차 보통 5~12m, 선 위치 오차 수십 m). 출처: " + DEM_SOURCE)
+FINE_NOTE = "5m 간격은 자료 오차보다 촘촘해 선 하나하나의 위치는 믿기 어렵습니다. 지형 모양만 참고하세요."
 VW_WFS = "https://api.vworld.kr/req/wfs"
 VW_MAX_PAGES = 10
 ELEV_HINT = re.compile(r"ELEV|HEIGHT|HGT|ALT|CONT|ZVAL|Z_VAL|VAL|높이|표고|등고", re.I)
@@ -263,7 +266,8 @@ def geojson(bounds, zoom: int, get_tile=None, vw_get=None) -> dict:
         feats.append({"type": "Feature", "properties": {"elev": lv, "index": is_index(lv, iv)},
                       "geometry": {"type": "MultiLineString", "coordinates": [[list(p) for p in s] for s in segs]}})
     return {"type": "FeatureCollection", "interval": iv, "features": feats, "source": src,
-            "approx": src == "dem", "note": APPROX_NOTE if src == "dem" else ""}
+            "approx": src == "dem", "note": (APPROX_NOTE + (" " + FINE_NOTE if iv <= 5 else "")) if src == "dem" else "",
+            "attribution": "등고선(추정): " + DEM_SOURCE if src == "dem" else "등고선: 브이월드"}
 
 
 def tm_lines(area, epsg: int, interval: float, get_tile=None, vw_get=None):
