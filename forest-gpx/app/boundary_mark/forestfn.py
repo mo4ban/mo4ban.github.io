@@ -128,7 +128,21 @@ def _xml_date(xml: bytes | None) -> str | None:
     return None
 
 
-def _open_sets(src: Path, work: Path):
+UNZIP_SHARE = 0.2  # 진행 막대에서 압축 풀기가 차지하는 몫
+
+
+def _copy(fi, fo, done: list, total: int, progress):
+    while True:
+        b = fi.read(8 << 20)
+        if not b:
+            return
+        fo.write(b)
+        done[0] += len(b)
+        if progress:
+            progress(min(done[0] / max(total, 1), 1.0) * UNZIP_SHARE, "압축 푸는 중")
+
+
+def _open_sets(src: Path, work: Path, progress=None):
     """[(이름, shp 경로, shx 경로|None, dbf 경로, prj 글, cpg 글, 파일 날짜)].
 
     zip 은 work 폴더에 풀어서 읽는다 (전국 파일은 shp 만 1.7GB 라 메모리에 올리면 안 된다). zip 안의 zip 도 연다.
@@ -148,9 +162,12 @@ def _open_sets(src: Path, work: Path):
         sets.append((label, f(".shp"), f(".shx"), f(".dbf"), txt(f(".prj")), txt(f(".cpg")),
                      _xml_date(xml.read_bytes() if xml else None) or when))
 
+    done = [0]
+
     def from_zip(zpath: Path, label: str, depth=0):
         with zipfile.ZipFile(zpath) as zf:
             infos = zf.infolist()
+            total = sum(i.file_size for i in infos) if depth == 0 else 0
             low = {i.filename.lower() for i in infos}
             stems = [i.filename[:-4] for i in infos if i.filename.lower().endswith(".shp") and (i.filename[:-4] + ".dbf").lower() in low]
             want = tuple(e for e in (".shp", ".shx", ".dbf", ".prj", ".cpg", ".shp.xml"))
@@ -161,7 +178,7 @@ def _open_sets(src: Path, work: Path):
                 if any(n.endswith(e) for e in want) and any(n.startswith(st.lower() + ".") for st in stems):
                     name = Path(i.filename).name  # 폴더 구조는 버린다 (경로 넘어가기 방지)
                     with zf.open(i) as fi, open(out / name, "wb") as fo:
-                        shutil.copyfileobj(fi, fo, 8 << 20)
+                        _copy(fi, fo, done, total, progress if depth == 0 else None)
             for st in stems:
                 when = dt.datetime(*zf.getinfo(st + ".shp").date_time).date().isoformat() if (st + ".shp") in zf.namelist() else ""
                 add(out / Path(st).name, f"{label}/{Path(st).name}", when)
@@ -193,7 +210,9 @@ def import_file(src: str | Path, progress=None, db: Path | None = None, name: st
     try:
         if progress:
             progress(0.0, "압축 푸는 중")
-        return _build(_open_sets(src, work), db, name or src.name, progress)
+        sets = _open_sets(src, work, progress)
+        inner = (lambda f, m="넣는 중": progress(UNZIP_SHARE + f * (1 - UNZIP_SHARE) if f < 1 else 1.0, m)) if progress else None
+        return _build(sets, db, name or src.name, inner)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
