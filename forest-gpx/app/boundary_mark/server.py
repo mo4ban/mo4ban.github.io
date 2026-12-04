@@ -401,6 +401,12 @@ def forestfn_status():
     return status()
 
 
+@app.post("/api/forestfn/fgis-test")
+def forestfn_fgis_test():
+    from .fgis import test
+    return test()
+
+
 @app.post("/api/forestfn/import")
 def forestfn_import(file: UploadFile = File(...)):
     from .forestfn import ForestFnError, start_import

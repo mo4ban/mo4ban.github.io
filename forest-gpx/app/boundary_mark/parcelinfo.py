@@ -176,6 +176,14 @@ def build(feature: dict, raw: dict, lon: float, lat: float) -> dict:
         info["forest_fn"] = None
         info["failed"].append("산림기능")
         info["raw"]["산림기능"] = {"error": str(e)}
+    if info["geometry"] and (info.get("forest_fn") is None or info.get("forest_fn_nodata")):
+        try:  # 넣어 둔 파일이 없거나 파일에 빠진 지역(접경지역 등) → 산림청 지도 서버에 묻는다
+            from . import fgis
+            r = fgis.lookup(info["geometry"])
+            if r:
+                info["forest_fn"], info["forest_fn_nodata"], info["forest_fn_src"] = r, False, fgis.LABEL
+        except Exception as e:
+            info["raw"]["산림기능(산림청 지도)"] = {"error": str(e)}
     return info
 
 

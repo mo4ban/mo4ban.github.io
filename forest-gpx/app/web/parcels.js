@@ -148,7 +148,8 @@
     if (p.forest_fn === null || p.forest_fn === undefined) return ST.ff && !ST.ff.ready ? '<button type="button" class="linkbtn" data-ffopen>자료 넣기</button>' : '';
     if (p.forest_fn_nodata) return '<span class="wait" title="산림기능구분도 파일에 이 지역 도형이 없습니다. 접경지역 등 공개 자료에서 빠진 곳일 수 있습니다.">구분도 자료 없는 지역</span>';
     if (!p.forest_fn.length) return '<span class="wait" title="둘레에는 구분도 도형이 있지만 이 필지와 겹치는 도형은 없습니다.">해당 없음</span>';
-    return p.forest_fn.map((f) => '<span class="pchip ff">' + esc(f.main) + (f.pct < 100 ? ' ' + f.pct + '%' : '') + '</span>' + (f.sub ? '<small> 부: ' + esc(f.sub) + '</small>' : '')).join('<br>');
+    return p.forest_fn.map((f) => '<span class="pchip ff">' + esc(f.main) + (f.pct < 100 ? ' ' + f.pct + '%' : '') + '</span>' + (f.sub ? '<small> 부: ' + esc(f.sub) + '</small>' : '')).join('<br>') +
+      (p.forest_fn_src ? '<br><small class="wait">출처: ' + esc(p.forest_fn_src) + '</small>' : '');
   }
   async function ffRefresh() {
     try { ST.ff = await fx().api('/api/forestfn/status'); } catch (e) { return null; }
@@ -233,6 +234,12 @@
       const wait = setInterval(async () => { if (ST.ff && !ST.ff.building) { clearInterval(wait); if (ST.ff.ready && !ST.ff.error) fx().toast('산림기능구분도를 넣었습니다.'); } }, 800);
     });
     $('#ffCheck').addEventListener('click', () => ffCheck(false));
+    $('#ffFgis').addEventListener('click', async () => {  // 산림청 지도 서버에 실제로 물어보고 단계별 결과를 그대로 보여 준다
+      const msg = $('#ffFgisMsg'); const bt = $('#ffFgis'); msg.hidden = false; msg.textContent = '산림청 지도에 묻는 중…'; bt.disabled = true;
+      try { const r = await fx().api('/api/forestfn/fgis-test', { method: 'POST' }); msg.textContent = (r.ok ? '연결됨 — ' : '안 됨 — ') + r.steps.join(' / '); }
+      catch (e) { msg.textContent = '안 됨 — ' + e.message; }
+      bt.disabled = false;
+    });
     $('#settingsBtn').addEventListener('click', ffRefresh);
   }
 
@@ -392,7 +399,7 @@
       await Promise.all([...ST.sel.keys()].map(loadDetail));
       await new Promise((res) => { const t = setInterval(() => { if (![...ST.sel.values()].some((x) => x.loading)) { clearInterval(t); res(); } }, 100); });
       const parcels = [...ST.sel.values()].map(({ info: p }) => ({ name: shortName(p), pnu: p.pnu, addr: p.addr, zipcode: p.zipcode, jimok: p.jimok,
-        area: p.area, forest: p.forest, forest_fn: p.forest_fn, forest_fn_nodata: p.forest_fn_nodata, owner: p.owner, failed: p.failed }));
+        area: p.area, forest: p.forest, forest_fn: p.forest_fn, forest_fn_nodata: p.forest_fn_nodata, forest_fn_src: p.forest_fn_src, owner: p.owner, failed: p.failed }));
       await download('/api/parcel/xlsx', { parcels }, '필지정보.xlsx');
     } catch (e) { fx().toast(e.message); }
     bt.disabled = false;
