@@ -25,6 +25,7 @@
     <a href="#/boundary" data-mod="boundary">경계추출</a>
     <a href="#/photos" data-mod="photos">준공사진</a>
     <a href="#/bids" data-mod="bids">입찰정보</a>
+    <a href="#/parcels" data-mod="parcels">필지정보통합조회</a>
   </nav>
   <div class="bar-actions">
     <input type="file" id="designInput" accept=".xlsx,.xlsm,.xls" multiple hidden>
@@ -40,7 +41,7 @@
       <a class="card" href="#/boundary"><span class="card-k">경계추출 (경계목)</span><b>도면에서 GPX 까지</b></a>
       <a class="card" href="#/photos"><span class="card-k">준공사진</span><b>회사 NAS 준공사진 서버</b></a>
       <a class="card" href="#/bids"><span class="card-k">나라장터 입찰정보</span><b>산림사업 공고와 낙찰 결과</b></a>
-      <div class="card card-empty"><span class="card-k">추가 예정</span><b>새 프로그램 자리</b></div>
+      <a class="card" href="#/parcels"><span class="card-k">필지정보통합조회</span><b>지적도에서 필지 주소·면적·소유구분</b></a>
     </div>
   </div>
 </main>
@@ -156,6 +157,15 @@
 </main>
 </div>
 
+<div class="view" id="view-parcels" hidden>
+<main class="pcstage">
+  <div id="pcMap" class="pcmap"></div>
+  <div class="pcsearch" id="pcSearch"></div>
+  <div class="pcbase"><select id="pcBase" aria-label="바탕지도"></select></div>
+  <p class="pcnote" id="pcStatus"></p>
+</main>
+</div>
+
 <dialog id="settings" aria-labelledby="settingsTitle">
   <form method="dialog" id="settingsForm">
     <h2 id="settingsTitle">브이월드 설정</h2>
@@ -190,6 +200,7 @@
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="photos.js"></script>
 <script src="bids.js"></script>
+<script src="parcels.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

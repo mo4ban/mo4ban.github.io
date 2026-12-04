@@ -423,16 +423,17 @@
   }
 
   // ---------- 화면 이동 (홈 / 사업분석 / 경계추출 / 준공사진 / 입찰정보) ----------
-  const VIEWS = ['home', 'analysis', 'boundary', 'photos', 'bids'];
+  const VIEWS = ['home', 'analysis', 'boundary', 'photos', 'bids', 'parcels'];
   function route() {
     const m = (location.hash.match(/^#\/(\w+)/) || [])[1];
     const v = VIEWS.includes(m) ? m : 'home';
     VIEWS.forEach((x) => show($('#view-' + x), x === v));
     document.querySelectorAll('.modnav a').forEach((a) => { if (a.dataset.mod === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-    document.title = ({ home: '산림사업 통합 프로그램', analysis: '사업분석', boundary: '경계추출', photos: '준공사진', bids: '입찰정보' })[v] + (v === 'home' ? '' : ' - 산림사업 통합');
+    document.title = ({ home: '산림사업 통합 프로그램', analysis: '사업분석', boundary: '경계추출', photos: '준공사진', bids: '입찰정보', parcels: '필지정보통합조회' })[v] + (v === 'home' ? '' : ' - 산림사업 통합');
     if (v === 'analysis') openAnalysis();
     if (v === 'photos' && window.FXPhotos) window.FXPhotos.open();
     if (v === 'bids' && window.FXBids) window.FXBids.open();
+    if (v === 'parcels' && window.FXParcels) window.FXParcels.open();
   }
   window.addEventListener('hashchange', route);
 
@@ -1103,7 +1104,7 @@
     acontent.innerHTML = h || '<p class="also">설명서·시방서 없음</p>';
   }
 
-  window.FX = { state, api, esc, toast, won, setAward, go: (h) => { location.hash = h; } };
+  window.FX = { state, api, esc, toast, won, setAward, mapLayers, go: (h) => { location.hash = h; } };
 
   // ---------- 배치 그림 ----------
   function showSheet(i) {
@@ -1265,6 +1266,33 @@
 
   // ---------- 지도 (Leaflet): 배경 = 브이월드 위성·일반 / 구글 위성, 위에 브이월드 연속지적도와 사업 경계 ----------
   const geo = { map: null, base: null, bases: {}, cad: null, cadLbl: null, hyb: null, bnd: null, marks: null, settings: null, gAttr: '' };
+  // 바탕지도·지적도·지명 타일 (경계추출과 필지정보통합조회가 같이 씀)
+  async function mapLayers(S) {
+    const L_ = { bases: {}, hyb: null, cad: null, cadLbl: null };
+    // 타일은 끌거나 확대하는 동안 받지 않고 멈췄을 때 한꺼번에 받는다 (중간 타일 요청이 쌓여 버벅이던 것), 주변 타일은 넉넉히 남겨 둔다
+    const T = { updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 4 };
+    const vw = (layer, ext, name) => L.tileLayer('/api/tiles/vworld/' + layer + '/{z}/{y}/{x}', { ...T, maxNativeZoom: 19, maxZoom: 21, attribution: '브이월드 (국토교통부)', name });
+    if (S.has_key) { L_.bases['브이월드 위성'] = vw('Satellite', 'jpeg'); L_.bases['브이월드 일반'] = vw('Base', 'png'); L_.bases['브이월드 회색'] = vw('gray', 'png'); }
+    let xyz = []; try { xyz = (await api('/api/basemaps')).items; } catch (e) { /* 무시 */ }
+    xyz.forEach((b) => { L_.bases[b.name] = L.tileLayer(b.url, { ...T, subdomains: b.subdomains || 'abc', maxNativeZoom: b.maxzoom || 19, maxZoom: 21, attribution: /google/i.test(b.url) ? 'Google' : '' }); });
+    if (S.has_google) {
+      L_.bases['구글 위성 (API)'] = L.tileLayer('/api/tiles/google/{z}/{x}/{y}', { ...T, maxNativeZoom: 21, maxZoom: 21 }); // 저작권 문구는 googleAttribution()
+    }
+    L_.bases['오픈스트리트맵'] = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { ...T, maxNativeZoom: 19, maxZoom: 21, attribution: '&copy; OpenStreetMap' });
+    if (S.has_key) {
+      L_.hyb = L.tileLayer('/api/tiles/vworld/Hybrid/{z}/{y}/{x}', { ...T, maxNativeZoom: 19, maxZoom: 21, opacity: 0.9 });
+      L_.cad = L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?v=3', { ...T, minZoom: 15, maxNativeZoom: 19, maxZoom: 21, zIndex: 5 });
+      L_.cadLbl = L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?labels=1&v=3', { ...T, minZoom: 16, maxNativeZoom: 19, maxZoom: 21, zIndex: 6 });
+    }
+    // 타일을 못 받으면 조용히 비어 있지 않게 이유를 한 번 알려 준다
+    const tileErr = (label) => (ev) => {
+      if (L_.errShown && L_.errShown[label]) return; (L_.errShown = L_.errShown || {})[label] = true;
+      fetch(ev.tile.src).then((r) => r.json()).then((j) => toast(label + '를 받지 못했습니다: ' + (j.detail || ''))).catch(() => toast(label + '를 받지 못했습니다.'));
+    };
+    [[L_.cad, '브이월드 지적도'], [L_.cadLbl, '브이월드 지적도'], [L_.hyb, '브이월드 지명']].forEach(([l, n]) => { if (l) l.on('tileerror', tileErr(n)); });
+    Object.entries(L_.bases).forEach(([n, l]) => { if (/^브이월드|API/.test(n)) l.on('tileerror', tileErr(n)); });
+    return L_;
+  }
   async function ensureMap() {
     if (!geo.settings) { try { geo.settings = await api('/api/settings'); } catch (e) { geo.settings = {}; } }
     const el = $('#map');
@@ -1272,31 +1300,9 @@
     // 구글어스처럼: 휠 한 칸에 반 단계씩 부드럽게, 마우스 위치를 중심으로, 끌고 놓으면 미끄러지듯
     const m = L.map(el, { zoomControl: true, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, wheelDebounceTime: 20,
       inertia: true, inertiaDeceleration: 2600, easeLinearity: 0.2, maxZoom: 21, minZoom: 6, worldCopyJump: false, preferCanvas: true, fadeAnimation: true, zoomAnimationThreshold: 4 });
-    // 타일은 끌거나 확대하는 동안 받지 않고 멈췄을 때 한꺼번에 받는다 (중간 타일 요청이 쌓여 버벅이던 것), 주변 타일은 넉넉히 남겨 둔다
-    const T = { updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 4 };
     m.attributionControl.setPrefix(false);
     L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(m);
-    const S = geo.settings;
-    const vw = (layer, ext, name) => L.tileLayer('/api/tiles/vworld/' + layer + '/{z}/{y}/{x}', { ...T, maxNativeZoom: 19, maxZoom: 21, attribution: '브이월드 (국토교통부)', name });
-    if (S.has_key) { geo.bases['브이월드 위성'] = vw('Satellite', 'jpeg'); geo.bases['브이월드 일반'] = vw('Base', 'png'); geo.bases['브이월드 회색'] = vw('gray', 'png'); }
-    let xyz = []; try { xyz = (await api('/api/basemaps')).items; } catch (e) { /* 무시 */ }
-    xyz.forEach((b) => { geo.bases[b.name] = L.tileLayer(b.url, { ...T, subdomains: b.subdomains || 'abc', maxNativeZoom: b.maxzoom || 19, maxZoom: 21, attribution: /google/i.test(b.url) ? 'Google' : '' }); });
-    if (S.has_google) {
-      geo.bases['구글 위성 (API)'] = L.tileLayer('/api/tiles/google/{z}/{x}/{y}', { ...T, maxNativeZoom: 21, maxZoom: 21 }); // 저작권 문구는 googleAttribution()
-    }
-    geo.bases['오픈스트리트맵'] = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { ...T, maxNativeZoom: 19, maxZoom: 21, attribution: '&copy; OpenStreetMap' });
-    if (S.has_key) {
-      geo.hyb = L.tileLayer('/api/tiles/vworld/Hybrid/{z}/{y}/{x}', { ...T, maxNativeZoom: 19, maxZoom: 21, opacity: 0.9 });
-      geo.cad = L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?v=3', { ...T, minZoom: 15, maxNativeZoom: 19, maxZoom: 21, zIndex: 5 });
-      geo.cadLbl = L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?labels=1&v=3', { ...T, minZoom: 16, maxNativeZoom: 19, maxZoom: 21, zIndex: 6 });
-    }
-    // 타일을 못 받으면 조용히 비어 있지 않게 이유를 한 번 알려 준다
-    const tileErr = (label) => (ev) => {
-      if (geo.errShown && geo.errShown[label]) return; (geo.errShown = geo.errShown || {})[label] = true;
-      fetch(ev.tile.src).then((r) => r.json()).then((j) => toast(label + '를 받지 못했습니다: ' + (j.detail || ''))).catch(() => toast(label + '를 받지 못했습니다.'));
-    };
-    [[geo.cad, '브이월드 지적도'], [geo.cadLbl, '브이월드 지적도'], [geo.hyb, '브이월드 지명']].forEach(([l, n]) => { if (l) l.on('tileerror', tileErr(n)); });
-    Object.entries(geo.bases).forEach(([n, l]) => { if (/^브이월드|API/.test(n)) l.on('tileerror', tileErr(n)); });
+    Object.assign(geo, await mapLayers(geo.settings));
     geo.bnd = L.layerGroup().addTo(m); geo.marks = L.layerGroup().addTo(m);
     const sel = $('#baseSel');
     sel.innerHTML = Object.keys(geo.bases).map((n) => '<option>' + esc(n) + '</option>').join('');

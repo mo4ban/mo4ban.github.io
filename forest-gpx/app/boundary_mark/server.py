@@ -394,6 +394,33 @@ def award_by_name(name: str, region: str = "강원특별자치도 철원군", in
     return res
 
 
+# ---------- 필지정보통합조회 ----------
+def _parcel_call(fn, *a):
+    from .vworld import VWorldError
+    try:
+        return fn(*a)
+    except VWorldError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/parcel/at")
+def parcel_at(lon: float, lat: float):
+    from .parcelinfo import lookup_point
+    r = _parcel_call(lookup_point, lon, lat)
+    if r is None:
+        raise HTTPException(404, "이 자리에는 필지가 없습니다.")
+    return r
+
+
+@app.get("/api/parcel/search")
+def parcel_search(q: str):
+    from .parcelinfo import search
+    r = _parcel_call(search, q)
+    if r is None:
+        raise HTTPException(404, "못 찾음")
+    return r
+
+
 @app.get("/api/bids")
 def bids(q: str = "", days: int = 30, kind: str = "all", org: str = "", region: str = "", industry: str = "",
          source: str = "site"):

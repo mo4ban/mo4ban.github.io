@@ -1,0 +1,101 @@
+"""필지정보통합조회: 브이월드 응답 모형으로 합치기·면적·소유구분·실패 처리 확인."""
+import pytest
+
+from boundary_mark import parcelinfo as P
+from boundary_mark.vworld import VWorldError
+
+PNU = "4278025326200120000"
+SQ = {"type": "Polygon", "coordinates": [[[127.0, 38.0], [127.002, 38.0], [127.002, 38.0018], [127.0, 38.0018], [127.0, 38.0]]]}
+
+
+def ok(result):
+    return {"response": {"status": "OK", "result": result}}
+
+
+def fake(fail=(), found=True, calls=None):
+    def f(url, params):
+        if calls is not None:
+            calls.append(url)
+        name = url.rsplit("/", 1)[-1]
+        if name in fail:
+            raise VWorldError("브이월드 응답 403")
+        if url == P.DATA:
+            feats = [{"id": PNU, "geometry": SQ, "properties": {"pnu": PNU, "jibun": "12 임", "addr": "강원특별자치도 철원군 갈말읍 문혜리 산 12"}}] if found else []
+            return ok({"featureCollection": {"features": feats}})
+        if url == P.SEARCH:
+            items = [{"id": PNU, "point": {"x": "127.001", "y": "38.0009"},
+                      "address": {"zipcode": "24046", "parcel": "강원특별자치도 철원군 갈말읍 문혜리 산12"}}] if found else []
+            return ok({"items": items}) if found else {"response": {"status": "NOT_FOUND"}}
+        if name == "getLandCharacteristics":
+            return {"landCharacteristicss": {"field": [{"stdrYear": "2024", "lndpclAr": "31000", "lndcgrCodeNm": "임야"},
+                                                       {"stdrYear": "2025", "lndpclAr": "32150", "lndcgrCodeNm": "임야"}]}}
+        if name == "getPossessionAttr":
+            return {"possessions": {"field": [{"posesnSeCodeNm": "국유지", "nationInsttSeCodeNm": "산림청", "lastUpdtDt": "2025-01-01"}]}}
+        if name == "getLandUseAttr":
+            return {"landUses": {"field": [{"prposAreaDstrcCodeNm": "보전산지"}, {"prposAreaDstrcCodeNm": "농림지역"},
+                                           {"prposAreaDstrcCodeNm": "보전산지"}]}}
+        if url == P.ADDRESS:
+            return ok([{"zipcode": "24046", "text": "강원특별자치도 철원군 갈말읍 문혜리 산12"}])
+        raise AssertionError(url)
+    return f
+
+
+@pytest.fixture(autouse=True)
+def clear_cache():
+    P._cache.clear()
+
+
+def test_area_text():
+    assert P.area_text(32150) == {"m2": 32150, "ha": "3.2150", "pyeong": 9725}
+
+
+def test_owner_kind():
+    assert P.owner_kind("국유지", "임야") == "국유림"
+    assert P.owner_kind("군유지", "임야") == "공유림"
+    assert P.owner_kind("개인", "임야") == "사유림"
+    assert P.owner_kind("법인", "전") == "사유지"
+    assert P.owner_kind("", "임야") == ""
+
+
+def test_san_label():
+    assert P.jibun_label(PNU, "12 임") == "산12"
+    assert P.jibun_label("4278025326100120000", "12-3대") == "12-3"
+
+
+def test_lookup_point_merges_everything():
+    r = P.lookup_point(127.001, 38.0009, fake())
+    assert r["jibun"] == "산12" and r["zipcode"] == "24046" and r["jimok"] == "임야"
+    assert r["area"] == {"m2": 32150, "ha": "3.2150", "pyeong": 9725, "src": "공부"}  # 최신 해
+    assert r["owner"] == {"kind": "국유림", "raw": "국유지", "agency": "산림청", "share": ""}
+    assert r["forest"] == ["보전산지"] and r["failed"] == []
+
+
+def test_partial_failure():
+    r = P.lookup_point(127.001, 38.0009, fake(fail=("getLandCharacteristics", "getPossessionAttr")))
+    assert set(r["failed"]) == {"토지특성", "토지소유"}
+    assert r["owner"] is None and r["zipcode"] == "24046"
+    assert r["area"]["src"] == "경계로 계산" and 34800 < r["area"]["m2"] < 35400  # 0.002° × 0.0018° @38° ≈ 175.6m × 199.8m
+
+
+def test_search_not_found():
+    assert P.search("문혜리 산99", fake(found=False)) is None
+    assert P.search("  ", fake()) is None
+
+
+def test_search_found():
+    r = P.search("문혜리  산12", fake())
+    assert r["pnu"] == PNU and r["query"] == "문혜리 산12" and r["addr"].endswith("산12")
+
+
+def test_cache_hit():
+    calls = []
+    P.lookup_point(127.001, 38.0009, fake(calls=calls))
+    n = len(calls)
+    P.lookup_point(127.0012, 38.001, fake(calls=calls))
+    assert len(calls) == n + 1  # 두 번째는 점 조회만
+
+
+def test_no_key(monkeypatch):
+    monkeypatch.setattr(P, "load_key", lambda: (None, ""))
+    with pytest.raises(VWorldError, match="설정"):
+        P.lookup_point(127.0, 38.0)

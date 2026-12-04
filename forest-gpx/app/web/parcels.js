@@ -1,0 +1,162 @@
+// 필지정보통합조회: 지도에서 필지를 누르거나 지번 주소로 찾아 주소·우편번호·면적·소유구분을 본다
+(function () {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const fx = () => window.FX;
+  const esc = (s) => fx().esc(s);
+  const num = (n) => Number(n).toLocaleString('ko-KR');
+  const ST = { map: null, bases: {}, base: null, hyb: null, sel: new Map(), cur: null, rows: [{ q: '', st: '' }], shape: null };
+  const SEL_STYLE = { color: '#F2C230', weight: 3.5, fillColor: '#F2C230', fillOpacity: 0.22 };
+  const CUR_STYLE = { color: '#FFFFFF', weight: 1.4, dashArray: '6 5', fill: false };
+
+  async function open() {
+    if (!ST.map) await build();
+    else setTimeout(() => ST.map.invalidateSize(), 0);
+  }
+
+  async function build() {
+    let S = {}; try { S = await fx().api('/api/settings'); } catch (e) { /* 무시 */ }
+    $('#pcStatus').textContent = S.has_key ? '' : '브이월드 키가 없습니다. 오른쪽 위 설정에서 넣어 주세요.';
+    const el = $('#pcMap');
+    const m = L.map(el, { zoomControl: false, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, wheelDebounceTime: 20,
+      inertia: true, inertiaDeceleration: 2600, easeLinearity: 0.2, maxZoom: 21, minZoom: 6, preferCanvas: true });
+    m.attributionControl.setPrefix(false);
+    L.control.zoom({ position: 'topright' }).addTo(m);
+    L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(m);
+    const ly = await fx().mapLayers(S);
+    ST.bases = ly.bases; ST.hyb = ly.hyb;
+    if (ly.cad) ly.cadLbl.addTo(m);  // 지번 붙은 지적도
+    const sel = $('#pcBase');
+    sel.innerHTML = Object.keys(ST.bases).map((n) => '<option>' + esc(n) + '</option>').join('');
+    let pick = null; try { pick = localStorage.getItem('fx.base'); } catch (e) { /* 무시 */ }
+    sel.value = ST.bases[pick] ? pick : (Object.keys(ST.bases).find((n) => /구글 위성/.test(n)) || Object.keys(ST.bases)[0]);
+    sel.addEventListener('change', () => setBase(sel.value));
+    ST.map = m; setBase(sel.value);
+    ST.layer = L.featureGroup().addTo(m);
+    let view = null; try { view = JSON.parse(localStorage.getItem('fx.pcView')); } catch (e) { /* 무시 */ }
+    if (view && view.c) m.setView(view.c, view.z); else m.setView([37.9, 127.6], 9);
+    m.on('moveend', () => { try { localStorage.setItem('fx.pcView', JSON.stringify({ c: m.getCenter(), z: m.getZoom() })); } catch (e) { /* 무시 */ } });
+    m.on('click', (ev) => clickAt(ev));
+    if (window.ResizeObserver) new ResizeObserver(() => m.invalidateSize({ pan: false })).observe(el);
+    renderSearch();
+  }
+  function setBase(name) {
+    const m = ST.map; if (ST.base) m.removeLayer(ST.base);
+    ST.base = ST.bases[name]; if (!ST.base) return; ST.base.addTo(m); ST.base.bringToBack();
+    if (ST.hyb) { if (/위성/.test(name)) ST.hyb.addTo(m); else m.removeLayer(ST.hyb); }
+    try { localStorage.setItem('fx.base', name); } catch (e) { /* 무시 */ }
+  }
+
+  // ---------- 선택 ----------
+  function addSel(p) {
+    if (ST.sel.has(p.pnu)) { ST.sel.get(p.pnu).info = p; return; }
+    const shape = L.geoJSON(p.geometry, { style: SEL_STYLE, interactive: false });
+    shape.addTo(ST.layer);
+    ST.sel.set(p.pnu, { info: p, shape });
+  }
+  function removeSel(pnu) {
+    const s = ST.sel.get(pnu); if (!s) return;
+    ST.layer.removeLayer(s.shape); ST.sel.delete(pnu);
+    if (ST.cur === pnu) { ST.cur = null; ST.map.closePopup(); }
+  }
+  function setCur(pnu) {
+    ST.cur = pnu;
+    if (ST.shape) { ST.map.removeLayer(ST.shape); ST.shape = null; }
+    const s = ST.sel.get(pnu); if (!s) { renderList(); return; }
+    ST.shape = L.geoJSON(s.info.geometry, { style: CUR_STYLE, interactive: false }).addTo(ST.map);
+    showPopup(s.info);
+    renderList();
+  }
+
+  async function clickAt(ev) {
+    const m = ST.map;
+    if (m.getZoom() < 15) { fx().toast('지적도가 보이게 더 확대하세요.'); return; }
+    const multi = ev.originalEvent && (ev.originalEvent.ctrlKey || ev.originalEvent.metaKey);
+    let p;
+    try { p = await fx().api('/api/parcel/at?lon=' + ev.latlng.lng + '&lat=' + ev.latlng.lat); }
+    catch (e) { fx().toast(e.message); return; }
+    if (ST.sel.has(p.pnu) && ST.sel.size === 1 && !multi && ST.cur === p.pnu) { removeSel(p.pnu); renderList(); return; }  // 다시 누르면 해제
+    if (ST.sel.has(p.pnu) && multi) { removeSel(p.pnu); renderList(); return; }
+    if (!multi) [...ST.sel.keys()].forEach(removeSel);
+    addSel(p); setCur(p.pnu);
+  }
+
+  // ---------- 팝업 ----------
+  function popupHtml(p) {
+    const a = p.area; const o = p.owner;
+    const row = (k, v) => (v ? '<dt>' + k + '</dt><dd>' + v + '</dd>' : '');
+    const fail = (k) => (p.failed || []).includes(k);
+    const area = a ? '<b>' + a.ha + '</b> ha<br><small class="mono">' + num(a.m2) + ' ㎡ · ' + num(a.pyeong) + ' 평' + (a.src !== '공부' ? ' (' + esc(a.src) + ')' : '') + '</small>' : '';
+    const own = o && o.kind ? '<span class="pchip ' + (/국유/.test(o.kind) ? 'nat' : /공유/.test(o.kind) ? 'pub' : 'pri') + '">' + esc(o.kind) + '</span>' + (o.agency ? ' ' + esc(o.agency) : '') : (fail('토지소유') ? '<span class="bad">조회 실패</span>' : '');
+    const forest = (p.forest || []).map((n) => '<span class="pchip fn">' + esc(n) + '</span>').join(' ');
+    return '<div class="pp"><div class="pp-hd"><b>' + esc(shortName(p)) + '</b><span>' + esc(p.jimok || '') + '</span></div><dl>' +
+      row('주소', esc(p.addr)) +
+      row('우편번호', p.zipcode ? '<span class="mono">' + esc(p.zipcode) + '</span>' : (fail('주소') ? '<span class="bad">조회 실패</span>' : '')) +
+      row('면적', area || (fail('토지특성') ? '<span class="bad">조회 실패</span>' : '')) +
+      row('산지·산림', forest) +
+      row('소유', own) +
+      '</dl><div class="pp-ft"><span class="mono">PNU ' + esc(p.pnu) + '</span><button type="button" class="linkbtn" data-raw>원자료 보기</button></div>' +
+      '<pre class="pp-raw" hidden></pre></div>';
+  }
+  function shortName(p) {
+    const m = (p.addr || '').match(/(\S+[동리가])\s+(산\s*)?([\d-]+)\s*$/);
+    return m ? m[1] + ' ' + (m[2] ? '산' : '') + m[3] : (p.jibun || p.pnu);
+  }
+  function showPopup(p) {
+    const c = L.geoJSON(p.geometry).getBounds().getCenter();
+    const pop = L.popup({ maxWidth: 360, minWidth: 320, className: 'pcpop', autoPanPaddingTopLeft: [420, 20] }).setLatLng(c).setContent(popupHtml(p)).openOn(ST.map);
+    const el = pop.getElement();
+    el.querySelector('[data-raw]').addEventListener('click', () => {
+      const pre = el.querySelector('.pp-raw'); pre.hidden = !pre.hidden;
+      if (!pre.hidden) pre.textContent = JSON.stringify(p.raw, null, 1);
+      pop.update();
+    });
+  }
+
+  // ---------- 검색 패널 ----------
+  function renderSearch() {
+    const box = $('#pcSearch');
+    box.innerHTML = '<form id="pcForm" autocomplete="off">' + ST.rows.map((r, i) =>
+      '<div class="pc-row"><label class="pc-field' + (r.st === 'ok' ? ' found' : r.st === 'no' ? ' miss' : '') + '"><span class="n">' + (i + 1) + '</span>' +
+      '<input data-i="' + i + '" value="' + esc(r.q) + '" placeholder="예: 철원군 갈말읍 문혜리 산12" spellcheck="false">' +
+      (r.st === 'ok' ? '<span class="tag ok">찾음</span>' : r.st === 'no' ? '<span class="tag no">못 찾음</span>' : r.st === 'busy' ? '<span class="tag">찾는 중</span>' : '') +
+      '</label>' + (ST.rows.length > 1 ? '<button class="x" type="button" data-del="' + i + '" aria-label="칸 지우기">×</button>' : '') + '</div>').join('') +
+      '<div class="pc-acts"><button class="pc-add" type="button" id="pcAdd">＋ 필지 추가</button><button class="primary narrow" type="submit">찾기</button></div></form>' +
+      '<div id="pcList"></div>';
+    box.querySelectorAll('input[data-i]').forEach((inp) => inp.addEventListener('input', () => { const r = ST.rows[+inp.dataset.i]; r.q = inp.value; }));
+    box.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => { ST.rows.splice(+b.dataset.del, 1); renderSearch(); }));
+    $('#pcAdd').addEventListener('click', () => { ST.rows.push({ q: '', st: '' }); renderSearch(); const ins = box.querySelectorAll('input[data-i]'); ins[ins.length - 1].focus(); });
+    $('#pcForm').addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
+    renderList();
+  }
+  async function runSearch() {
+    const todo = ST.rows.filter((r) => r.q.trim());
+    if (!todo.length) return;
+    todo.forEach((r) => { r.st = 'busy'; }); renderSearch();
+    [...ST.sel.keys()].forEach(removeSel);
+    const res = await Promise.all(todo.map((r) => fx().api('/api/parcel/search?q=' + encodeURIComponent(r.q.trim())).then((p) => { r.st = 'ok'; return p; }).catch((e) => { r.st = 'no'; r.err = e.message; return null; })));
+    const found = res.filter(Boolean);
+    found.forEach(addSel);
+    renderSearch();
+    if (found.length) {
+      ST.map.fitBounds(ST.layer.getBounds(), { paddingTopLeft: [420, 40], paddingBottomRight: [40, 40], maxZoom: 18 });
+      setCur(found[0].pnu);
+    } else if (todo.some((r) => r.err && !/못 찾음/.test(r.err))) fx().toast(todo.find((r) => r.err).err);
+  }
+  function renderList() {
+    const box = $('#pcList'); if (!box) return;
+    if (!ST.sel.size) { box.innerHTML = ''; return; }
+    let sum = 0; let all = true;
+    const rows = [...ST.sel.values()].map(({ info: p }) => {
+      if (p.area) sum += p.area.m2; else all = false;
+      return '<tr' + (p.pnu === ST.cur ? ' class="cur"' : '') + ' data-pnu="' + esc(p.pnu) + '"><td><span class="dot"></span>' + esc(shortName(p)) + '</td><td>' + esc(p.jimok || '') + '</td><td class="num">' + (p.area ? p.area.ha + ' ha' : '-') + '</td></tr>';
+    }).join('');
+    box.innerHTML = '<div class="pc-sel"><h4><span>선택한 필지 ' + ST.sel.size + '</span><span>Ctrl+클릭으로 추가</span></h4><table>' + rows +
+      '<tfoot><tr><td>합계' + (all ? '' : ' (일부)') + '</td><td></td><td class="num">' + (sum / 10000).toFixed(4) + ' ha · ' + num(Math.round(sum * 0.3025)) + '평</td></tr></tfoot></table></div>';
+    box.querySelectorAll('tr[data-pnu]').forEach((tr) => tr.addEventListener('click', () => {
+      const s = ST.sel.get(tr.dataset.pnu); ST.map.fitBounds(s.shape.getBounds(), { paddingTopLeft: [420, 40], maxZoom: 18 }); setCur(tr.dataset.pnu);
+    }));
+  }
+
+  window.FXParcels = { open };
+})();
