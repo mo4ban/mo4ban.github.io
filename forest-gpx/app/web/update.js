@@ -34,7 +34,7 @@
     }, 500);
   }
   function init() {
-    if (!$('#updCheck')) return;
+    if (!$('#updCheck') || ($('#updSec') && $('#updSec').hidden)) return;  // 업데이트 칸을 숨겼으면 확인도 안 함
     $('#updCheck').addEventListener('click', () => check('manual'));
     $('#updGo').addEventListener('click', install);
     $('#settingsBtn').addEventListener('click', () => check('silent'));
