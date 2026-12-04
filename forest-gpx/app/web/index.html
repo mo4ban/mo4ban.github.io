@@ -35,18 +35,12 @@
 <main class="view home" id="view-home" hidden>
   <div class="home-in">
     <h1>산림사업 통합 프로그램</h1>
-    <p class="lede">설계서와 도면을 넣으면 사업을 분석하고, 경계를 뽑아 GPX 로 만들고, 준공사진과 입찰정보까지 한 곳에서 봅니다.</p>
     <div class="cards">
-      <a class="card" href="#/analysis"><span class="card-k">사업분석</span><b>원가·수익률부터 필지 소유자까지</b>
-        <span>낙찰 적용 원가계산서와 예상수익, 작업공정, 투입 장비, 작업방법·유의사항, 대상지 사진, 필지·소유자 목록</span></a>
-      <a class="card" href="#/boundary"><span class="card-k">경계추출 (경계목)</span><b>도면에서 GPX 까지</b>
-        <span>DWG 사업대상지 경계 → DXF 2007, 원도면·좌표계·지번 위치 점검, 사업명 GPX, 일괄 처리</span></a>
-      <a class="card" href="#/photos"><span class="card-k">준공사진</span><b>회사 NAS 준공사진 서버</b>
-        <span>현장별 작업 전·중·후 사진과 위치를 사업과 함께 봅니다</span></a>
-      <a class="card" href="#/bids"><span class="card-k">나라장터 입찰정보</span><b>산림사업 공고와 낙찰 결과</b>
-        <span>숲가꾸기·조림·방제 공고 찾기, 낙찰금액·낙찰률을 사업분석으로 보내기</span></a>
-      <div class="card card-empty"><span class="card-k">추가 예정</span><b>새 프로그램 자리</b>
-        <span>필요한 기능을 같은 방식으로 붙일 수 있게 비워 둔 자리입니다</span></div>
+      <a class="card" href="#/analysis"><span class="card-k">사업분석</span><b>원가·수익률부터 필지 소유자까지</b></a>
+      <a class="card" href="#/boundary"><span class="card-k">경계추출 (경계목)</span><b>도면에서 GPX 까지</b></a>
+      <a class="card" href="#/photos"><span class="card-k">준공사진</span><b>회사 NAS 준공사진 서버</b></a>
+      <a class="card" href="#/bids"><span class="card-k">나라장터 입찰정보</span><b>산림사업 공고와 낙찰 결과</b></a>
+      <div class="card card-empty"><span class="card-k">추가 예정</span><b>새 프로그램 자리</b></div>
     </div>
   </div>
 </main>
@@ -101,7 +95,7 @@
       <label class="drop" id="drop" for="fileInput">
         <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M8 28 L13 11 L27 9 L33 21 L23 32 L11 32 Z" fill="none" stroke="var(--boundary)" stroke-width="2" stroke-linejoin="round"/></svg>
         <strong>설계도면을 여기에 끌어다 놓으세요</strong>
-        <span>DWG 또는 DXF, 여러 개를 한꺼번에 놓으면 일괄 처리합니다</span>
+        <span>DWG · DXF</span>
         <input type="file" id="fileInput" accept=".dwg,.dxf" multiple hidden>
       </label>
       <div class="busy" id="busy" hidden>
@@ -117,10 +111,6 @@
   </section>
 
   <aside class="panel" id="panel" aria-label="설정과 점검 결과">
-    <section class="sec">
-      <div class="sec-head"><h3>시작하기</h3></div>
-      <p class="also">왼쪽에 도면을 끌어다 놓으면 사업대상지 경계 후보를 찾아 보여줍니다. 도면과 브이월드 키는 이 PC 밖으로 나가지 않습니다.</p>
-    </section>
   </aside>
 </main>
 
@@ -129,19 +119,19 @@
 <div class="view" id="view-analysis" hidden>
 <div class="subbar">
   <span class="subbar-title">사업분석</span>
-  <span class="subbar-note" id="aFile">설계서를 열어 주세요</span>
+  <span class="subbar-note" id="aFile"></span>
   <button class="ghost" type="button" id="aOpen">설계서 열기</button>
 </div>
 <main class="bench">
   <nav class="steps" aria-label="분석 항목">
     <h2>분석 항목</h2>
     <ol id="atabs">
-      <li><button class="step tab" type="button" data-tab="cost" aria-current="step"><strong>원가·수익률</strong><span>낙찰 적용, 투입률 프리셋</span></button></li>
-      <li><button class="step tab" type="button" data-tab="works"><strong>작업공정</strong><span>공종, 단위작업, 공정표</span></button></li>
-      <li><button class="step tab" type="button" data-tab="equip"><strong>투입 장비</strong><span>설계에 들어간 장비</span></button></li>
-      <li><button class="step tab" type="button" data-tab="parcels"><strong>필지·소유자</strong><span>지번, 면적, 소유자, 연락처</span></button></li>
-      <li><button class="step tab" type="button" data-tab="photos"><strong>대상지 사진</strong><span>설계서 현장사진</span></button></li>
-      <li><button class="step tab" type="button" data-tab="notes"><strong>작업방법·유의사항</strong><span>설명서, 시방서, 도면 글</span></button></li>
+      <li><button class="step tab" type="button" data-tab="cost" aria-current="step"><strong>원가·수익률</strong></button></li>
+      <li><button class="step tab" type="button" data-tab="works"><strong>작업공정</strong></button></li>
+      <li><button class="step tab" type="button" data-tab="equip"><strong>투입 장비</strong></button></li>
+      <li><button class="step tab" type="button" data-tab="parcels"><strong>필지·소유자</strong></button></li>
+      <li><button class="step tab" type="button" data-tab="photos"><strong>대상지 사진</strong></button></li>
+      <li><button class="step tab" type="button" data-tab="notes"><strong>작업방법·유의사항</strong></button></li>
     </ol>
   </nav>
   <section class="acontent" id="acontent" aria-live="polite"></section>
@@ -150,16 +140,16 @@
 </div>
 
 <div class="view" id="view-photos" hidden>
-<div class="subbar"><span class="subbar-title">준공사진</span><span class="subbar-note" id="phStatus">회사 준공사진 서버에 로그인하세요</span></div>
+<div class="subbar"><span class="subbar-title">준공사진</span><span class="subbar-note" id="phStatus"></span></div>
 <main class="bench">
-  <nav class="steps" aria-label="연도·현장"><h2>현장</h2><div id="phSites" class="sitelist"><p class="also">로그인하면 연도별 현장이 나옵니다.</p></div></nav>
+  <nav class="steps" aria-label="연도·현장"><h2>현장</h2><div id="phSites" class="sitelist"></div></nav>
   <section class="acontent" id="phContent"></section>
   <aside class="panel" id="phPanel"></aside>
 </main>
 </div>
 
 <div class="view" id="view-bids" hidden>
-<div class="subbar"><span class="subbar-title">나라장터 입찰정보</span><span class="subbar-note" id="bidStatus">공공데이터포털 서비스키가 있어야 조회됩니다</span></div>
+<div class="subbar"><span class="subbar-title">나라장터 입찰정보</span><span class="subbar-note" id="bidStatus"></span></div>
 <main class="bench bench-2">
   <section class="acontent" id="bidContent"></section>
   <aside class="panel" id="bidPanel"></aside>
@@ -169,16 +159,13 @@
 <dialog id="settings" aria-labelledby="settingsTitle">
   <form method="dialog" id="settingsForm">
     <h2 id="settingsTitle">브이월드 설정</h2>
-    <p class="also">키는 이 PC의 사용자 폴더에만 저장됩니다.</p>
     <label class="field">API 키<input id="vkey" name="vkey" autocomplete="off" spellcheck="false"></label>
     <label class="field">등록한 서비스 URL (도메인)<input id="vdomain" name="vdomain" autocomplete="off" spellcheck="false" placeholder="예: http://localhost"></label>
     <h2>배경지도 추가 (XYZ 타일)</h2>
-    <p class="also">QGIS 의 'XYZ Tiles' 와 같은 방식입니다. 주소에 {x} {y} {z} 를 넣고, 서브도메인이 있으면 {s} 를 씁니다. 키가 필요 없습니다.</p>
     <div id="xyzList" class="xyz-list"></div>
     <div class="links"><button class="ghost" type="button" id="xyzAdd">줄 추가</button><button class="ghost" type="button" id="xyzReset">기본값(구글 위성)으로</button></div>
     <h2>구글 위성지도 API (선택)</h2>
     <label class="field">API 키 (Map Tiles API 사용 설정)<input id="gkey" name="gkey" autocomplete="off" spellcheck="false"></label>
-    <p class="also">위 XYZ 구글 위성으로 충분하면 비워 두세요. 공식 API 로 받을 때만 필요합니다.</p>
     <details class="howto"><summary>키 발급 방법</summary><ol>
       <li>console.cloud.google.com 에 구글 계정으로 로그인 → 위쪽 프로젝트 선택 → <b>새 프로젝트</b> (예: 산림사업통합)</li>
       <li>왼쪽 메뉴 <b>결제</b>에서 결제 계정(카드)을 연결 (월 무료 사용량 안에서는 요금이 나오지 않음)</li>
@@ -190,7 +177,6 @@
     <h2>나라장터 (공공데이터포털)</h2>
     <label class="field">입찰공고정보서비스 키 (일반 인증키)<input id="kkey" name="kkey" autocomplete="off" spellcheck="false"></label>
     <label class="field">낙찰정보서비스 키 (일반 인증키)<input id="kakey" name="kakey" autocomplete="off" spellcheck="false"></label>
-    <p class="also">공공데이터포털 마이페이지 → 개발계정에서 각 서비스의 '일반 인증키'를 붙여 넣으세요. 두 키가 같으면 위 칸만 넣어도 됩니다 (아래 칸을 비우면 위 키를 같이 씀).</p>
     <p class="also" id="settingsMsg" role="status" aria-live="polite"></p>
     <div class="dialog-actions">
       <button class="ghost" type="button" id="testKey">연결 시험</button>

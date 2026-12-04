@@ -20,12 +20,11 @@
 
   // --- 로그인 ---
   function renderLogin(msg) {
-    setStatus('회사 준공사진 서버에 로그인하세요');
-    $('#phSites').innerHTML = '<p class="also">로그인하면 연도별 현장이 나옵니다.</p>';
-    $('#phContent').innerHTML = '<h3>준공사진</h3><p class="also">준공사진 앱(내부용)으로 현장에서 찍어 회사 NAS 에 올린 작업 전·중·후 사진을 사업과 함께 봅니다.</p>';
+    setStatus('');
+    $('#phSites').innerHTML = '';
+    $('#phContent').innerHTML = '<h3>준공사진</h3>';
     $('#phPanel').innerHTML =
       '<section class="sec"><div class="sec-head"><h3>서버 로그인</h3></div>' +
-      '<p class="also">준공사진 앱(내부용)과 같은 서버, 같은 직원 계정입니다. 비밀번호는 저장하지 않고 로그인 표만 이 PC 에 둡니다.</p>' +
       '<form id="phForm"><label class="field">서버 주소<input id="phUrl" name="url" placeholder="예: https://회사주소.myds.me:5443" autocomplete="url" spellcheck="false" value="' + esc((ST.conn && ST.conn.url) || '') + '" required></label>' +
       '<label class="field">아이디<input id="phUser" name="username" autocomplete="username" spellcheck="false" required></label>' +
       '<label class="field">비밀번호<input id="phPass" name="password" type="password" autocomplete="current-password" required></label>' +
@@ -52,7 +51,7 @@
     $('#phPanel').innerHTML =
       '<section class="sec"><div class="sec-head"><h3>연결됨</h3></div><p class="facts"><b>' + esc(u.display_name || u.username || '') + '</b> (' + esc(ST.conn.url) + ')</p>' +
       '<label class="field">연도<select id="phYear"></select></label><button class="ghost" type="button" id="phOut">로그아웃</button></section>' +
-      '<section class="sec" id="phLink"><div class="sec-head"><h3>사업과 연결</h3></div><p class="also">사업분석에서 연 설계서(또는 경계추출의 사업명)와 이름이 비슷한 현장을 자동으로 고릅니다.</p><p class="facts" id="phMatch"></p></section>' +
+      '<section class="sec" id="phLink"><div class="sec-head"><h3>사업과 연결</h3></div><p class="facts" id="phMatch"></p></section>' +
       '<section class="sec" id="phSiteBox"></section>';
     $('#phOut').addEventListener('click', async () => { try { ST.conn = await fx().api('/api/photo/logout', { method: 'POST' }); } catch (e) { /* 무시 */ } renderLogin('로그아웃했습니다.'); });
   }

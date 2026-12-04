@@ -497,7 +497,8 @@ a.card:active { transform: scale(0.99); }
 .cands button:hover { border-color: var(--pine); }
 
 /* 원가계산서 / 설계내역서 */
-.subtabs { display: inline-flex; gap: 0; margin: 0 0 14px; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.ctabs { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 14px; }
+.subtabs { display: inline-flex; gap: 0; margin: 0; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
 .subtabs button { border: 0; border-radius: 0; padding: 7px 16px; background: transparent; color: var(--ink-2); font-weight: 500; }
 .subtabs button + button { border-left: 1px solid var(--rule); }
 .subtabs button[aria-pressed="true"] { background: var(--pine); color: var(--on-pine, #fff); }
@@ -515,7 +516,7 @@ a.card:active { transform: scale(0.99); }
 .kpi.spend b { color: var(--pine); }
 .tablewrap { overflow: auto; max-height: calc(100vh - 360px); min-height: 240px; border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--sheet); }
 .bill { font-size: 13px; border-collapse: separate; border-spacing: 0; width: 100%; margin: 0; }
-.bill th, .bill td { white-space: nowrap; padding: 7px 8px; border-bottom: 1px solid var(--grid, var(--rule)); }
+.bill th, .bill td { white-space: nowrap; padding: 6px 7px; border-bottom: 1px solid var(--grid, var(--rule)); }
 .bill thead th { position: sticky; top: 0; z-index: 2; background: var(--paper-2); color: var(--ink-2); font-weight: 600; font-size: 12.5px; }
 .bill thead tr:nth-child(2) th { top: 33px; font-weight: 500; font-size: 12px; }
 .bill th.grp { text-align: center; color: var(--ink); border-left: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
@@ -531,3 +532,8 @@ a.card:active { transform: scale(0.99); }
 .bill tr.sec td { font-weight: 600; background: var(--paper-2); color: var(--ink); }
 .bill tr.sub td { font-weight: 700; background: color-mix(in srgb, var(--ink) 4%, var(--sheet)); border-top: 1px solid var(--rule); }
 .bill tr.govt td { color: var(--ink-2); }
+#view-analysis .bench { grid-template-columns: 184px minmax(0, 1fr) 340px; max-width: none; }
+#view-analysis .bench.wide { grid-template-columns: 184px minmax(0, 1fr); }
+#view-analysis .bench.wide #apanel { display: none; }
+@media (max-width: 1180px) { #view-analysis .bench, #view-analysis .bench.wide { grid-template-columns: 170px minmax(0, 1fr); } }
+@media (max-width: 760px) { #view-analysis .bench, #view-analysis .bench.wide { grid-template-columns: minmax(0, 1fr); } }

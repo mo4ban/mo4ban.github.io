@@ -44,9 +44,8 @@
       '<label class="check"><input type="checkbox" id="bidOpen"> 마감 안 된 공고만</label>' +
       '<button class="primary" type="submit" id="bidSearch">찾기</button></form><p class="also" id="bidMsg" role="status" aria-live="polite"></p></section>' +
       '<section class="sec" id="bidStats"></section>' +
-      '<section class="sec"><div class="sec-head"><h3>사업분석으로 보내기</h3></div><p class="also">낙찰 결과가 있는 공고의 <b>사업분석</b> 버튼을 누르면 낙찰금액·낙찰률이 사업분석의 원가계산에 들어갑니다. 공고명을 누르면 나라장터 공고 화면이 열립니다.</p>' +
-      '<p class="also">기간이 길수록 조달청에 묻는 횟수가 늘어납니다 (7일마다 1번씩, 공사·용역 따로). 개발용 키는 하루 1,000번까지입니다.</p></section>';
-    $('#bidContent').innerHTML = '<p class="also">오른쪽에서 찾으면 여기에 공고가 나옵니다.</p>';
+      '';
+    $('#bidContent').innerHTML = '';
     document.querySelectorAll('#bidPanel button[data-kw]').forEach((b) => b.addEventListener('click', () => { $('#bidQ').value = b.dataset.kw; search(); }));
     fillInd();
     // 기본값: 업종 1475, 지역 철원군. 한 번 찾은 조건은 다음에 그대로 둔다
@@ -82,7 +81,7 @@
   async function search() {
     const q = $('#bidQ').value.trim();
     const btn = $('#bidSearch'); btn.disabled = true;
-    $('#bidMsg').textContent = '나라장터에서 찾는 중 (기간이 길면 조금 걸립니다)';
+    $('#bidMsg').textContent = '찾는 중';
     $('#bidContent').innerHTML = '<p class="also">찾는 중</p>';
     try {
       const ind = $('#bidInd').value.trim();
@@ -93,7 +92,7 @@
       ST.res = await fx().api('/api/bids?' + p.toString());
       ST.rows = ST.res.bids;
       $('#bidMsg').textContent = ST.rows.length + '건' + (ST.res.steps && ST.res.steps.length ? ' (' + ST.res.steps.join(' · ') + ')' : '') + (ST.res.notice_error ? ' — ' + ST.res.notice_error : '') + (ST.res.award_error ? ' (낙찰 결과는 못 불러옴: ' + ST.res.award_error + ' — 낙찰정보서비스도 활용신청이 필요합니다)' : '');
-      if (ST.res.region_relaxed) ST.relaxNote = '입력한 지역 공고는 없어서 나머지 조건에 맞는 공고를 모두 보여 줍니다. 공고마다 참가 지역을 확인하세요.'; else ST.relaxNote = '';
+      if (ST.res.region_relaxed) ST.relaxNote = '지역 조건 없이 표시'; else ST.relaxNote = '';
       table(); stats();
     } catch (e) {
       $('#bidMsg').textContent = e.message;
@@ -134,8 +133,7 @@
     const mid = sorted[Math.floor(sorted.length / 2)];
     box.innerHTML = '<div class="sec-head"><h3>찾은 공고의 낙찰률</h3></div>' +
       '<p class="facts">' + rates.length + '건, 평균 <b class="num">' + avg.toFixed(3) + '%</b>, 가운데 값 <span class="num">' + mid.toFixed(3) + '%</span></p>' +
-      '<p class="facts">가장 낮음 <span class="num">' + sorted[0].toFixed(3) + '%</span>, 가장 높음 <span class="num">' + sorted[sorted.length - 1].toFixed(3) + '%</span></p>' +
-      '<p class="also">같은 말이 들어간 최근 공고의 낙찰률입니다. 투찰 금액을 정할 때 참고하세요.</p>';
+      '<p class="facts">가장 낮음 <span class="num">' + sorted[0].toFixed(3) + '%</span>, 가장 높음 <span class="num">' + sorted[sorted.length - 1].toFixed(3) + '%</span></p>' + '';
   }
   window.FXBids = { open };
 })();
