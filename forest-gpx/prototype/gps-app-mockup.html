@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>현장기록 앱 목업</title>
+<style>
+:root{--ink:#16201B;--ink2:#4C5A52;--paper:#EEF1EC;--sheet:#FFFFFF;--pine:#2E5A45;--pine2:#244A38;--rule:#C9D0C8;--warn:#8A5E0E;--warnbg:#F6EBCF;--ok:#2E5A45;--okbg:#DDE8DF;--stop:#B3261E}
+*{box-sizing:border-box}body{margin:0;background:#D9DED6;font-family:"Noto Sans KR","IBM Plex Sans KR",system-ui,sans-serif;color:var(--ink);padding:28px}
+h1{font-size:20px;margin:0 0 4px}.sub{color:var(--ink2);font-size:13px;margin:0 0 22px}
+.row{display:flex;gap:18px;align-items:flex-start}
+.cap{font-size:13px;font-weight:700;margin:0 0 8px;color:var(--ink2)}
+.phone{width:290px;height:620px;border-radius:34px;background:#111;padding:10px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.scr{width:100%;height:100%;border-radius:26px;background:var(--paper);overflow:hidden;display:flex;flex-direction:column;position:relative}
+.sb{height:26px;display:flex;justify-content:space-between;align-items:center;padding:0 18px;font-size:11px;color:var(--ink2)}
+.top{padding:6px 18px 10px}
+.top .app{font-size:13px;color:var(--ink2);font-weight:600}
+.top .who{font-size:18px;font-weight:800;margin-top:2px}
+.card{background:var(--sheet);margin:0 14px 10px;border-radius:14px;padding:12px 14px;border:1px solid var(--rule)}
+.card .k{font-size:12px;color:var(--ink2)}.card .v{font-size:16px;font-weight:700}
+.big{margin:auto 14px 14px;height:92px;border:0;border-radius:18px;background:var(--pine);color:#fff;font-size:26px;font-weight:800;letter-spacing:.04em}
+.big.stop{background:#fff;color:var(--stop);border:3px solid var(--stop);height:76px;font-size:22px;margin-top:8px}
+.btn2{margin:0 14px;height:60px;border-radius:16px;border:2px solid var(--pine);background:#fff;color:var(--pine);font-size:19px;font-weight:800}
+.status{margin:6px 14px 12px;border-radius:18px;background:var(--pine);color:#fff;padding:16px 16px 14px;text-align:center}
+.status .t{font-size:15px;font-weight:700;opacity:.9}.status .clock{font-size:46px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1;margin-top:2px}
+.status .since{font-size:12px;opacity:.85}
+.chips{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 14px 10px}
+.chip{background:var(--sheet);border:1px solid var(--rule);border-radius:12px;padding:8px 10px}
+.chip .k{font-size:11px;color:var(--ink2)}.chip .v{font-size:15px;font-weight:800}
+.chip.ok{background:var(--okbg);border-color:#B9D0BF}.chip.warn{background:var(--warnbg);border-color:#E2CF9E}.chip.warn .v{color:var(--warn)}
+.field{margin:0 14px 12px}.field label{display:block;font-size:13px;font-weight:700;margin-bottom:6px}
+.field .in{height:58px;border-radius:12px;border:2px solid var(--rule);background:#fff;font-size:22px;font-weight:700;display:flex;align-items:center;padding:0 14px;letter-spacing:.06em}
+.code{display:flex;gap:6px}.code span{flex:1;height:58px;border-radius:12px;border:2px solid var(--rule);background:#fff;font-size:26px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.code span.f{border-color:var(--pine)}
+.note{font-size:12px;color:var(--ink2);margin:0 16px 10px;line-height:1.5}
+.or{text-align:center;font-size:12px;color:var(--ink2);margin:6px 0}
+.map{position:absolute;inset:0;background:
+ radial-gradient(circle at 30% 30%,#5f7347 0,#46593a 40%,#33452c 70%),#3a4b30}
+.map svg{position:absolute;inset:0}
+.mapbar{position:absolute;left:0;right:0;top:0;padding:30px 12px 10px;background:linear-gradient(#000a,#0000);display:flex;justify-content:space-between;align-items:center;color:#fff}
+.mapbar b{font-size:15px}.close{height:46px;padding:0 18px;border-radius:23px;border:0;background:#fff;color:var(--ink);font-size:16px;font-weight:800}
+.mapfoot{position:absolute;left:10px;right:10px;bottom:12px;background:#fffffff2;border-radius:14px;padding:10px 12px;font-size:12px}
+.mapfoot b{font-size:14px}
+.rec{display:inline-flex;align-items:center;gap:6px;font-weight:800;color:var(--pine)}.rec i{width:10px;height:10px;border-radius:50%;background:#D93B2B;display:inline-block}
+.notif{margin:0 14px 10px;border-radius:12px;background:#22302A;color:#E9EFEA;padding:9px 12px;font-size:12px}
+.notif b{display:block;font-size:13px}
+.legend{margin-top:22px;max-width:1290px;background:#fff;border-radius:12px;padding:14px 18px;font-size:13px;line-height:1.7;color:var(--ink2)}
+.legend b{color:var(--ink)}
+</style></head><body>
+<h1>근로자 GPS 앱 — 화면 목업 (0단계)</h1>
+<p class="sub">장갑 낀 손·햇빛 아래서 쓰도록 큰 버튼, 높은 대비. 기본 화면에는 지도 없음 — '지도 보기'를 눌렀을 때만.</p>
+<div class="row">
+
+<div><p class="cap">① 처음 한 번: 등록</p><div class="phone"><div class="scr">
+ <div class="sb"><span>9:41</span><span>LTE ▮▮▮ 85%</span></div>
+ <div class="top"><div class="app">현장기록</div><div class="who">처음 등록</div></div>
+ <div class="field"><label>휴대폰 번호</label><div class="in">010-1234-5678</div></div>
+ <div class="field"><label>등록코드 (관리자에게 받은 6자리)</label><div class="code"><span class="f">4</span><span class="f">8</span><span class="f">2</span><span class="f">1</span><span>_</span><span></span></div></div>
+ <p class="or">또는</p>
+ <button class="btn2">QR 코드 찍기</button>
+ <p class="note" style="margin-top:12px">위치는 <b>'작업 시작'을 누른 동안에만</b> 기록됩니다. 앱을 설치하거나 켜는 것만으로는 기록하지 않습니다.</p>
+ <button class="big" style="height:72px;font-size:22px">등록하기</button>
+</div></div></div>
+
+<div><p class="cap">② 작업 전 (대기)</p><div class="phone"><div class="scr">
+ <div class="sb"><span>7:52</span><span>LTE ▮▮▮ 96%</span></div>
+ <div class="top"><div class="app">현장기록</div><div class="who">김산림 님</div></div>
+ <div class="card"><div class="k">오늘 배정 현장</div><div class="v">2026 숲가꾸기 (갈말 1지구)</div><div class="k" style="margin-top:4px">구역 1-0-1-0</div></div>
+ <div class="chips"><div class="chip ok"><div class="k">GPS</div><div class="v">켜짐 · 정밀</div></div><div class="chip ok"><div class="k">밀린 전송</div><div class="v">없음</div></div></div>
+ <div class="card"><div class="k">어제 기록</div><div class="v">7시간 52분 · 전송 완료</div></div>
+ <button class="big">작업 시작</button>
+</div></div></div>
+
+<div><p class="cap">③ 작업 중 (화면 꺼도 계속)</p><div class="phone"><div class="scr">
+ <div class="sb"><span>10:35</span><span>음영 ✕ 82%</span></div>
+ <div class="top"><div class="app">현장기록 · 갈말 1지구</div><div class="who">김산림 님</div></div>
+ <div class="status"><div class="t">● GPS 기록 중</div><div class="clock">02:35:18</div><div class="since">08:00 시작 · 10시간 지나면 자동 종료</div></div>
+ <div class="chips">
+  <div class="chip ok"><div class="k">GPS 수신</div><div class="v">정상 ±4m</div></div>
+  <div class="chip warn"><div class="k">서버 전송</div><div class="v">대기 (통신 없음)</div></div>
+  <div class="chip"><div class="k">마지막 전송</div><div class="v">10:00</div></div>
+  <div class="chip"><div class="k">안 보낸 좌표</div><div class="v">63개 보관 중</div></div>
+ </div>
+ <button class="btn2">지도 보기</button>
+ <button class="big stop">작업 종료</button>
+</div></div></div>
+
+<div><p class="cap">④ 지도 보기 (열 때만 그림)</p><div class="phone"><div class="scr">
+ <div class="map">
+  <svg viewBox="0 0 280 600"><path d="M40 470 L70 430 L95 445 L120 400 L150 410 L165 360 L190 350 L200 300 L230 290 L215 250" fill="none" stroke="#FFD34D" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M30 330 L120 250 L250 270 L260 420 L150 520 L35 500 Z" fill="rgba(255,255,255,.06)" stroke="#fff" stroke-width="3" stroke-dasharray="10 7"/>
+  <circle cx="215" cy="250" r="22" fill="rgba(58,140,255,.25)"/><circle cx="215" cy="250" r="9" fill="#3A8CFF" stroke="#fff" stroke-width="3"/></svg>
+  <div class="mapbar"><b>오늘 동선</b><button class="close">닫기</button></div>
+  <div class="mapfoot"><span class="rec"><i></i>기록은 계속되고 있습니다</span><br><b>현재 위치 ±4m</b> · 흰 점선: 배정 구역 경계 · 노란 선: 오늘 이동</div>
+ </div>
+</div></div></div>
+
+<div><p class="cap">⑤ 구역 이탈 알림 (폰에서 바로)</p><div class="phone"><div class="scr">
+ <div class="sb"><span>11:12</span><span>음영 ✕ 78%</span></div>
+ <div class="top"><div class="app">현장기록 · 갈말 1지구</div><div class="who">김산림 님</div></div>
+ <div class="status" style="background:#B3261E"><div class="t">⚠ 작업 구역을 벗어났습니다</div><div class="clock" style="font-size:40px">경계 밖 42m</div><div class="since">3분째 · 진동·소리 알림</div></div>
+ <div class="card"><div class="k">가장 가까운 경계 방향</div><div class="v">남서쪽 ↙ 42m</div></div>
+ <div class="chips"><div class="chip ok"><div class="k">GPS 기록</div><div class="v">계속 중</div></div><div class="chip warn"><div class="k">관리자 알림</div><div class="v">전송 대기</div></div></div>
+ <p class="note">통신이 되면 관리자에게 바로 알립니다. 구역 안으로 돌아오면 알림이 꺼집니다.</p>
+ <button class="btn2">지도로 경계 보기</button>
+ <button class="btn2" style="margin-top:8px;border-color:var(--rule);color:var(--ink2)">확인 (알림 끄기 10분)</button>
+</div></div></div>
+
+</div>
+<div class="legend">
+<b>상태를 두 줄로 나눔:</b> 'GPS 기록'(초록)과 '서버 전송'(노랑=대기)을 따로 보여 줘서, 통신이 끊겨도 기록은 정상이라는 걸 바로 알 수 있게 함.
+<b>작업 중 알림:</b> 화면을 끄면 휴대폰 알림줄에 "현장기록 · GPS 기록 중 02:35"가 항상 보임 (안드로이드 규칙상 필수, 근로자가 기록 중임을 늘 알 수 있음).
+<b>지도:</b> ④를 닫으면 지도 그리기·지도 통신이 멈춤. 위치는 기록 서비스가 이미 받은 것을 그대로 씀 (GPS 를 두 번 켜지 않음).
+<b>구역 이탈(⑤):</b> 폰이 배정 구역 경계를 미리 받아 두고 <u>폰 안에서</u> 판단 → 통신이 없어도 근로자에게 바로 알림. GPS 튐 때문에 한 점만 벗어난 걸로는 울리지 않고, 정확도 좋은 좌표가 <b>기준 거리(예: 30m) 넘게 2분 이상</b> 밖에 있을 때만. 관리자에게는 통신되는 즉시 작은 알림만 따로 보냄(30분 묶음 기다리지 않음).
+<b>작업 종료:</b> 누르면 "작업을 끝낼까요?" 한 번 더 묻고 끝냄 → 남은 좌표만 보내고 위치 수집은 멈춤.
+</div>
+</body></html>
