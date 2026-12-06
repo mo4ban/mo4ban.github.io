@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>사업 대시보드 목업</title>
+<link rel="stylesheet" href="../app/web/app.css">
+<style>
+body{margin:0;background:var(--paper);font-family:"Noto Sans KR","IBM Plex Sans KR",system-ui,sans-serif}
+.wrap{width:1360px}
+.cap{font-size:13px;color:var(--ink-2);padding:10px 20px 0}
+.bar{display:flex;align-items:center;gap:18px;padding:10px 20px;background:var(--sheet);border-bottom:1px solid var(--rule)}
+.bar .logo{font-weight:800;color:var(--pine)}
+.bar nav a{margin-right:14px;color:var(--ink-2);text-decoration:none;font-size:14px;padding:6px 2px}
+.bar nav a.on{color:var(--ink);font-weight:800;border-bottom:3px solid var(--pine)}
+.pg{padding:18px 22px}
+.head{display:flex;align-items:flex-end;gap:12px;margin-bottom:14px}
+.head h2{margin:0;font-size:22px}.head .sub{color:var(--ink-2);font-size:13px}
+.head .r{margin-left:auto;display:flex;gap:8px}
+.sel{height:36px;min-width:120px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);display:inline-flex;align-items:center;padding:0 10px;font-size:14px}
+.primary.n{width:auto;height:36px;padding:0 16px;display:inline-flex;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.pc{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 16px}
+.pc .t{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.pc .t b{font-size:16px;line-height:1.35}
+.st{font-size:11px;font-weight:700;border-radius:10px;padding:2px 8px;white-space:nowrap}
+.st.run{background:var(--pass-bg);color:var(--pine)}.st.bid{background:#E3ECF6;color:#2D5C8A}.st.done{background:var(--paper-2);color:var(--ink-2)}
+.pc .m{font-size:12px;color:var(--ink-2);margin-top:2px}
+.dots{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+.d{font-size:11px;border-radius:6px;padding:3px 7px;border:1px solid var(--rule);color:var(--ink-2);background:#fff}
+.d.on{border-color:#B9D0BF;background:var(--pass-bg);color:var(--pine);font-weight:700}
+.d.alert{border-color:#E8B7B1;background:#F6DCD9;color:#9B2C22;font-weight:700}
+.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:12px;border-top:1px solid var(--grid);padding-top:10px}
+.nums div{font-size:11px;color:var(--ink-2)}.nums b{display:block;font-size:15px;color:var(--ink)}
+/* 상세 */
+.det{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+.box{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 16px;position:relative}
+.box h3{margin:0 0 8px;font-size:13px;color:var(--ink-2);display:flex;justify-content:space-between}
+.box h3 a{color:var(--pine);font-weight:700;text-decoration:none}
+.big{font-size:26px;font-weight:800}.big small{font-size:13px;color:var(--ink-2);font-weight:500}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px;margin-top:6px}.kv span{color:var(--ink-2)}
+.span2{grid-column:span 2}.span3{grid-column:span 3}
+.map{height:300px;border-radius:8px;background:radial-gradient(circle at 35% 40%,#61744a,#45573a 45%,#2f3f28);position:relative;overflow:hidden}
+.map svg{position:absolute;inset:0}
+.files{font-size:13px;line-height:2}
+.files div{display:flex;justify-content:space-between;border-bottom:1px solid var(--grid)}
+.files span{color:var(--ink-2)}
+.bar2{height:10px;border-radius:5px;background:var(--paper-2);overflow:hidden;margin-top:6px}.bar2 i{display:block;height:100%;background:var(--pine)}
+.photos{display:flex;gap:6px;margin-top:8px}.photos i{flex:1;height:54px;border-radius:6px;background:linear-gradient(135deg,#7d8f63,#4b5d3a)}
+.empty{font-size:13px;color:var(--ink-2);border:1px dashed var(--rule);border-radius:8px;padding:10px;margin-top:6px}
+.tabs{display:flex;gap:4px;margin:0 0 14px}
+.tabs span{font-size:13px;padding:6px 12px;border-radius:16px;background:var(--sheet);border:1px solid var(--rule);color:var(--ink-2)}
+.tabs span.on{background:var(--pine);color:#fff;border-color:var(--pine)}
+</style></head><body><div class="wrap">
+
+<p class="cap">A. 첫 화면 '사업' — 사업명 기준으로 모든 자료가 모이는 목록 (메뉴 맨 앞)</p>
+<div class="bar"><span class="logo">산림사업 통합</span><nav><a class="on">사업</a><a>사업분석</a><a>경계추출</a><a>준공사진</a><a>입찰정보</a><a>필지정보통합조회</a><a>현장관리</a></nav></div>
+<div class="pg">
+ <div class="head"><h2>사업 12개</h2><span class="sub">2026년 · 진행 4 · 입찰 3 · 준공 5</span>
+  <div class="r"><span class="sel">2026년</span><span class="sel">전체 상태</span><span class="sel" style="min-width:220px">사업명 검색</span><button class="primary n">+ 새 사업</button></div></div>
+ <div class="grid">
+  <div class="pc"><div class="t"><b>2026년 산불예방숲가꾸기 (신철원 외 1지구)</b><span class="st run">진행 중</span></div><div class="m">철원군 · 12-01 ~ 12-31 · 수정 오늘 10:12</div>
+   <div class="dots"><span class="d on">설계 ✓</span><span class="d on">원가 ✓</span><span class="d on">경계 ✓</span><span class="d on">필지 23</span><span class="d on">입찰 ✓</span><span class="d on">사진 84</span><span class="d alert">현장 이탈 1</span></div>
+   <div class="nums"><div>사업면적<b>12.4ha</b></div><div>낙찰금액<b>1억 2,340만</b></div><div>오늘 근로자<b>6명 기록</b></div></div></div>
+  <div class="pc"><div class="t"><b>2026 숲가꾸기 (갈말 1지구)</b><span class="st run">진행 중</span></div><div class="m">철원군 · 11-15 ~ 12-20</div>
+   <div class="dots"><span class="d on">설계 ✓</span><span class="d on">원가 ✓</span><span class="d on">경계 ✓</span><span class="d on">필지 41</span><span class="d on">입찰 ✓</span><span class="d on">사진 210</span><span class="d on">현장 4명</span></div>
+   <div class="nums"><div>사업면적<b>8.1ha</b></div><div>낙찰금액<b>8,920만</b></div><div>준공사진<b>전·중·후 70/70</b></div></div></div>
+  <div class="pc"><div class="t"><b>2027 조림사업 (동송 2지구)</b><span class="st bid">입찰 준비</span></div><div class="m">철원군 · 설계서만 넣음</div>
+   <div class="dots"><span class="d on">설계 ✓</span><span class="d on">원가 ✓</span><span class="d">경계</span><span class="d">필지</span><span class="d">입찰</span><span class="d">사진</span><span class="d">현장</span></div>
+   <div class="nums"><div>설계금액<b>6,450만</b></div><div>예상 수익률<b>11.2%</b></div><div>다음 할 일<b>경계추출</b></div></div></div>
+ </div>
+</div>
+
+<p class="cap" style="margin-top:22px">B. 사업 하나 열기 — 대시보드 (각 칸을 누르면 그 기능 화면이 이 사업으로 열림)</p>
+<div class="bar"><span class="logo">산림사업 통합</span><nav><a class="on">사업</a><a>사업분석</a><a>경계추출</a><a>준공사진</a><a>입찰정보</a><a>필지정보통합조회</a><a>현장관리</a></nav></div>
+<div class="pg">
+ <div class="head"><div><div class="sub">사업 ‹ 2026</div><h2>2026년 산불예방숲가꾸기 (신철원 외 1지구)</h2><div class="sub">철원군 갈말읍 · 12-01 ~ 12-31 · 사업 폴더 <u>경계목\사업\2026_산불예방숲가꾸기_신철원외1지구</u></div></div>
+  <div class="r"><span class="st run" style="font-size:13px;padding:6px 12px">진행 중</span><button class="ghost" style="border:1px solid var(--rule)">폴더 열기</button><button class="primary n">자료 넣기</button></div></div>
+ <div class="tabs"><span class="on">한눈에</span><span>설계·원가</span><span>경계·필지</span><span>입찰</span><span>준공사진</span><span>현장(GPS)</span><span>파일</span></div>
+ <div class="det">
+  <div class="box"><h3>설계·원가 <a>사업분석 열기 ›</a></h3><div class="big">1억 3,870만 <small>설계금액</small></div>
+   <div class="kv"><span>낙찰금액</span><b>1억 2,340만 (88.97%)</b><span>예상 수익률</span><b>9.8%</b><span>총 소요인원</span><b>186인 · 1일 6.2인</b></div></div>
+  <div class="box"><h3>입찰 <a>입찰정보 열기 ›</a></h3><div class="big">낙찰 <small>12-01 개찰</small></div>
+   <div class="kv"><span>공고번호</span><b>R26BK0123…</b><span>낙찰업체</span><b>(주)산림 · 1순위</b><span>참여</span><b>37개사</b></div></div>
+  <div class="box"><h3>현장(GPS) · 오늘 <a>동선 보기 ›</a></h3><div class="big">6명 <small>기록 중 5 · 지연 1</small></div>
+   <div class="kv"><span>구역 이탈</span><b style="color:#9B2C22">1건 확인 안 함 (11:12 김산림)</b><span>이번 달</span><b>근로자 9명 · 기록 21일</b></div></div>
+  <div class="box span2"><h3>사업대상지 · 필지 <a>경계추출·필지 열기 ›</a></h3>
+   <div class="map"><svg viewBox="0 0 800 300"><path d="M90 220 L230 70 L420 90 L440 240 L260 280 Z" fill="rgba(255,255,255,.1)" stroke="#fff" stroke-width="3.5" stroke-dasharray="12 8"/>
+    <path d="M500 110 L640 70 L700 190 L560 240 Z" fill="rgba(255,255,255,.1)" stroke="#fff" stroke-width="3.5" stroke-dasharray="12 8"/>
+    <path d="M200 250 L240 200 L290 210 L330 150 L380 160 L400 120" fill="none" stroke="#FFD34D" stroke-width="3"/>
+    <text x="210" y="180" fill="#fff" font-size="20" font-weight="800" style="paint-order:stroke" stroke="#000" stroke-width="4">1지구 8.3ha</text>
+    <text x="545" y="165" fill="#fff" font-size="20" font-weight="800" style="paint-order:stroke" stroke="#000" stroke-width="4">2지구 4.1ha</text></svg></div>
+   <div class="kv" style="grid-template-columns:auto 1fr auto 1fr"><span>사업면적</span><b>12.4ha (구역 2)</b><span>필지</span><b>23필지 · 사유림 19 · 국유림 4</b><span>산림기능</span><b>수원함양 71% · 산지재해방지 29%</b><span>경계 파일</span><b>DXF · GPX · 점검보고서</b></div></div>
+  <div class="box"><h3>준공사진 <a>준공사진 열기 ›</a></h3><div class="big">84장 <small>전 30 · 중 24 · 후 30</small></div>
+   <div class="bar2"><i style="width:80%"></i></div><div class="sub" style="font-size:12px;color:var(--ink-2);margin-top:4px">작업 후 사진 30/37 지점 (7곳 남음)</div>
+   <div class="photos"><i></i><i></i><i></i><i></i></div></div>
+  <div class="box span3"><h3>이 사업의 파일 (사업 폴더에 모임) <a>폴더 열기 ›</a></h3>
+   <div class="files">
+    <div><b>설계서_신철원외1지구.xlsx</b><span>사업분석 · 넣은 원본 · 11-28</span></div>
+    <div><b>신철원외1지구_낙찰적용_원가분석.xlsx</b><span>사업분석 결과 · 12-02</span></div>
+    <div><b>신철원외1지구_경계.dxf · .gpx · 점검보고서.md</b><span>경계추출 결과 · 11-30 → 현장관리 이탈 기준 경계로 사용 중</span></div>
+    <div><b>신철원외1지구 필지정보.xlsx · 반경500미터.dxf</b><span>필지정보통합조회 · 12-01</span></div>
+    <div><b>20261207_신철원외1지구_김산림.gpx</b><span>현장관리 동선 GPX · 오늘</span></div>
+   </div></div>
+ </div>
+</div>
+</div></body></html>
