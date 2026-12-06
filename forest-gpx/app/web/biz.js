@@ -130,6 +130,12 @@
       '<p class="facts bz-del"><button class="linkish" type="button" id="bzDel">이 사업을 목록에서 지우기</button> (NAS 폴더와 파일은 남음)</p>';
     $('#bzEdit').addEventListener('click', () => editDialog(p));
     livePhoto(links.photo_site);
+    const mk = $('#bzMkSite');
+    if (mk) mk.addEventListener('click', async () => {
+      mk.disabled = true;
+      try { const r = await call('/api/biz/projects/' + encodeURIComponent(p.id) + '/photo-site', { method: 'POST' }); fx().toast(r.photo_note); openProject(p.id); }
+      catch (e) { mk.disabled = false; fx().toast(e.message, 8000); }
+    });
     $('#bzFile').addEventListener('change', (e) => upload(e.target.files));
     $('#bzDel').addEventListener('click', async () => {
       if (!confirm('\'' + p.name + '\' 사업을 목록에서 지울까요? NAS 폴더의 파일은 그대로 남습니다.')) return;
@@ -172,7 +178,7 @@
   }
   function photoTile(ps) {
     const head = '<section class="bz-tile"><div class="bz-th"><h3>준공사진</h3><a href="#/photos">준공사진 열기 ›</a></div>';
-    if (!ps) return head + '<p class="facts">아직 없음. 준공사진에서 현장을 고르고 \'이 사업에 연결\'을 누르세요.</p></section>';
+    if (!ps) return head + '<p class="facts">아직 연결된 준공사진 현장이 없습니다.</p><button class="ghost" type="button" id="bzMkSite">준공사진 현장 만들기 (사업명으로)</button></section>';
     return head + '<p class="bz-big" id="bzPhotoBig">…<small>' + esc(ps.name) + '</small></p><dl class="bz-rows" id="bzPhotoRows">' + row('현장', ps.name) + row('연도', ps.year) + '</dl></section>';
   }
   async function livePhoto(ps) {  // 준공사진 서버에서 지금 장수 (연결 안 됐으면 그대로)
@@ -223,6 +229,7 @@
           try {
             const p = await call('/api/biz/projects', json('POST', { name: $('#bsName').value.trim(), year: Number($('#bsYear').value), force }));
             pid = p.id;
+            if (p.photo_note) fx().toast(p.photo_note, 8000);
           } catch (err) {
             if (err.status === 409 && err.detail && err.detail.similar) {
               force = true; ok.disabled = false;
@@ -293,7 +300,7 @@
         let r;
         if (p) r = await call('/api/biz/projects/' + encodeURIComponent(p.id), json('PATCH', Object.assign(body, { rev: p.rev })));
         else r = await call('/api/biz/projects', json('POST', Object.assign(body, { force })));
-        d.close(); fx().toast(p ? '저장했습니다' : '만들었습니다');
+        d.close(); fx().toast(p ? '저장했습니다' : ('만들었습니다. ' + (r.photo_note || '')), p ? undefined : 8000);
         if (p) openProject(r.id); else location.hash = '#/biz/' + r.id;
       } catch (err) {
         $('#bzSave').disabled = false;

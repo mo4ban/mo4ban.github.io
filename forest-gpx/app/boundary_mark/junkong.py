@@ -141,3 +141,11 @@ def match_site(name: str, cands: list) -> dict | None:
     if best and len(t & tokens(best.get("name", ""))) / max(len(t), 1) >= 0.35:
         return best
     return None
+
+
+def create_site(name: str, year: int | None = None) -> dict:
+    """준공사진 현장(폴더) 만들기. 같은 해 같은 이름 현장이 있으면 서버가 그 현장을 돌려줌 (두 번 생기지 않음)."""
+    body = {"name": name}
+    if year:
+        body["year"] = int(year)
+    return _call("POST", "/api/sites", body)

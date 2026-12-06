@@ -162,3 +162,24 @@ def test_link_parcels_bid_photo(nas, fs):
     r = c.post("/api/biz/save", json={"pid": p["id"], "source": "photo", "id": "-", "site": {"id": 7, "name": "신철원", "year": 2026}})
     assert r.status_code == 200 and r.json()["project"]["links"]["photo_site"]["id"] == 7
     assert c.post("/api/biz/save", json={"pid": p["id"], "source": "photo", "id": "-", "site": {}}).status_code == 400
+
+
+def test_create_project_makes_photo_site(nas, fs, monkeypatch):
+    """사업을 만들면 같은 이름 준공사진 현장(폴더)도 만들어 연결"""
+    from fastapi.testclient import TestClient
+    from boundary_mark import junkong, server
+    url, _ = nas
+    fs.login(url, "admin", "admin-pass-123")
+    c = TestClient(server.app)
+    monkeypatch.setattr(junkong, "status", lambda: {"logged_in": False})
+    r = c.post("/api/biz/projects", json={"name": "2026 사방사업 (준공 시험 1)", "year": 2026})
+    assert r.status_code == 200 and "로그인" in r.json()["photo_note"] and not r.json()["links"].get("photo_site")
+    made = []
+    monkeypatch.setattr(junkong, "status", lambda: {"logged_in": True})
+    monkeypatch.setattr(junkong, "create_site", lambda n, y=None: made.append((n, y)) or {"id": 41, "name": n, "year": y})
+    pid = r.json()["id"]
+    r = c.post(f"/api/biz/projects/{pid}/photo-site")
+    assert r.status_code == 200 and r.json()["links"]["photo_site"]["id"] == 41
+    r = c.post("/api/biz/projects", json={"name": "2026 사방사업 (준공 시험 2)", "year": 2026})
+    assert r.json()["links"]["photo_site"]["name"] == "2026 사방사업 (준공 시험 2)"
+    assert made == [("2026 사방사업 (준공 시험 1)", 2026), ("2026 사방사업 (준공 시험 2)", 2026)]

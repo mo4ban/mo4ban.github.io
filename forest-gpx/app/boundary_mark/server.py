@@ -965,10 +965,48 @@ def biz_match(name: str, year: int | None = None):
     return {"items": _fs(fs.match, name, year)}
 
 
+def _link_photo_site(proj: dict) -> tuple[dict, str]:
+    """사업과 같은 이름의 준공사진 현장(폴더)을 만들고 사업에 연결. (사업, 안내 글)"""
+    from . import forest_server as fs
+    from . import junkong
+    if (proj.get("links") or {}).get("photo_site"):
+        return proj, ""
+    if not junkong.status().get("logged_in"):
+        return proj, "준공사진 서버에 로그인돼 있지 않아 준공사진 현장은 만들지 않았습니다 (준공사진 메뉴에서 로그인 후 사업 화면의 '준공사진 현장 만들기')."
+    try:
+        site = junkong.create_site(proj["name"], proj.get("year"))
+    except junkong.JunkongError as e:
+        return proj, f"준공사진 현장을 만들지 못했습니다: {e}"
+    link = {"id": site.get("id"), "name": site.get("name") or proj["name"], "year": site.get("year") or proj.get("year"),
+            "at": time.strftime("%Y-%m-%d %H:%M")}
+    for _ in range(3):
+        try:
+            cur = fs.get(proj["id"])
+            proj = fs.update(proj["id"], {"rev": cur["rev"], "links": dict(cur.get("links") or {}, photo_site=link)})
+            return proj, f"준공사진에 '{link['name']}' 현장을 만들어 연결했습니다."
+        except fs.ServerError as e:
+            if e.status != 409:
+                return proj, f"준공사진 현장은 만들었지만 사업에 연결하지 못했습니다: {e}"
+    return proj, "준공사진 현장은 만들었지만 사업에 연결하지 못했습니다 (다른 PC 에서 고치는 중)."
+
+
 @app.post("/api/biz/projects")
 def biz_create(body: dict):
+    """사업 만들기 + 같은 이름 준공사진 현장(폴더)도 만들어 연결"""
     from . import forest_server as fs
-    return _fs(fs.create, body)
+    proj = _fs(fs.create, body)
+    proj, note = _link_photo_site(proj)
+    return dict(proj, photo_note=note)
+
+
+@app.post("/api/biz/projects/{pid}/photo-site")
+def biz_photo_site(pid: str):
+    """예전에 만든 사업: 준공사진 현장 만들어 연결"""
+    from . import forest_server as fs
+    proj, note = _link_photo_site(_fs(fs.get, pid))
+    if not (proj.get("links") or {}).get("photo_site"):
+        raise HTTPException(400, note)
+    return dict(proj, photo_note=note)
 
 
 @app.get("/api/biz/projects/{pid}")
