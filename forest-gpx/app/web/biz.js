@@ -5,7 +5,7 @@
   const fx = () => window.FX;
   const esc = (s) => fx().esc(s == null ? '' : String(s));
   const STATUSES = ['입찰 준비', '진행 중', '준공'];
-  const KINDS = ['설계서', '경계', '보고서', '사진', '도면', '기타'];
+  const KINDS = ['설계서', '경계', '필지', '보고서', '사진', '도면', '기타'];
   const ST = { conn: null, year: '', status: '', q: '', list: [], cur: null, files: [] };
   try { ST.year = localStorage.getItem('fx.bizYear') || ''; } catch (e) { /* 무시 */ }
 
@@ -121,7 +121,7 @@
       row('연도', p.year + '년') + row('지역', p.region) + row('발주처', p.client) + row('기간', (p.start_date || '') + (p.end_date ? ' ~ ' + p.end_date : '')) +
       row('입찰 공고번호', links.bid_no) + row('만든 사람', (p.created_by_name || '') + ' · ' + when(p.created_at)) + row('고친 사람', (p.updated_by_name || '') + ' · ' + when(p.updated_at)) + '</dl>' +
       (p.memo ? '<p class="bz-memo">' + esc(p.memo) + '</p>' : '') + '</section>' +
-      designTile(links.design) + boundaryTile(links.boundary) +
+      designTile(links.design) + boundaryTile(links.boundary) + parcelTile(links.parcels) + bidTile(links.bid) + photoTile(links.photo_site) +
       '<section class="bz-tile"><h3>파일 <span class="num">' + ST.files.length + '</span></h3>' +
       (byKind.length ? '<p class="bz-chips">' + byKind.map((k) => '<span class="bz-chip">' + esc(k[0]) + ' ' + k[1] + '</span>').join('') + '</p>' : '<p class="facts">아직 없음. \'자료 넣기\'로 올리면 NAS 사업 폴더에 저장됩니다.</p>') +
       '</section></div>' +
@@ -129,6 +129,7 @@
       (ST.files.length ? '<table class="bz-ftab"><tbody>' + ST.files.map(frow).join('') + '</tbody></table>' : '<p class="facts">파일을 이 화면에 끌어다 놓거나 \'자료 넣기\'를 누르세요.</p>') + '</section>' +
       '<p class="facts bz-del"><button class="linkish" type="button" id="bzDel">이 사업을 목록에서 지우기</button> (NAS 폴더와 파일은 남음)</p>';
     $('#bzEdit').addEventListener('click', () => editDialog(p));
+    livePhoto(links.photo_site);
     $('#bzFile').addEventListener('change', (e) => upload(e.target.files));
     $('#bzDel').addEventListener('click', async () => {
       if (!confirm('\'' + p.name + '\' 사업을 목록에서 지울까요? NAS 폴더의 파일은 그대로 남습니다.')) return;
@@ -155,6 +156,37 @@
       row('GPX', b.gpx) + row('DXF', b.dxf) + row('도면', b.drawing) + row('저장', b.at) + '</dl></section>';
   }
 
+  function parcelTile(c) {
+    const head = '<section class="bz-tile"><div class="bz-th"><h3>필지</h3><a href="#/parcels">필지정보통합조회 열기 ›</a></div>';
+    if (!c) return head + '<p class="facts">아직 없음. 필지정보통합조회에서 필지를 고르고 \'이 사업에 저장\'을 누르세요.</p></section>';
+    const ow = Object.entries(c.owners || {}).map((x) => x[0] + ' ' + x[1]).join(' · ');
+    return head + '<p class="bz-big">' + c.count + '필지<small>' + (c.area_ha != null ? c.area_ha + 'ha' : '') + '</small></p><dl class="bz-rows">' +
+      row('소유', ow) + row('필지', (c.names || []).join(', ') + (c.count > (c.names || []).length ? ' 외' : '')) + row('엑셀', c.xlsx) + row('저장', c.at) + '</dl></section>';
+  }
+  function bidTile(b) {
+    const head = '<section class="bz-tile"><div class="bz-th"><h3>입찰</h3><a href="#/bids">입찰정보 열기 ›</a></div>';
+    if (!b) return head + '<p class="facts">아직 없음. 입찰정보에서 공고 옆 \'사업에 연결\'을 누르세요.</p></section>';
+    return head + '<p class="bz-big">' + (b.winner ? '낙찰' : '입찰') + '<small>' + esc(b.close ? '마감 ' + String(b.close).slice(0, 10) : '') + '</small></p><dl class="bz-rows">' +
+      row('공고번호', (b.no || '') + (b.ord ? '-' + b.ord : '')) + row('공고명', b.name) + row('공고기관', b.org) + row('추정가격', b.presmpt ? won(Number(b.presmpt)) : '') +
+      row('낙찰업체', b.winner) + row('낙찰금액', b.amount ? won(Number(b.amount)) + (b.rate ? ' (' + b.rate + '%)' : '') : '') + row('참가', b.participants ? b.participants + '곳' : '') + '</dl></section>';
+  }
+  function photoTile(ps) {
+    const head = '<section class="bz-tile"><div class="bz-th"><h3>준공사진</h3><a href="#/photos">준공사진 열기 ›</a></div>';
+    if (!ps) return head + '<p class="facts">아직 없음. 준공사진에서 현장을 고르고 \'이 사업에 연결\'을 누르세요.</p></section>';
+    return head + '<p class="bz-big" id="bzPhotoBig">…<small>' + esc(ps.name) + '</small></p><dl class="bz-rows" id="bzPhotoRows">' + row('현장', ps.name) + row('연도', ps.year) + '</dl></section>';
+  }
+  async function livePhoto(ps) {  // 준공사진 서버에서 지금 장수 (연결 안 됐으면 그대로)
+    const big = $('#bzPhotoBig'); if (!ps || !big) return;
+    try {
+      const r = await fx().api('/api/photo/sites' + (ps.year ? '?year=' + ps.year : ''));
+      const st = (r.sites || []).find((x) => x.id === ps.id);
+      if (!st) { big.innerHTML = '-<small>준공사진 서버에서 현장을 못 찾음</small>'; return; }
+      const n = (st.before || 0) + (st.during || 0) + (st.after || 0);
+      big.innerHTML = n + '장<small>전 ' + (st.before || 0) + ' · 중 ' + (st.during || 0) + ' · 후 ' + (st.after || 0) + '</small>';
+      $('#bzPhotoRows').insertAdjacentHTML('beforeend', row('마지막 사진', st.last_taken ? String(st.last_taken).slice(0, 16).replace('T', ' ') : ''));
+    } catch (e) { big.innerHTML = '-<small>준공사진 서버 연결 안 됨</small>'; }
+  }
+
   // --- 다른 기능에서 '이 사업에 저장' ---
   function guessYear(name) { const m = String(name || '').match(/20\d\d/); return m ? Number(m[0]) : new Date().getFullYear(); }
   async function saveTo(o) {
@@ -172,7 +204,7 @@
     if (last && !cands.some((c) => c.id === last.id)) cands.push(Object.assign({ last: true }, last));
     const opt = (c, i) => '<label class="bs-opt"><input type="radio" name="bsP" value="' + esc(c.id) + '"' + (i === 0 ? ' checked' : '') + '><span><b>' + esc(c.name) + '</b> <span class="facts">' + esc(c.year || '') +
       (c.score != null ? ' · 이름 ' + Math.round(c.score * 100) + '% 비슷' : '') + (c.last ? ' · 지난번 저장한 사업' : '') + '</span></span></label>';
-    d.innerHTML = '<form method="dialog" id="bsForm"><h2>이 사업에 저장 (회사 NAS)</h2><p class="facts">' + esc(o.what || '결과 파일') + '을(를) 사업 폴더에 올리고, 사업 화면에 요약을 남깁니다. 같은 이름 파일은 새것으로 바뀝니다(예전 것은 NAS 휴지통).</p>' +
+    d.innerHTML = '<form method="dialog" id="bsForm"><h2>' + (o.link ? '사업에 연결 (회사 NAS)' : '이 사업에 저장 (회사 NAS)') + '</h2><p class="facts">' + (o.link ? esc(o.what) + '을(를) 고른 사업에 연결합니다. 사업 화면에 보입니다.' : esc(o.what || '결과 파일') + '을(를) 사업 폴더에 올리고, 사업 화면에 요약을 남깁니다. 같은 이름 파일은 새것으로 바뀝니다(예전 것은 NAS 휴지통).') + '</p>' +
       '<div class="bs-list">' + cands.map(opt).join('') +
       '<label class="bs-opt"><input type="radio" name="bsP" value="__new"' + (cands.length ? '' : ' checked') + '><span><b>새 사업 만들기</b><span class="bs-new"><input id="bsName" maxlength="120" value="' + esc(name) + '" aria-label="사업명"><input id="bsYear" type="number" min="2000" max="2100" value="' + guessYear(name) + '" aria-label="연도"></span></span></label></div>' +
       '<p class="also" id="bsMsg" role="status" aria-live="polite"></p><div class="dialog-actions"><button class="ghost" type="button" id="bsClose">닫기</button><button class="primary narrow" type="submit" id="bsOk">저장</button></div></form>';
@@ -205,7 +237,7 @@
         msg.textContent = 'NAS 에 올리는 중';
         const r = await call('/api/biz/save', json('POST', Object.assign({ pid, source: o.source, id: o.id }, o.extra || {})));
         try { localStorage.setItem('fx.bizLast', JSON.stringify({ id: r.project.id, name: r.project.name, year: r.project.year })); } catch (x) { /* 무시 */ }
-        d.innerHTML = '<h2>저장했습니다</h2><p class="facts"><b>' + esc(r.project.name) + '</b> 사업 폴더에 ' + r.files.length + '개 파일</p><ul class="bs-files">' +
+        d.innerHTML = '<h2>' + (r.files.length ? '저장했습니다' : '연결했습니다') + '</h2><p class="facts"><b>' + esc(r.project.name) + '</b>' + (r.files.length ? ' 사업 폴더에 ' + r.files.length + '개 파일' : ' 사업에 연결') + '</p><ul class="bs-files">' +
           r.files.map((f) => '<li>' + esc(f.kind) + ' · ' + esc(f.name) + '</li>').join('') + '</ul>' +
           '<div class="dialog-actions"><button class="ghost" type="button" id="bsClose">닫기</button><a class="primary narrow" href="#/biz/' + esc(r.project.id) + '" id="bsGo">사업 화면 열기</a></div>';
         $('#bsClose').onclick = $('#bsGo').onclick = () => d.close();

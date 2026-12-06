@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import re
 import shutil
@@ -1027,6 +1028,9 @@ class BizSave(BaseModel):
     award_amount: int | None = None
     award_rate: float | None = None
     use: dict[str, float] = {}
+    parcels: list[dict] | None = None  # 필지정보통합조회에서 고른 필지
+    bid: dict | None = None            # 입찰정보 한 건 (파일 없이 연결만)
+    site: dict | None = None           # 준공사진 현장 (파일 없이 연결만)
 
 
 def _kind_for(p: Path) -> str:
@@ -1068,6 +1072,46 @@ def biz_collect(req: BizSave) -> tuple[list[tuple[Path, str]], dict, str]:
                               "margin_pct": round(res.get("margin_pct") or 0, 1), "parcels": len(book.parcels),
                               "work_ha": round(work / 10000, 2) if work else None, "site": book.site, "at": stamp}}
         return files, summary, "사업분석"
+    if req.source == "parcels":
+        from .parcelinfo import export_xlsx, xlsx_name
+        ps = req.parcels or []
+        if not ps:
+            raise HTTPException(400, "필지를 먼저 고르세요.")
+        tmp = HOME / "사업저장" / uuid.uuid4().hex[:10]
+        tmp.mkdir(parents=True, exist_ok=True)
+        x = tmp / xlsx_name(ps)
+        x.write_bytes(_parcel_call(export_xlsx, ps))
+        feats = [{"type": "Feature", "geometry": q.get("geometry"),
+                  "properties": {"이름": q.get("name"), "pnu": q.get("pnu"), "지목": q.get("jimok"),
+                                 "면적㎡": (q.get("area") or {}).get("m2"), "소유": (q.get("owner") or {}).get("kind")}}
+                 for q in ps if q.get("geometry")]
+        g = tmp / (x.stem + ".geojson")
+        g.write_text(json.dumps({"type": "FeatureCollection", "features": feats}, ensure_ascii=False), encoding="utf-8")
+        m2 = sum(((q.get("area") or {}).get("m2") or 0) for q in ps)
+        owners: dict[str, int] = {}
+        for q in ps:
+            k = (q.get("owner") or {}).get("kind") or "미확인"
+            owners[k] = owners.get(k, 0) + 1
+        summary = {"parcels": {"count": len(ps), "area_ha": round(m2 / 10000, 4) if m2 else None, "owners": owners,
+                               "names": [q.get("name") for q in ps[:3]], "xlsx": x.name, "at": stamp}}
+        return [(x, "필지"), (g, "필지")], summary, "필지정보통합조회"
+    if req.source == "bid":
+        b = req.bid or {}
+        if not b.get("bid_no"):
+            raise HTTPException(400, "공고번호가 없는 공고입니다.")
+        a = b.get("award") or {}
+        summary = {"bid_no": b.get("bid_no"), "bid": {
+            "no": b.get("bid_no"), "ord": b.get("bid_ord"), "name": b.get("name"), "org": b.get("org"),
+            "close": b.get("close"), "presmpt": b.get("presmpt"), "url": b.get("url"),
+            "winner": a.get("winner"), "amount": a.get("amount"), "rate": a.get("rate"),
+            "participants": a.get("participants"), "at": stamp}}
+        return [], summary, "입찰정보"
+    if req.source == "photo":
+        st = req.site or {}
+        if not st.get("id"):
+            raise HTTPException(400, "준공사진 현장을 먼저 고르세요.")
+        summary = {"photo_site": {"id": st.get("id"), "name": st.get("name"), "year": st.get("year"), "at": stamp}}
+        return [], summary, "준공사진"
     raise HTTPException(400, "알 수 없는 저장 종류")
 
 
@@ -1076,7 +1120,12 @@ def biz_save(req: BizSave):
     """사업분석·경계추출 결과를 NAS 사업에 저장 (같은 이름 파일은 새것으로 바꿈, 예전 것은 NAS 휴지통)"""
     from . import forest_server as fs
     files, summary, source = biz_collect(req)
-    saved = [_fs(fs.upload_path, req.pid, p, kind, source, True) for p, kind in files]
+    try:
+        saved = [_fs(fs.upload_path, req.pid, p, kind, source, True) for p, kind in files]
+    finally:
+        for p, _ in files:  # 이 저장을 위해 잠깐 만든 파일은 지움
+            if (HOME / "사업저장") in p.parents:
+                shutil.rmtree(p.parent, ignore_errors=True)
     for _ in range(3):  # 다른 PC 가 그 사이 고쳤으면 새로 읽어 다시
         cur = _fs(fs.get, req.pid)
         links = dict(cur.get("links") or {}, **summary)

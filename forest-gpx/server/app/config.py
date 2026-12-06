@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 NAME = "산림사업 서버"
 
 # NAS 공유 폴더: /<연도>/<사업명>/<종류>/파일
@@ -21,4 +21,4 @@ LOCK_MINUTES = 15
 TRASH_DIR = ".휴지통"
 
 STATUSES = ("입찰 준비", "진행 중", "준공")
-FILE_KINDS = ("설계서", "경계", "보고서", "사진", "도면", "기타")
+FILE_KINDS = ("설계서", "경계", "필지", "보고서", "사진", "도면", "기타")

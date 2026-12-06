@@ -102,11 +102,14 @@
     const keys = Object.keys(sets).sort((a, b) => (a === '세트 없음') - (b === '세트 없음') || Number(a) - Number(b));
     const cell = (arr) => arr.length ? arr.map((p) => '<button class="thumb" type="button" data-photo="' + p.id + '"><img loading="lazy" alt="' + esc(p.stage_name + ' ' + (p.file_name || '')) + '" src="' + img(p.id, 's') + '"></button>').join('') : '<span class="state">없음</span>';
     let h = '<div class="sec-head"><h3>' + esc(s.name) + '</h3><span class="verdict pass">' + ps.length + '장</span></div>' +
-      '<div class="links" style="margin:0 0 12px;display:flex;gap:12px"><a href="/api/photo/sites/' + s.id + '/gpx?name=' + encodeURIComponent(s.name) + '" download>사진 위치 GPX 받기</a></div>';
+      '<div class="links" style="margin:0 0 12px;display:flex;gap:12px"><a href="/api/photo/sites/' + s.id + '/gpx?name=' + encodeURIComponent(s.name) + '" download>사진 위치 GPX 받기</a>' +
+      '<button class="linkish" type="button" id="phBiz">이 사업에 연결 (회사 NAS 사업)</button></div>';
     if (!ps.length) h += '<p class="also">아직 올라온 사진이 없습니다.</p>';
     else h += '<table class="btable phtable"><thead><tr><th>세트</th>' + STAGES.map((x) => '<th>' + x[1] + '</th>').join('') + '</tr></thead><tbody>' +
       keys.map((k) => '<tr><td class="nowrap">' + esc(k === '세트 없음' ? k : k + '세트') + '</td>' + STAGES.map((x) => '<td>' + cell(sets[k].filter((p) => p.stage === x[0])) + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
     $('#phContent').innerHTML = h;
+    $('#phBiz').addEventListener('click', () => window.FXBiz && window.FXBiz.saveTo({ name: s.name, source: 'photo', id: '-', link: true,
+      what: '준공사진 현장 \'' + s.name + '\'', extra: { site: { id: s.id, name: s.name, year: s.year || ST.year || null } } }));
     $('#phContent').querySelectorAll('button[data-photo]').forEach((b) => b.addEventListener('click', () => showPhoto(Number(b.dataset.photo))));
     const box = $('#phSiteBox');
     if (box) {

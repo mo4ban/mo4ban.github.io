@@ -379,11 +379,13 @@
       '<div class="pc-dxf"><label>범위<select id="pcRadius">' + RADII.map((r) => '<option value="' + r + '"' + (r === ST.radius ? ' selected' : '') + '>' + (r ? '반경 ' + (r >= 1000 ? r / 1000 + 'km' : r + 'm') : '선택 필지만') + '</option>').join('') + '</select></label>' +
       '<label>등고선<select id="pcContour">' + CONTOURS.map((c) => '<option value="' + c + '"' + (c === ST.contour ? ' selected' : '') + '>' + (c ? c + 'm 간격' : '넣지 않음') + '</option>').join('') + '</select></label></div>' +
       '<button class="primary pc-dxfbtn" type="button" id="pcDxf">DXF 내보내기</button>' +
-      '<button class="ghost pc-xlsx" type="button" id="pcXlsx">필지정보 엑셀 내려받기</button></div>';
+      '<button class="ghost pc-xlsx" type="button" id="pcXlsx">필지정보 엑셀 내려받기</button>' +
+      '<button class="ghost pc-xlsx" type="button" id="pcBiz">이 사업에 저장 (회사 NAS)</button></div>';
     $('#pcRadius').addEventListener('change', (e) => { ST.radius = +e.target.value; try { localStorage.setItem('fx.pcRadius', ST.radius); } catch (er) { /* 무시 */ } drawRadius(); });
     $('#pcContour').addEventListener('change', (e) => { ST.contour = +e.target.value; try { localStorage.setItem('fx.pcContour2', ST.contour); } catch (er) { /* 무시 */ } });
     $('#pcDxf').addEventListener('click', exportDxf);
     $('#pcXlsx').addEventListener('click', exportXlsx);
+    $('#pcBiz').addEventListener('click', saveBiz);
     drawRadius();
     box.querySelectorAll('tr[data-pnu]').forEach((tr) => tr.addEventListener('click', () => {
       const s = ST.sel.get(tr.dataset.pnu); ST.map.fitBounds(s.shape.getBounds(), { paddingTopLeft: [420, 40], maxZoom: 18 }); setCur(tr.dataset.pnu);
@@ -424,13 +426,26 @@
     a.href = URL.createObjectURL(blob); a.download = m ? decodeURIComponent(m[1]) : fallback; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     return r;
   }
+  async function selParcels(geom) {  // 고른 필지 정보 (자세한 정보가 다 올 때까지 기다림)
+    await Promise.all([...ST.sel.keys()].map(loadDetail));
+    await new Promise((res) => { const t = setInterval(() => { if (![...ST.sel.values()].some((x) => x.loading)) { clearInterval(t); res(); } }, 100); });
+    return [...ST.sel.values()].map(({ info: p }) => Object.assign({ name: shortName(p), pnu: p.pnu, addr: p.addr, zipcode: p.zipcode, jimok: p.jimok,
+      area: p.area, forest: p.forest, forest_fn: p.forest_fn, forest_fn_nodata: p.forest_fn_nodata, forest_fn_src: p.forest_fn_src, owner: p.owner, failed: p.failed },
+    geom ? { geometry: p.geometry } : {}));
+  }
+  async function saveBiz() {
+    const bt = $('#pcBiz'); bt.disabled = true;
+    try {
+      const parcels = await selParcels(true);
+      const s = fx().state; const name = (s.design && s.design.book && s.design.book.project) || '';
+      if (window.FXBiz) window.FXBiz.saveTo({ name, source: 'parcels', id: '-', what: '선택한 ' + parcels.length + '필지 정보 엑셀과 필지 경계', extra: { parcels } });
+    } catch (e) { fx().toast(e.message); }
+    bt.disabled = false;
+  }
   async function exportXlsx() {
     const bt = $('#pcXlsx'); bt.disabled = true;
     try {
-      await Promise.all([...ST.sel.keys()].map(loadDetail));
-      await new Promise((res) => { const t = setInterval(() => { if (![...ST.sel.values()].some((x) => x.loading)) { clearInterval(t); res(); } }, 100); });
-      const parcels = [...ST.sel.values()].map(({ info: p }) => ({ name: shortName(p), pnu: p.pnu, addr: p.addr, zipcode: p.zipcode, jimok: p.jimok,
-        area: p.area, forest: p.forest, forest_fn: p.forest_fn, forest_fn_nodata: p.forest_fn_nodata, forest_fn_src: p.forest_fn_src, owner: p.owner, failed: p.failed }));
+      const parcels = await selParcels(false);
       await download('/api/parcel/xlsx', { parcels }, '필지정보.xlsx');
     } catch (e) { fx().toast(e.message); }
     bt.disabled = false;

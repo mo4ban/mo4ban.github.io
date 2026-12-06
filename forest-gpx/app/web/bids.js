@@ -113,9 +113,13 @@
           '<td class="nowrap num">' + dt(r.posted) + '</td><td class="nowrap num">' + dt(r.close) + '</td>' +
           '<td class="num">' + won(r.presmpt) + '</td>' +
           '<td>' + (a ? '<b>' + esc(a.winner || '-') + '</b><br><span class="num">' + won(a.amount) + '원 · ' + (a.rate != null ? a.rate + '%' : '-') + '</span>' + (a.participants ? '<br><span class="state">' + a.participants + '곳 참가</span>' : '') : '<span class="state">' + (closed(r.close) ? '결과 대기' : '입찰 중') + '</span>') + '</td>' +
-          '<td>' + (a && (a.amount || a.rate) ? '<button class="mini" type="button" data-send="' + i + '">사업분석</button>' : '') + '</td></tr>';
+          '<td class="nowrap">' + (a && (a.amount || a.rate) ? '<button class="mini" type="button" data-send="' + i + '">사업분석</button> ' : '') + (r.bid_no ? '<button class="mini" type="button" data-biz="' + i + '">사업에 연결</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table>';
     $('#bidContent').innerHTML = (ST.relaxNote ? '<p class="also"><b>' + esc(ST.relaxNote) + '</b></p>' : '') + h;
+    $('#bidContent').querySelectorAll('button[data-biz]').forEach((b) => b.addEventListener('click', () => {
+      const r = rows[Number(b.dataset.biz)];
+      if (window.FXBiz) window.FXBiz.saveTo({ name: r.name, source: 'bid', id: '-', link: true, what: '공고 ' + r.bid_no + (r.award ? ' 와 낙찰 결과' : ''), extra: { bid: r } });
+    }));
     $('#bidContent').querySelectorAll('button[data-send]').forEach((b) => b.addEventListener('click', () => {
       const r = rows[Number(b.dataset.send)];
       fx().setAward(Object.assign({}, r.award, { name: r.name }));
