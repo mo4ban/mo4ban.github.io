@@ -564,3 +564,9 @@ def delete_file(pid: str, fid: int, user=Depends(current_user), d: Database = De
     _bump(d, pid, user)
     audit(d, user, "파일 지움", pid, f"{f['kind']}/{f['name']}")
     return {"ok": True}
+
+
+# ---- 근로자 GPS (gps.py) ----
+from . import gps  # noqa: E402  (위의 로그인 함수를 씀)
+
+app.include_router(gps.router)

@@ -1,0 +1,217 @@
+package kr.forestsuite.gps
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.location.Location
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * 작업 중 위치 기록 (상단 알림이 떠 있는 동안만).
+ * 좌표는 폰 DB 에 먼저 저장, 30분마다(또는 종료 때) 묶어서 서버로.
+ * 10시간이 지나면 자동 종료, 30분 전에 알림.
+ */
+class TrackingService : Service() {
+    private lateinit var fused: FusedLocationProviderClient
+    private val h = Handler(Looper.getMainLooper())
+    private var sid: String? = null
+    private var startedAt = 0L
+    private var warned = false
+
+    private val cb = object : LocationCallback() {
+        override fun onLocationResult(r: LocationResult) {
+            val id = sid ?: return
+            val st = Store.get(this@TrackingService)
+            for (l: Location in r.locations) st.addPoint(id, l)
+            lastFix = System.currentTimeMillis()
+        }
+    }
+
+    private val tick = object : Runnable {
+        override fun run() {
+            val now = System.currentTimeMillis()
+            if (now - startedAt >= Prefs.AUTO_STOP_MS) {
+                stopWork("자동 종료(10시간)")
+                notifyAutoStopped()
+                return
+            }
+            if (!warned && now - startedAt >= Prefs.AUTO_STOP_WARN_MS) {
+                warned = true
+                warnSoon()
+            }
+            if (now - lastSyncAt >= Prefs.SYNC_EVERY_MS) {
+                lastSyncAt = now
+                SyncWorker.now(this@TrackingService)
+            }
+            updateNotification()
+            h.postDelayed(this, 60_000)
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        fused = LocationServices.getFusedLocationProviderClient(this)
+        channels(this)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopWork("작업 종료")
+            return START_NOT_STICKY
+        }
+        val st = Store.get(this)
+        val open = st.openSession()
+        if (open == null) {
+            // 이어 갈 세션이 없으면 (화면에서 이미 종료) 그냥 끝
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        sid = open.uuid
+        startedAt = open.startedAt
+        warned = System.currentTimeMillis() - startedAt >= Prefs.AUTO_STOP_WARN_MS
+        val n = buildNotification(open.projectName)
+        if (Build.VERSION.SDK_INT >= 29) startForeground(NOTI_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        else startForeground(NOTI_ID, n)
+        running = true
+        requestUpdates()
+        h.removeCallbacks(tick)
+        h.post(tick)
+        return START_NOT_STICKY
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun requestUpdates() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            stopWork("위치 권한 없음")
+            return
+        }
+        val ms = Prefs(this).intervalSec * 1000L
+        val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, ms)
+            .setMinUpdateIntervalMillis(ms)
+            .setMaxUpdateDelayMillis(60_000)   // 화면 꺼져 있으면 1분씩 모아서 받음 (배터리)
+            .setWaitForAccurateLocation(false)
+            .build()
+        fused.removeLocationUpdates(cb)
+        fused.requestLocationUpdates(req, cb, Looper.getMainLooper())
+    }
+
+    private fun stopWork(reason: String) {
+        val id = sid
+        if (id != null) Store.get(this).endSession(id, System.currentTimeMillis(), reason)
+        else Store.get(this).openSession()?.let { Store.get(this).endSession(it.uuid, System.currentTimeMillis(), reason) }
+        sid = null
+        fused.removeLocationUpdates(cb)
+        h.removeCallbacks(tick)
+        running = false
+        SyncWorker.now(this)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        // 시스템이 서비스를 죽였으면 세션은 열린 채로 남김 → 화면에서 '기록이 끊겼습니다' 로 알려 줌
+        fused.removeLocationUpdates(cb)
+        h.removeCallbacks(tick)
+        running = false
+        super.onDestroy()
+    }
+
+    private fun openApp(): PendingIntent = PendingIntent.getActivity(
+        this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    private fun buildNotification(project: String): Notification {
+        val stop = PendingIntent.getService(
+            this, 1, Intent(this, TrackingService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val since = SimpleDateFormat("HH:mm", Locale.KOREA).format(Date(startedAt))
+        val st = Store.get(this).openSession()
+        val cnt = st?.points ?: 0
+        return NotificationCompat.Builder(this, CH_TRACK)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle("작업 기록 중 · ${project.ifEmpty { "사업 미지정" }}")
+            .setContentText("$since 부터 · 위치 ${cnt}개 저장됨")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openApp())
+            .addAction(0, "작업 종료", stop)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
+    }
+
+    private fun updateNotification() {
+        val s = Store.get(this).openSession() ?: return
+        getSystemService(NotificationManager::class.java).notify(NOTI_ID, buildNotification(s.projectName))
+    }
+
+    private fun warnSoon() = getSystemService(NotificationManager::class.java).notify(
+        NOTI_WARN, NotificationCompat.Builder(this, CH_ALERT).setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle("30분 뒤 작업 기록이 자동으로 끝납니다")
+            .setContentText("계속 일하면 끝난 뒤 앱에서 '작업 시작'을 다시 누르세요")
+            .setContentIntent(openApp()).setAutoCancel(true).build()
+    )
+
+    private fun notifyAutoStopped() = getSystemService(NotificationManager::class.java).notify(
+        NOTI_WARN, NotificationCompat.Builder(this, CH_ALERT).setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle("작업 기록을 자동으로 끝냈습니다 (10시간)")
+            .setContentText("계속 일하면 앱에서 '작업 시작'을 다시 누르세요")
+            .setContentIntent(openApp()).setAutoCancel(true).build()
+    )
+
+    companion object {
+        const val ACTION_STOP = "kr.forestsuite.gps.STOP"
+        const val CH_TRACK = "track"
+        const val CH_ALERT = "alert"
+        const val NOTI_ID = 1
+        const val NOTI_WARN = 2
+        @Volatile var running = false
+        @Volatile var lastFix = 0L
+        @Volatile private var lastSyncAt = 0L
+
+        fun channels(ctx: Context) {
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel(CH_TRACK, "작업 기록 중", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CH_ALERT, "작업 기록 알림", NotificationManager.IMPORTANCE_HIGH))
+        }
+
+        fun start(ctx: Context) {
+            lastSyncAt = System.currentTimeMillis()
+            ContextCompat.startForegroundService(ctx, Intent(ctx, TrackingService::class.java))
+        }
+
+        fun stop(ctx: Context) {
+            if (running) ctx.startService(Intent(ctx, TrackingService::class.java).setAction(ACTION_STOP))
+            else {
+                val st = Store.get(ctx)
+                st.openSession()?.let { st.endSession(it.uuid, System.currentTimeMillis(), "작업 종료") }
+                SyncWorker.now(ctx)
+            }
+        }
+    }
+}

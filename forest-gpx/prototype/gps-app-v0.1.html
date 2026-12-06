@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>근로자 GPS 앱 화면</title>
+<style>
+:root{--pine:#2E5A45;--paper:#EEF1EC;--sheet:#F7F9F5;--ink:#1F2A24;--ink2:#4C5A52;--rule:#C9D0C8;--red:#C7362C;--caution:#8A5E0E;--cbg:#F3EAD3}
+body{margin:0;background:#d9ddd6;font-family:"Noto Sans KR","Malgun Gothic",sans-serif;color:var(--ink)}
+h1{font-size:18px;margin:20px 24px 4px}.sub{margin:0 24px 16px;color:var(--ink2);font-size:13px}
+.row{display:flex;gap:22px;padding:0 24px 28px;align-items:flex-start}
+.cap{font-size:13px;font-weight:700;margin:0 0 6px;color:var(--ink2)}
+.phone{width:340px;border-radius:26px;background:#111;padding:10px}
+.scr{background:var(--paper);border-radius:18px;overflow:hidden;height:700px;position:relative}
+.sb{background:var(--pine);color:#fff;font-size:11px;padding:6px 14px;display:flex;justify-content:space-between}
+.in{padding:14px}
+.title{font-size:20px;font-weight:700;margin:2px 0 10px}
+.card{background:var(--sheet);border:1px solid var(--rule);border-radius:8px;padding:14px;margin-bottom:10px}
+.lbl{font-size:12px;color:var(--ink2);margin-top:10px}
+.fld{border-bottom:2px solid var(--pine);font-size:16px;padding:8px 2px;color:#888}
+.fld.v{color:var(--ink)}
+.big{height:56px;border-radius:6px;background:var(--pine);color:#fff;font-size:19px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:12px}
+.big.red{background:var(--red)}
+.line{height:42px;border-radius:6px;border:1px solid var(--rule);display:flex;align-items:center;justify-content:center;margin-top:10px;font-size:14px;background:var(--sheet)}
+.half{display:flex;gap:8px;margin-top:10px}.half div{flex:1;height:40px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:14px}
+.who{color:var(--ink2);font-size:13px;margin-bottom:10px}
+.sel{border-bottom:1px solid var(--rule);padding:10px 2px;font-size:15px;display:flex;justify-content:space-between}
+.state{font-size:19px;font-weight:700;margin-top:14px}.det{color:var(--ink2);font-size:13px;line-height:1.5}
+.ban{background:var(--cbg);border:1px solid var(--caution);border-radius:8px;padding:12px;margin-bottom:10px}
+.ok{color:var(--ink2);font-size:13px}.bad{color:var(--red);font-size:13px}
+.noti{background:#fff;border-radius:12px;margin:8px;padding:10px 12px;font-size:12px;box-shadow:0 2px 6px #0003}
+.noti b{font-size:13px}.noti .act{color:var(--pine);font-weight:700;margin-top:6px}
+</style></head><body>
+<h1>근로자 GPS 앱 「산림 작업기록」 (안드로이드)</h1>
+<p class="sub">실제 앱 화면 구성(activity_main.xml)을 그대로 옮긴 그림 · 글자 크기·버튼은 장갑 낀 손 기준으로 크게</p>
+<div class="row">
+ <div><p class="cap">① 처음: 폰 등록</p><div class="phone"><div class="scr"><div class="sb"><span>07:42</span><span>LTE ▮▮▮</span></div><div class="in">
+  <div class="title">산림 작업기록</div>
+  <div class="card"><b style="font-size:17px">이 폰 등록</b>
+   <div class="det" style="margin-top:4px">사무실에서 받은 서버 주소와 6자리 등록코드를 넣으세요. 등록코드는 한 번만 쓰입니다.</div>
+   <div class="lbl">서버 주소</div><div class="fld v">회사주소.myds.me:5444</div>
+   <div class="lbl">휴대폰 번호</div><div class="fld v">010-1234-5678</div>
+   <div class="lbl">등록코드 (6자리)</div><div class="fld v">386612</div>
+   <div class="big">등록</div></div>
+ </div></div></div></div>
+
+ <div><p class="cap">② 작업 중 (화면 + 상단 알림)</p><div class="phone"><div class="scr"><div class="sb"><span>10:15</span><span>📍 LTE ▮▮▮</span></div>
+  <div class="noti"><b>작업 기록 중 · 2026 화천 숲가꾸기</b><div>07:50 부터 · 위치 2,804개 저장됨</div><div class="act">작업 종료</div></div>
+  <div class="in" style="padding-top:4px">
+  <div class="who">김산림 님 · 회사주소.myds.me:5444</div>
+  <div class="card"><div class="lbl" style="margin-top:0">오늘 작업할 사업</div><div class="sel" style="color:#999"><span>2026 화천 숲가꾸기</span><span>▾</span></div>
+   <div class="state" style="color:var(--pine)">● 기록 중</div>
+   <div class="det">2026 화천 숲가꾸기<br>07:50 시작 · 위치 2,804개 · 마지막 10:15 · 정확도 6m</div>
+   <div class="big red">작업 종료</div></div>
+  <div class="card"><b>사무실로 보내기</b><div class="det" style="margin-top:4px">못 보낸 위치 312개 (폰에 안전하게 저장됨)<br>마지막 보냄 12/6 09:50<br>통신 안 됨 (나중에 다시 보냄)</div><div class="line">지금 보내기</div></div>
+ </div></div></div></div>
+
+ <div><p class="cap">③ 폰이 앱을 멈췄을 때</p><div class="phone"><div class="scr"><div class="sb"><span>13:05</span><span>LTE ▮▮▮</span></div><div class="in">
+  <div class="title">산림 작업기록</div>
+  <div class="who">김산림 님 · 회사주소.myds.me:5444</div>
+  <div class="ban"><b style="color:var(--caution)">기록이 끊겼습니다</b><div class="det" style="color:var(--ink);margin-top:4px">11:40 이후 기록이 없습니다 (폰이 앱을 멈췄을 수 있음). 계속 일하는 중이면 '이어서 기록'</div>
+   <div class="half"><div style="background:var(--pine);color:#fff">이어서 기록</div><div style="border:1px solid var(--rule);background:var(--sheet)">작업 종료</div></div></div>
+  <div class="card"><div class="state" style="margin-top:0;color:var(--caution)">기록 멈춤</div><div class="det">2026 화천 숲가꾸기<br>07:50 시작 · 위치 4,410개 · 마지막 11:40</div><div class="big red">작업 종료</div></div>
+  <div class="card"><b>폰 설정</b><div class="ok" style="margin-top:4px">✓ 위치 권한   ✓ 알림</div><div class="bad" style="margin-top:4px">✗ 배터리 절약 예외 필요 (안 하면 화면이 꺼졌을 때 기록이 끊길 수 있음)</div><div class="line">설정 고치기</div></div>
+ </div></div></div></div>
+</div></body></html>

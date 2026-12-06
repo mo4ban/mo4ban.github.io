@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="pine">#2E5A45</color>
+    <color name="paper">#EEF1EC</color>
+    <color name="sheet">#F7F9F5</color>
+    <color name="ink">#1F2A24</color>
+    <color name="ink2">#4C5A52</color>
+    <color name="rule">#C9D0C8</color>
+    <color name="red">#C7362C</color>
+    <color name="caution">#8A5E0E</color>
+    <color name="caution_bg">#F3EAD3</color>
+    <style name="Theme.ForestGps" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">@color/pine</item>
+        <item name="colorAccent">@color/pine</item>
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:statusBarColor">@color/pine</item>
+    </style>
+</resources>

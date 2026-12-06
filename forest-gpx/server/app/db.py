@@ -77,6 +77,75 @@ CREATE TABLE IF NOT EXISTS audit (
   target TEXT NOT NULL DEFAULT '',
   detail TEXT NOT NULL DEFAULT ''
 );
+-- ---- 근로자 GPS ----
+CREATE TABLE IF NOT EXISTS workers (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL UNIQUE,              -- 숫자만 (01012345678)
+  memo TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS enroll_codes (
+  worker_id INTEGER PRIMARY KEY REFERENCES workers(id),  -- 근로자마다 살아 있는 코드는 하나
+  code_hash TEXT NOT NULL,
+  expires_at REAL NOT NULL,
+  created_by INTEGER REFERENCES users(id),
+  created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS devices (
+  id INTEGER PRIMARY KEY,
+  worker_id INTEGER NOT NULL REFERENCES workers(id),
+  token_hash TEXT NOT NULL UNIQUE,
+  model TEXT NOT NULL DEFAULT '',
+  app_version TEXT NOT NULL DEFAULT '',
+  created_at REAL NOT NULL,
+  last_seen REAL NOT NULL,
+  revoked INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS assignments (
+  id INTEGER PRIMARY KEY,
+  worker_id INTEGER NOT NULL REFERENCES workers(id),
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  start_date TEXT NOT NULL DEFAULT '',     -- 비면 기간 제한 없음
+  end_date TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id),
+  created_at REAL NOT NULL,
+  UNIQUE(worker_id, project_id)
+);
+CREATE TABLE IF NOT EXISTS gps_sessions (
+  uuid TEXT PRIMARY KEY,                   -- 폰이 만든 번호 (같은 세션을 여러 번 보내도 하나)
+  worker_id INTEGER NOT NULL REFERENCES workers(id),
+  device_id INTEGER REFERENCES devices(id),
+  project_id TEXT REFERENCES projects(id),
+  started_at INTEGER NOT NULL,             -- UTC 밀리초
+  ended_at INTEGER,
+  end_reason TEXT NOT NULL DEFAULT '',     -- 사용자 종료 · 10시간 자동 종료 · 앱 강제 종료 …
+  app_version TEXT NOT NULL DEFAULT '',
+  points INTEGER NOT NULL DEFAULT 0,
+  first_t INTEGER, last_t INTEGER,         -- 받은 좌표의 처음·마지막 기록 시각
+  max_seq INTEGER NOT NULL DEFAULT -1,
+  received_at REAL                         -- 마지막으로 받은 때
+);
+CREATE INDEX IF NOT EXISTS gps_sessions_worker ON gps_sessions(worker_id, started_at);
+CREATE INDEX IF NOT EXISTS gps_sessions_project ON gps_sessions(project_id, started_at);
+CREATE TABLE IF NOT EXISTS gps_points (
+  session_uuid TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  t INTEGER NOT NULL,                      -- UTC 밀리초 (폰 GPS 시각)
+  lat REAL NOT NULL, lon REAL NOT NULL,
+  acc REAL,                                -- 수평 정확도 m (hdop 아님)
+  alt REAL, spd REAL, brg REAL,
+  prov TEXT,
+  PRIMARY KEY(session_uuid, seq)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS gps_batches (
+  batch_uuid TEXT PRIMARY KEY,
+  session_uuid TEXT NOT NULL,
+  first_seq INTEGER, last_seq INTEGER,
+  count INTEGER NOT NULL,
+  received_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
 

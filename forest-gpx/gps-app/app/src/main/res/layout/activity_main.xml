@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:padding="16dp">
+
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/app_name" android:textSize="22sp" android:textStyle="bold"
+        android:textColor="@color/ink" android:layout_marginBottom="12dp"/>
+
+    <!-- 처음: 폰 등록 -->
+    <LinearLayout android:id="@+id/enroll" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:background="@drawable/card" android:padding="16dp" android:visibility="gone">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="이 폰 등록" android:textSize="18sp" android:textStyle="bold" android:textColor="@color/ink"/>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+            android:text="사무실에서 받은 서버 주소와 6자리 등록코드를 넣으세요. 등록코드는 한 번만 쓰입니다."
+            android:textColor="@color/ink2"/>
+        <TextView style="@style/Lbl" android:text="서버 주소"/>
+        <EditText android:id="@+id/eServer" style="@style/Fld" android:hint="회사주소.myds.me:5444" android:inputType="textUri"/>
+        <TextView style="@style/Lbl" android:text="휴대폰 번호"/>
+        <EditText android:id="@+id/ePhone" style="@style/Fld" android:hint="010-0000-0000" android:inputType="phone"/>
+        <TextView style="@style/Lbl" android:text="등록코드 (6자리)"/>
+        <EditText android:id="@+id/eCode" style="@style/Fld" android:inputType="number" android:maxLength="6"/>
+        <TextView android:id="@+id/eMsg" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="@color/red" android:layout_marginTop="8dp"/>
+        <Button android:id="@+id/eGo" style="@style/BigBtn" android:text="등록"/>
+    </LinearLayout>
+
+    <!-- 등록 뒤: 작업 -->
+    <LinearLayout android:id="@+id/home" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:visibility="gone">
+
+        <TextView android:id="@+id/hWho" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="@color/ink2" android:layout_marginBottom="12dp"/>
+
+        <!-- 기록이 끊겼을 때 -->
+        <LinearLayout android:id="@+id/broken" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:background="@drawable/banner" android:padding="14dp"
+            android:layout_marginBottom="12dp" android:visibility="gone">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="기록이 끊겼습니다" android:textStyle="bold" android:textColor="@color/caution" android:textSize="16sp"/>
+            <TextView android:id="@+id/brokenTxt" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="@color/ink" android:layout_marginTop="4dp"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp">
+                <Button android:id="@+id/bResume" style="@style/HalfBtn" android:background="@drawable/btn_pine"
+                    android:textColor="#fff" android:text="이어서 기록"/>
+                <Space android:layout_width="8dp" android:layout_height="1dp"/>
+                <Button android:id="@+id/bEnd" style="@style/HalfBtn" android:background="@drawable/btn_line"
+                    android:textColor="@color/ink" android:text="작업 종료"/>
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:background="@drawable/card" android:padding="16dp">
+            <TextView style="@style/Lbl" android:layout_marginTop="0dp" android:text="오늘 작업할 사업"/>
+            <Spinner android:id="@+id/hProject" android:layout_width="match_parent" android:layout_height="48dp"/>
+            <TextView android:id="@+id/hProjNote" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="@color/ink2" android:textSize="13sp"/>
+
+            <TextView android:id="@+id/hState" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" android:textSize="20sp" android:textStyle="bold" android:textColor="@color/ink"/>
+            <TextView android:id="@+id/hDetail" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="@color/ink2"/>
+
+            <Button android:id="@+id/hToggle" style="@style/BigBtn" android:text="작업 시작"/>
+        </LinearLayout>
+
+        <!-- 보내기 상태는 기록 상태와 따로 -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp"
+            android:orientation="vertical" android:background="@drawable/card" android:padding="16dp">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="사무실로 보내기" android:textStyle="bold" android:textColor="@color/ink"/>
+            <TextView android:id="@+id/hSync" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="@color/ink2" android:layout_marginTop="4dp"/>
+            <Button android:id="@+id/hSend" style="@style/LineBtn" android:text="지금 보내기"/>
+        </LinearLayout>
+
+        <!-- 폰 설정 점검 -->
+        <LinearLayout android:id="@+id/checks" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:orientation="vertical" android:background="@drawable/card" android:padding="16dp">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="폰 설정" android:textStyle="bold" android:textColor="@color/ink"/>
+            <TextView android:id="@+id/cPerm" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"/>
+            <TextView android:id="@+id/cBatt" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"/>
+            <Button android:id="@+id/cFix" style="@style/LineBtn" android:text="설정 고치기"/>
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>
+</ScrollView>

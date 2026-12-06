@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 NAME = "산림사업 서버"
 
 # NAS 공유 폴더: /<연도>/<사업명>/<종류>/파일

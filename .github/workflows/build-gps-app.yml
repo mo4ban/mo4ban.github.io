@@ -1,0 +1,51 @@
+name: 근로자 GPS 앱 빌드
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "forest-gpx/gps-app/**"
+      - ".github/workflows/build-gps-app.yml"
+
+permissions:
+  contents: read  # 설치 파일은 Actions 결과물로만 (공개 릴리스 안 함)
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: forest-gpx/gps-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: 테스트
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug
+      - name: 출시 서명 키 (비밀값이 있을 때만)
+        env:
+          KS_B64: ${{ secrets.GPS_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/gps.jks"
+            echo "GPS_KEYSTORE=$RUNNER_TEMP/gps.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::GPS_KEYSTORE_B64 비밀값이 없어 디버그 서명으로 만듭니다 (기존 설치 위에 덮어 설치 안 될 수 있음)"
+          fi
+      - name: APK 만들기
+        env:
+          GPS_KEYSTORE_PASSWORD: ${{ secrets.GPS_KEYSTORE_PASSWORD }}
+          GPS_KEY_ALIAS: ${{ secrets.GPS_KEY_ALIAS }}
+          GPS_KEY_PASSWORD: ${{ secrets.GPS_KEY_PASSWORD }}
+        run: |
+          ./gradlew --no-daemon assembleRelease
+          V=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          mkdir -p out && cp app/build/outputs/apk/release/app-release.apk "out/산림작업기록-$V.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 산림작업기록-apk
+          path: forest-gpx/gps-app/out/*.apk
+          retention-days: 30
