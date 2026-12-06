@@ -405,6 +405,7 @@
         (rep['보고서'] ? '<a href="' + base + encodeURIComponent(rep['보고서']) + '" target="_blank" rel="noopener">점검 보고서 열기 (인쇄, PDF 저장)</a>' : '') +
         '<a href="/api/jobs/' + state.id + '/zip" download>GPX, DXF, 점검 보고서 한꺼번에 저장 (zip)</a></div>' +
         (rep['웨이포인트'] != null ? '<p class="also">지번 웨이포인트 ' + rep['웨이포인트'] + '개 포함</p>' : '') +
+        '<button class="ghost bz-save" type="button" id="bizSaveB">이 사업에 저장 (회사 NAS)</button>' +
         '<button class="ghost" type="button" id="rerun">다시 실행</button>';
     } else {
     }
@@ -416,6 +417,7 @@
     panel.querySelectorAll('.crs button').forEach((bt) => bt.addEventListener('click', () => runCheck(Number(bt.dataset.epsg))));
     $('#showMap').addEventListener('click', () => showMap(cands, crs.epsg));
     const rr = $('#rerun'); if (rr) rr.addEventListener('click', () => runCheck(crs.epsg));
+    const bzb = $('#bizSaveB'); if (bzb) bzb.addEventListener('click', () => window.FXBiz && window.FXBiz.saveTo({ name: rep['사업명'] || ($('#pname') || {}).value || '', source: 'boundary', id: state.id, what: 'GPX·DXF·점검 보고서' }));
     state.epsg = crs['확정'] ? crs.epsg : null;
     if (state.epsg) { state.mapEpsg = null; try { localStorage.setItem('fx.lastEpsg', String(state.epsg)); } catch (e) { /* 무시 */ } }
     if (!crs['확정']) showMap(cands, null);
@@ -921,7 +923,8 @@
       '<div class="links"><button class="ghost" type="button" id="savePreset">지금 값을 내 프리셋으로 저장</button><button class="ghost" type="button" id="defPreset">선택한 프리셋을 처음 값으로</button>' +
       ((P.user || {})[state.preset] ? '<button class="ghost" type="button" id="delPreset">선택한 내 프리셋 지우기</button>' : '') + '<button class="ghost" type="button" id="resetItems">항목별 값 지우기</button></div></section>';
     h += '<section class="sec"><div class="sec-head"><h3>예상수익</h3></div><p class="big num" id="profitBig"></p><p class="also" id="profitNote"></p>' +
-      '<button class="primary" type="button" id="exportX">낙찰 적용 원가계산서·설계내역서 엑셀로 저장</button></section>';
+      '<button class="primary" type="button" id="exportX">낙찰 적용 원가계산서·설계내역서 엑셀로 저장</button>' +
+      '<button class="ghost bz-save" type="button" id="bizSaveD">이 사업에 저장 (회사 NAS)</button></section>';
     apanel.innerHTML = h;
     const num = (v) => { const n = Number(String(v).replace(/[,\s원%]/g, '')); return v === '' || isNaN(n) ? null : n; };
     const ts = $('#tableSel');
@@ -961,6 +964,9 @@
     $('#defPreset').addEventListener('click', async () => { try { await call('/api/presets/default', state.preset); renderCostPanel(); toast('"' + state.preset + '"을(를) 처음 값으로 정했습니다.'); } catch (e) { toast(e.message); } });
     const dp = $('#delPreset'); if (dp) dp.addEventListener('click', async () => { try { const n = state.preset; await call('/api/presets/delete', n); state.preset = state.presets.default; state.use = Object.assign({}, state.fallback, presetUse(state.preset)); renderCost(); renderCostPanel(); toast('"' + n + '" 프리셋을 지웠습니다.'); } catch (e) { toast(e.message); } });
     $('#resetItems').addEventListener('click', () => { const keep = {}; KINDS.forEach((k) => { if (state.use[k] != null) keep[k] = state.use[k]; }); state.use = keep; renderCost(); updateSummary(); });
+    $('#bizSaveD').addEventListener('click', () => window.FXBiz && window.FXBiz.saveTo({
+      name: (state.design.book && state.design.book.project) || '', source: 'design', id: state.design.id, what: '설계서와 낙찰 적용 원가분석 엑셀',
+      extra: { award_amount: state.award.amount ? Math.round(state.award.amount) : null, award_rate: state.award.rate, use: state.use } }));
     $('#exportX').addEventListener('click', async () => {
       try {
         const r = await fetch('/api/design/' + state.design.id + '/export', { method: 'POST', headers: { 'Content-Type': 'application/json' },

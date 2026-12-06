@@ -342,10 +342,12 @@ def analyze_design(did: str, req: AnalyzeReq):
     return {**analyze(book, ratio, req.use, req.award_amount), "ratio_note": note}
 
 
-@app.post("/api/design/{did}/export")
-def export_design(did: str, req: AnalyzeReq):
+EXPORT_SUFFIX = "_낙찰적용_원가분석.xlsx"
+
+
+def _export_design(d: dict, req: AnalyzeReq) -> tuple[Path, dict]:
+    """낙찰 적용 원가분석 엑셀을 설계서 폴더에 만들고 (파일, 분석 결과)"""
     from .cost import analyze, award_ratio, export_xlsx
-    d = _design(did)
     book = d["book"]
     ratio, note = award_ratio(book, req.award_amount, req.award_rate)
     res = analyze(book, ratio, req.use, req.award_amount)
@@ -354,7 +356,12 @@ def export_design(did: str, req: AnalyzeReq):
         bill = _bill(d)
     except Exception:
         bill = None
-    out = export_xlsx(book, res, note, Path(d["folder"]) / f"{stem}_낙찰적용_원가분석.xlsx", bill=bill)
+    return export_xlsx(book, res, note, Path(d["folder"]) / f"{stem}{EXPORT_SUFFIX}", bill=bill), res
+
+
+@app.post("/api/design/{did}/export")
+def export_design(did: str, req: AnalyzeReq):
+    out, _ = _export_design(_design(did), req)
     return FileResponse(out, filename=out.name,
                         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
@@ -1011,6 +1018,77 @@ def biz_download(pid: str, fid: int, name: str = "파일"):
 def biz_delete_file(pid: str, fid: int):
     from . import forest_server as fs
     return _fs(fs.delete_file, pid, fid)
+
+
+class BizSave(BaseModel):
+    pid: str
+    source: str  # boundary(경계추출) | design(사업분석)
+    id: str      # 경계추출 작업 번호 또는 설계서 번호
+    award_amount: int | None = None
+    award_rate: float | None = None
+    use: dict[str, float] = {}
+
+
+def _kind_for(p: Path) -> str:
+    s = p.suffix.lower()
+    if s in (".gpx", ".dxf", ".dwg", ".kml", ".shp"):
+        return "경계"
+    if s in (".html", ".md", ".pdf"):
+        return "보고서"
+    if s in (".xlsx", ".xlsm", ".xls"):
+        return "설계서"
+    return "기타"
+
+
+def biz_collect(req: BizSave) -> tuple[list[tuple[Path, str]], dict, str]:
+    """저장할 파일 [(경로, 종류)], 사업 화면 요약(links 에 넣음), 만든 기능 이름"""
+    stamp = time.strftime("%Y-%m-%d %H:%M")
+    if req.source == "boundary":
+        j = JOBS.get(req.id) or _404()
+        out = Path(j["out"]) if j.get("out") else None
+        if out is None or not out.is_dir():
+            raise HTTPException(400, "먼저 점검을 실행하세요.")
+        files = [(p, _kind_for(p)) for p in sorted(out.iterdir()) if p.is_file()]
+        rep = j.get("report") or {}
+        b = rep.get("경계") or {}
+        summary = {"boundary": {"area": b.get("사업면적"), "zones": b.get("구역 수"), "gpx": rep.get("GPX"),
+                                "dxf": rep.get("DXF"), "drawing": j.get("file"), "at": stamp}}
+        return files, summary, "경계추출"
+    if req.source == "design":
+        d = _design(req.id)
+        book = d["book"]
+        folder = Path(d["folder"])
+        files = [(p, "설계서") for p in sorted(folder.iterdir())
+                 if p.is_file() and p.suffix.lower() in (".xlsx", ".xlsm", ".xls") and not p.name.endswith(EXPORT_SUFFIX)]
+        out, res = _export_design(d, AnalyzeReq(award_amount=req.award_amount, award_rate=req.award_rate, use=req.use))
+        files.append((out, "보고서"))
+        work = sum((p.work_m2 or 0) for p in book.parcels)
+        summary = {"design": {"project": book.project, "contract": book.contract, "total_project": book.total_project,
+                              "award_amount": req.award_amount, "contract_applied": round(res.get("contract_applied") or 0),
+                              "margin_pct": round(res.get("margin_pct") or 0, 1), "parcels": len(book.parcels),
+                              "work_ha": round(work / 10000, 2) if work else None, "site": book.site, "at": stamp}}
+        return files, summary, "사업분석"
+    raise HTTPException(400, "알 수 없는 저장 종류")
+
+
+@app.post("/api/biz/save")
+def biz_save(req: BizSave):
+    """사업분석·경계추출 결과를 NAS 사업에 저장 (같은 이름 파일은 새것으로 바꿈, 예전 것은 NAS 휴지통)"""
+    from . import forest_server as fs
+    files, summary, source = biz_collect(req)
+    saved = [_fs(fs.upload_path, req.pid, p, kind, source, True) for p, kind in files]
+    for _ in range(3):  # 다른 PC 가 그 사이 고쳤으면 새로 읽어 다시
+        cur = _fs(fs.get, req.pid)
+        links = dict(cur.get("links") or {}, **summary)
+        try:
+            proj = fs.update(req.pid, {"rev": cur["rev"], "links": links})
+            break
+        except fs.ServerError as e:
+            if e.status != 409:
+                raise HTTPException(e.status if 400 <= e.status < 600 else 502, str(e))
+    else:
+        raise HTTPException(409, "다른 PC 에서 계속 고치고 있어 요약을 저장하지 못했습니다. 파일은 저장됐습니다.")
+    return {"files": [{"name": f["name"], "kind": f["kind"]} for f in saved], "project": proj}
 
 
 # ---------- 설정 (브이월드 키는 이 PC 사용자 폴더에만 저장) ----------

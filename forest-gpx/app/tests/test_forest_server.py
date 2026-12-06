@@ -81,3 +81,51 @@ def test_wrong_server_is_refused(nas, fs, monkeypatch):
     with pytest.raises(fs.ServerError) as e:
         fs.login("nas.example.com:5443", "kim", "pw")
     assert "아닙니다" in str(e.value)
+
+
+def test_save_results_to_project(nas, fs, tmp_path, monkeypatch):
+    """경계추출·사업분석 결과를 '이 사업에 저장' → NAS 사업 폴더 + 사업 화면 요약"""
+    from types import SimpleNamespace
+    from fastapi.testclient import TestClient
+    from boundary_mark import server
+    url, tmp = nas
+    fs.login(url, "admin", "admin-pass-123")
+    p = fs.create({"name": "2026 조림사업 (저장 시험)", "year": 2026})
+    out = tmp_path / "job" / "결과"
+    out.mkdir(parents=True)
+    (out / "저장시험.gpx").write_text("<gpx/>")
+    (out / "저장시험.dxf").write_text("dxf")
+    (out / "저장시험_점검보고서.html").write_text("<html/>")
+    monkeypatch.setitem(server.JOBS, "j1", {"id": "j1", "file": "도면.dwg", "out": str(out),
+                                           "report": {"경계": {"사업면적": "8.3ha", "구역 수": 2}, "GPX": "저장시험.gpx", "DXF": "저장시험.dxf"}})
+    c = TestClient(server.app)
+    r = c.post("/api/biz/save", json={"pid": p["id"], "source": "boundary", "id": "j1"})
+    assert r.status_code == 200, r.text
+    assert sorted(f["kind"] for f in r.json()["files"]) == ["경계", "경계", "보고서"]
+    assert r.json()["project"]["links"]["boundary"]["area"] == "8.3ha"
+    assert (tmp / "files" / p["folder"] / "경계" / "저장시험.gpx").exists()
+    # 다시 저장해도 같은 이름은 바뀌기만 (늘어나지 않음)
+    assert c.post("/api/biz/save", json={"pid": p["id"], "source": "boundary", "id": "j1"}).status_code == 200
+    assert len(fs.files(p["id"])) == 3
+
+    # 사업분석: 설계서 원본 + 낙찰 적용 원가분석
+    dfol = tmp_path / "design"
+    dfol.mkdir()
+    (dfol / "설계서.xlsx").write_bytes(b"x")
+    book = SimpleNamespace(project="2026 조림사업", contract=123_400_000, total_project=None, site="철원군",
+                           parcels=[SimpleNamespace(work_m2=50000), SimpleNamespace(work_m2=30000)])
+    monkeypatch.setitem(server.DESIGNS, "d1", {"book": book, "folder": dfol, "file": "설계서.xlsx"})
+
+    def fake_export(d, req):
+        f = dfol / ("2026 조림사업" + server.EXPORT_SUFFIX)
+        f.write_bytes(b"y")
+        return f, {"contract_applied": 110_000_000, "margin_pct": 9.84}
+    monkeypatch.setattr(server, "_export_design", fake_export)
+    r = c.post("/api/biz/save", json={"pid": p["id"], "source": "design", "id": "d1", "award_amount": 110000000})
+    assert r.status_code == 200, r.text
+    links = r.json()["project"]["links"]
+    assert links["design"]["work_ha"] == 8.0 and links["design"]["margin_pct"] == 9.8
+    assert links["boundary"]["area"] == "8.3ha"  # 앞의 요약은 그대로
+    kinds = sorted((f["kind"], f["name"]) for f in fs.files(p["id"]))
+    assert ("설계서", "설계서.xlsx") in kinds and ("보고서", "2026 조림사업" + server.EXPORT_SUFFIX) in kinds
+    assert c.post("/api/biz/save", json={"pid": p["id"], "source": "boundary", "id": "없음"}).status_code == 404

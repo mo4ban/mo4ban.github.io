@@ -699,3 +699,19 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .bz-2 > * { min-width: 0; }
 .bz-2 .field input, .bz-2 .field select { width: 100%; }
 .bz-sim a { color: var(--cadastre); }
+.bz-th { display: flex; justify-content: space-between; align-items: baseline; }
+.bz-th a { font-size: 13px; color: var(--pine); text-decoration: none; font-weight: 500; }
+.bz-th a:hover { text-decoration: underline; }
+.bz-big { margin: 0 0 8px; font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bz-big small { margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--ink-2); }
+.bz-save { width: 100%; margin-top: 8px; }
+#bzSaveDlg { width: min(560px, calc(100vw - 32px)); }
+.bs-list { display: grid; gap: 6px; margin: 12px 0 4px; max-height: 50vh; overflow: auto; }
+.bs-opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--r-1); cursor: pointer; }
+.bs-opt:has(input:checked) { border-color: var(--pine); background: var(--pass-bg); }
+.bs-opt input[type=radio] { margin-top: 4px; accent-color: var(--pine); }
+.bs-opt > span { display: grid; gap: 6px; min-width: 0; flex: 1; }
+.bs-new { display: grid; grid-template-columns: 1fr 90px; gap: 6px; }
+.bs-new input { padding: 6px 8px; border: 1px solid var(--rule); border-radius: var(--r-1); background: var(--sheet); min-width: 0; }
+.bs-files { margin: 8px 0; padding-left: 18px; font-size: 13.5px; max-height: 40vh; overflow: auto; }
+.bz-rows dd { word-break: keep-all; overflow-wrap: anywhere; }
