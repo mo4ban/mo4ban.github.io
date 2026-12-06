@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - "forest-gpx/app/**"
+      - "forest-gpx/server/**"
       - ".github/workflows/build-boundary-mark.yml"
 
 permissions:
@@ -40,6 +41,9 @@ jobs:
 
       - name: 테스트
         run: python -m pytest -q tests
+
+      - name: NAS 산림사업 서버 테스트
+        run: python -m pytest -q ../server/tests
 
       - name: 나라장터 홈페이지 실제 검색 (참고용, 강원특별자치도 철원군 + 업종 1475)
         continue-on-error: true

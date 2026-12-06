@@ -18,6 +18,7 @@ import urllib.request
 from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
+from .paths import CONF
 
 HOME = "https://www.g2b.go.kr/"
 SEARCH = "https://www.g2b.go.kr/pn/pnp/pnpe/BidPbac/selectBidPbacScrollTypeList.do"
@@ -163,7 +164,7 @@ def _row(it: dict) -> dict:
 
 def _save_sample(it: dict) -> None:
     try:
-        d = Path.home() / ".boundary_mark"
+        d = CONF
         d.mkdir(parents=True, exist_ok=True)
         (d / "g2b_site_sample.json").write_text(json.dumps(it, ensure_ascii=False, indent=1), encoding="utf-8")
     except OSError:

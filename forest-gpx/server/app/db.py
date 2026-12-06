@@ -1,0 +1,174 @@
+"""SQLite 데이터베이스 (한 파일, WAL)"""
+import faulthandler
+import logging
+import sqlite3
+import sys
+import threading
+import time
+from contextlib import contextmanager
+
+from . import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  display_name TEXT NOT NULL,
+  pw_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'staff',      -- admin | staff
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tokens (
+  hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  device TEXT,
+  created_at REAL NOT NULL,
+  expires_at REAL NOT NULL,
+  last_used REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS login_fails (
+  username TEXT NOT NULL COLLATE NOCASE,
+  ip TEXT NOT NULL DEFAULT '',
+  at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY,                     -- UUID (PC·폰·서버가 같은 번호로 가리킴)
+  name TEXT NOT NULL,
+  norm TEXT NOT NULL,                      -- 비교용 이름 (띄어쓰기·괄호·기호 정리)
+  year INTEGER NOT NULL,
+  region TEXT NOT NULL DEFAULT '',
+  client TEXT NOT NULL DEFAULT '',         -- 발주처
+  start_date TEXT NOT NULL DEFAULT '',
+  end_date TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '진행 중',
+  memo TEXT NOT NULL DEFAULT '',
+  links TEXT NOT NULL DEFAULT '{}',        -- 입찰 공고번호·준공사진 현장 id 등 (JSON)
+  folder TEXT NOT NULL,                    -- <연도>/<사업명> (만들 때 정하고 바꾸지 않음)
+  created_by INTEGER REFERENCES users(id),
+  created_at REAL NOT NULL,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at REAL NOT NULL,
+  rev INTEGER NOT NULL,                    -- 변경 번호 (다른 PC 와 동시에 고칠 때 확인)
+  deleted INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(folder)
+);
+CREATE INDEX IF NOT EXISTS projects_rev ON projects(rev);
+CREATE INDEX IF NOT EXISTS projects_norm ON projects(norm);
+CREATE TABLE IF NOT EXISTS project_files (
+  id INTEGER PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,                      -- 사업 폴더 안 <종류>/<이름>
+  size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT '',         -- 만든 기능 (경계추출·사업분석 등)
+  uploaded_by INTEGER REFERENCES users(id),
+  device TEXT NOT NULL DEFAULT '',
+  created_at REAL NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(project_id, kind, name)
+);
+CREATE TABLE IF NOT EXISTS audit (
+  id INTEGER PRIMARY KEY,
+  at REAL NOT NULL,
+  user_id INTEGER,
+  action TEXT NOT NULL,
+  target TEXT NOT NULL DEFAULT '',
+  detail TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+"""
+
+
+class Database:
+    def __init__(self, path):
+        self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA busy_timeout=10000")
+        self.conn.execute("PRAGMA foreign_keys=ON")
+        self.conn.executescript(SCHEMA)
+        self._upgrade()
+        self.lock = threading.RLock()
+
+    def _upgrade(self):
+        """예전 버전 데이터베이스에 새 칸 추가 (지금은 없음)"""
+
+    @contextmanager
+    def _locked(self):
+        """잠금을 30초 안에 못 얻으면 멈춰 있지 않고 오류로 (원인을 로그에 남김)"""
+        if not self.lock.acquire(timeout=30):
+            logging.getLogger("forest.db").error(
+                "데이터베이스 잠금을 30초 동안 얻지 못함. 모든 작업 위치:")
+            faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
+            raise RuntimeError("서버가 바쁩니다 (데이터베이스 잠금)")
+        try:
+            yield
+        finally:
+            self.lock.release()
+
+    def q(self, sql, args=()):
+        with self._locked():
+            return [dict(r) for r in self.conn.execute(sql, args).fetchall()]
+
+    def one(self, sql, args=()):
+        rows = self.q(sql, args)
+        return rows[0] if rows else None
+
+    def x(self, sql, args=()):
+        with self._locked():
+            cur = self.conn.execute(sql, args)
+            return cur.lastrowid
+
+    def tx(self):
+        """여러 문장을 한 번에 (with db.tx(): ...)"""
+        return _Tx(self)
+
+    def next_rev(self):
+        """변경 번호 (PC·앱은 마지막으로 본 번호 이후만 받아 감)"""
+        with self._locked():
+            row = self.conn.execute("SELECT value FROM meta WHERE key='rev'").fetchone()
+            rev = (int(row[0]) if row else 0) + 1
+            self.conn.execute(
+                "INSERT INTO meta(key,value) VALUES('rev',?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (str(rev),),
+            )
+            return rev
+
+    def current_rev(self):
+        row = self.one("SELECT value FROM meta WHERE key='rev'")
+        return int(row["value"]) if row else 0
+
+
+class _Tx:
+    def __init__(self, db):
+        self.db = db
+
+    def __enter__(self):
+        self._cm = self.db._locked()
+        self._cm.__enter__()
+        try:
+            if self.db.conn.in_transaction:
+                # 앞의 작업이 끝나지 않은 채 남아 있으면 정리 (잠금이 영원히 안 풀리는 일 방지)
+                self.db.conn.execute("ROLLBACK")
+            self.db.conn.execute("BEGIN IMMEDIATE")
+        except BaseException:
+            self._cm.__exit__(None, None, None)  # 시작에 실패하면 잠금을 바로 풀어 줌
+            raise
+        return self.db
+
+    def __exit__(self, exc_type, *_):
+        try:
+            self.db.conn.execute("ROLLBACK" if exc_type else "COMMIT")
+        except Exception:
+            if self.db.conn.in_transaction:
+                self.db.conn.execute("ROLLBACK")
+            raise
+        finally:
+            self._cm.__exit__(None, None, None)
+
+
+def now():
+    return time.time()

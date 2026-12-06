@@ -16,10 +16,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from .paths import CONF
 
-CACHE = Path.home() / ".boundary_mark" / "tiles"
+CACHE = CONF / "tiles"
 CACHE_DAYS = 30
-GOOGLE_KEYFILE = Path.home() / ".boundary_mark" / "google.key"
+GOOGLE_KEYFILE = CONF / "google.key"
 VW_LAYERS = {"Base": "png", "Satellite": "jpeg", "Hybrid": "png", "gray": "png", "midnight": "png"}
 UA = "forest-suite/1.0"
 
@@ -263,7 +264,7 @@ def google_test() -> str:
 
 
 # ---------- 사용자 XYZ 배경지도 (QGIS 'XYZ Tiles' 와 같은 방식, 키 없음) ----------
-BASEMAP_FILE = Path.home() / ".boundary_mark" / "basemaps.json"
+BASEMAP_FILE = CONF / "basemaps.json"
 DEFAULT_XYZ = [
     {"name": "구글 위성 (XYZ)", "url": "https://mt{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}", "maxzoom": 21, "subdomains": "0123"},
     {"name": "구글 위성+지명 (XYZ)", "url": "https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}", "maxzoom": 21, "subdomains": "0123"},

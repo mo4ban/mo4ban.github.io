@@ -75,7 +75,7 @@ def test_awards_only_when_notice_service_not_approved(monkeypatch):
 
 def test_award_key_separate(tmp_path, monkeypatch):
     from boundary_mark import koneps
-    monkeypatch.setenv("HOME", str(tmp_path)); monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setattr(koneps, "CONF", tmp_path)
     monkeypatch.delenv("KONEPS_KEY", raising=False); monkeypatch.delenv("KONEPS_AWARD_KEY", raising=False)
     koneps.save_key("BIDKEY")
     assert koneps.load_award_key() == "BIDKEY" and not koneps.has_own_award_key()
@@ -88,7 +88,7 @@ def test_region_and_industry_filtered_on_pc(tmp_path, monkeypatch):
     from datetime import datetime
 
     from boundary_mark import koneps
-    monkeypatch.setenv("HOME", str(tmp_path)); monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setattr(koneps, "CONF", tmp_path)
     koneps._CACHE.clear()
     bids = [
         {"bidNtceNo": "A1", "bidNtceOrd": "000", "bidNtceNm": "동송 숲가꾸기", "ntceInsttNm": "강원특별자치도 철원군", "bidNtceDt": "2026-11-20"},
@@ -122,7 +122,7 @@ def test_cnstwk_industry_fallback_per_kind(tmp_path, monkeypatch):
     from datetime import datetime
 
     from boundary_mark import koneps
-    monkeypatch.setenv("HOME", str(tmp_path)); monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setattr(koneps, "CONF", tmp_path)
     koneps._CACHE.clear()
     servc = [{"bidNtceNo": f"S{i}", "bidNtceNm": "다른 지역 용역", "ntceInsttNm": "경상북도 봉화군"} for i in range(42)]
     cn = [{"bidNtceNo": "R26BK01874859", "bidNtceOrd": "000", "bidNtceNm": "2026년 산불예방숲가꾸기(신철원외 1개소)",
@@ -158,7 +158,7 @@ def test_too_long_window_error_07_is_split_not_old_api(tmp_path, monkeypatch):
     from datetime import datetime
 
     from boundary_mark import koneps
-    monkeypatch.setenv("HOME", str(tmp_path)); monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setattr(koneps, "CONF", tmp_path)
     koneps._CACHE.clear(); koneps.SPAN.update(limit=None)
     monkeypatch.setattr(koneps, "WINDOW_DAYS", 7)
     calls = []

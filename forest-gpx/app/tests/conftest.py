@@ -1,5 +1,9 @@
+import os
 import sys
 from pathlib import Path
+
+# 시험이 실제 사용자 폴더(~/경계목 → ~/산림사업 통합)를 옮기지 않게
+os.environ.setdefault("FOREST_NO_MIGRATE", "1")
 
 # 저장소 어디서 pytest 를 돌려도 boundary_mark 를 찾도록
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

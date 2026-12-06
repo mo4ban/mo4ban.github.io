@@ -26,10 +26,11 @@ from .areas import ha_trunc
 from .convert_dwg import convert
 from .extract import Drawing, looks_like_jibun, read_drawing, select
 from .pipeline import Job, run
+from .paths import CONF, DATA
 
 WEB = Path(getattr(__import__("sys"), "_MEIPASS", Path(__file__).resolve().parent.parent)) / "web"
-HOME = Path(os.environ.get("BOUNDARY_MARK_HOME", Path.home() / "경계목"))
-KEYFILE = Path.home() / ".boundary_mark" / "vworld.key"
+HOME = DATA
+KEYFILE = CONF / "vworld.key"
 
 app = FastAPI(title="산림사업 통합 프로그램")
 JOBS: dict[str, dict] = {}
@@ -413,7 +414,7 @@ def forestfn_import(file: UploadFile = File(...)):
     name = file.filename or "forestfn.zip"
     if Path(name).suffix.lower() not in (".zip", ".shp"):
         raise HTTPException(400, "브이월드에서 받은 산림기능구분도 zip 파일을 넣어 주세요.")
-    dst = Path.home() / ".boundary_mark" / ("forestfn_upload" + Path(name).suffix.lower())
+    dst = CONF / ("forestfn_upload" + Path(name).suffix.lower())
     dst.parent.mkdir(parents=True, exist_ok=True)
     with open(dst, "wb") as f:
         shutil.copyfileobj(file.file, f, 4 << 20)
@@ -457,7 +458,7 @@ def topo_import(files: list[UploadFile] = File(...)):
     import re as _re
 
     from .topo import TopoError, start_import
-    up = Path.home() / ".boundary_mark" / "topo_upload"
+    up = CONF / "topo_upload"
     up.mkdir(parents=True, exist_ok=True)
     paths = []
     for i, f in enumerate(files):
@@ -826,7 +827,7 @@ def batch_zip(ids: str):
     buf.seek(0)
     from urllib.parse import quote
     return StreamingResponse(buf, media_type="application/zip",
-                             headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote('경계목_일괄결과')}.zip"})
+                             headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote('경계추출_일괄결과')}.zip"})
 
 
 # ---------- 준공사진 (회사 NAS 준공사진 서버) ----------
@@ -902,6 +903,114 @@ def photo_gpx(site_id: int, name: str = "현장"):
     fn = re.sub(r'[\\/:*?"<>|]', "_", name) + "_준공사진위치.gpx"
     return Response(body, media_type="application/gpx+xml",
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fn)}"})
+
+
+# ---------- 사업 (NAS 산림사업 서버: 여러 PC 가 같은 사업 목록·파일) ----------
+def _fs(fn, *args, **kw):
+    from . import forest_server as fs
+    try:
+        return fn(*args, **kw)
+    except fs.ServerError as e:
+        code = e.status if 400 <= e.status < 600 else 502
+        raise HTTPException(code, dict(e.detail, message=str(e)) if e.detail else str(e))
+
+
+class BizLogin(BaseModel):
+    url: str
+    username: str
+    password: str
+
+
+@app.get("/api/biz/status")
+def biz_status():
+    from . import forest_server as fs
+    return fs.status()
+
+
+@app.post("/api/biz/login")
+def biz_login(req: BizLogin):
+    from . import forest_server as fs
+    return _fs(fs.login, req.url, req.username, req.password)
+
+
+@app.post("/api/biz/logout")
+def biz_logout():
+    from . import forest_server as fs
+    return _fs(fs.logout)
+
+
+@app.get("/api/biz/years")
+def biz_years():
+    from . import forest_server as fs
+    return _fs(fs.years)
+
+
+@app.get("/api/biz/projects")
+def biz_projects(year: int | None = None, status: str | None = None, q: str = ""):
+    from . import forest_server as fs
+    return _fs(fs.projects, year, status, q)
+
+
+@app.get("/api/biz/match")
+def biz_match(name: str, year: int | None = None):
+    from . import forest_server as fs
+    return {"items": _fs(fs.match, name, year)}
+
+
+@app.post("/api/biz/projects")
+def biz_create(body: dict):
+    from . import forest_server as fs
+    return _fs(fs.create, body)
+
+
+@app.get("/api/biz/projects/{pid}")
+def biz_get(pid: str):
+    from . import forest_server as fs
+    return _fs(fs.get, pid)
+
+
+@app.patch("/api/biz/projects/{pid}")
+def biz_update(pid: str, body: dict):
+    from . import forest_server as fs
+    return _fs(fs.update, pid, body)
+
+
+@app.delete("/api/biz/projects/{pid}")
+def biz_delete(pid: str):
+    from . import forest_server as fs
+    return _fs(fs.delete, pid)
+
+
+@app.get("/api/biz/projects/{pid}/files")
+def biz_files(pid: str):
+    from . import forest_server as fs
+    return _fs(fs.files, pid)
+
+
+@app.post("/api/biz/projects/{pid}/files")
+async def biz_upload(pid: str, files: list[UploadFile] = File(...), kind: str = "기타", source: str = "",
+                     replace: bool = False):
+    from . import forest_server as fs
+    out = []
+    for f in files:
+        data = await f.read()
+        out.append(_fs(fs.upload, pid, f.filename or "파일", data, kind, source, replace))
+    return {"files": out}
+
+
+@app.get("/api/biz/projects/{pid}/files/{fid}")
+def biz_download(pid: str, fid: int, name: str = "파일"):
+    from urllib.parse import quote
+    from . import forest_server as fs
+    data, _ = _fs(fs.download, pid, fid)
+    return Response(data, media_type="application/octet-stream",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+
+
+@app.delete("/api/biz/projects/{pid}/files/{fid}")
+def biz_delete_file(pid: str, fid: int):
+    from . import forest_server as fs
+    return _fs(fs.delete_file, pid, fid)
 
 
 # ---------- 설정 (브이월드 키는 이 PC 사용자 폴더에만 저장) ----------

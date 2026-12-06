@@ -14,11 +14,12 @@ import math
 from pathlib import Path
 
 from .designbook import DesignBook
+from .paths import CONF
 
 KIND_NAMES = {"material": "재료비", "labor": "노무비", "expense": "경비", "overhead": "일반관리비", "profit": "이윤"}
 # 처음 쓰는 기본 투입률(%) — 화면에서 바꾸고 저장해 쓴다
 DEFAULT_USE = {"material": 100.0, "labor": 100.0, "expense": 100.0, "overhead": 100.0, "profit": 0.0}
-PRESET_FILE = Path.home() / ".boundary_mark" / "presets.json"
+PRESET_FILE = CONF / "presets.json"
 ITEM_KINDS = ("material", "labor", "expense", "overhead", "profit")
 
 

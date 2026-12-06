@@ -114,7 +114,8 @@ try:
         page.screenshot(path="gui_check_drop.png")
 finally:
     proc.kill()
-    log = Path.home() / ".boundary_mark" / "오류기록.txt"
-    if log.exists():
-        print("오류기록:", log.read_text(encoding="utf-8"))
+    for log in (Path.home() / ".산림사업 통합" / "오류기록.txt",
+                Path.home() / ".boundary_mark" / "오류기록.txt"):
+        if log.exists():
+            print("오류기록:", log.read_text(encoding="utf-8"))
 sys.exit(0 if ok else 1)

@@ -17,6 +17,7 @@ from shapely.ops import transform as shp_transform
 from .cadastral_check import Parcel
 from .crs import transformer
 from .extract import normalize_jibun
+from .paths import CONF
 
 URL = "https://api.vworld.kr/req/data"
 LAYER = "LP_PA_CBND_BUBUN"
@@ -28,10 +29,10 @@ class VWorldError(RuntimeError):
 
 
 def load_key() -> tuple[str | None, str]:
-    """키: 환경변수 VWORLD_KEY → 사용자 폴더 ~/.boundary_mark/vworld.key (첫 줄 키, 둘째 줄 도메인)."""
+    """키: 환경변수 VWORLD_KEY → 사용자 폴더 ~/.산림사업 통합/vworld.key (첫 줄 키, 둘째 줄 도메인)."""
     key, domain = os.environ.get("VWORLD_KEY"), os.environ.get("VWORLD_DOMAIN", "")
     if not key:
-        f = os.path.join(os.path.expanduser("~"), ".boundary_mark", "vworld.key")
+        f = os.path.join(CONF, "vworld.key")
         if os.path.exists(f):
             lines = [l.strip() for l in open(f, encoding="utf-8").read().splitlines()]
             key = lines[0] if lines else None
@@ -140,7 +141,7 @@ def self_test(lon: float = 127.0, lat: float = 37.5) -> str:
     """키·네트워크 점검: 한 점 주변 필지 몇 개를 받아본다."""
     key, domain = load_key()
     if not key:
-        return "키 없음: 환경변수 VWORLD_KEY 또는 ~/.boundary_mark/vworld.key 에 키를 넣으세요."
+        return "키 없음: 환경변수 VWORLD_KEY 또는 ~/.산림사업 통합/vworld.key 에 키를 넣으세요."
     d = 0.001
     res = _get({"service": "data", "version": "2.0", "request": "GetFeature", "format": "json",
                 "errorformat": "json", "size": 5, "data": LAYER,

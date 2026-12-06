@@ -16,7 +16,11 @@ if __name__ == "__main__":
     except SystemExit:
         raise
     except Exception:
-        log = Path.home() / ".boundary_mark" / "오류기록.txt"
+        try:
+            from boundary_mark.paths import CONF
+        except Exception:
+            CONF = Path.home() / ".산림사업 통합"
+        log = CONF / "오류기록.txt"
         log.parent.mkdir(parents=True, exist_ok=True)
         log.write_text(traceback.format_exc(), encoding="utf-8")
         from boundary_mark.desktop import message

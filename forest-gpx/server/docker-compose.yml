@@ -1,0 +1,30 @@
+# 시놀로지 Container Manager > 프로젝트 > 생성 에서 이 파일을 사용
+services:
+  forest:
+    build: .
+    container_name: forest-server
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Seoul
+      - ADMIN_USER=admin
+    volumes:
+      # 사업 파일 공유 폴더 (탐색기로 봐도 /<연도>/<사업명>/<종류>/ 로 보임)
+      - /volume1/산림사업:/data/files
+      # 데이터베이스 (공유 폴더와 분리)
+      - /volume1/docker/forest/state:/data/state
+      # 서버 프로그램: 파일을 바꾸고 '재시작'만 하면 적용 (다시 빌드할 필요 없음)
+      - /volume1/docker/forest/app:/srv/app:ro
+    ports:
+      # NAS 안에서만 열림. 밖에서는 시놀로지 역방향 프록시(HTTPS 5444)로만 접속
+      - "127.0.0.1:8766:8000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+      - CHOWN
+      - FOWNER

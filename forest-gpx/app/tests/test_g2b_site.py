@@ -25,7 +25,7 @@ def test_regions():
 
 
 def test_search_parses_rows_and_pages(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path)); monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setattr(g2b_site, "CONF", tmp_path)
     sent = []
 
     def post(op, body):

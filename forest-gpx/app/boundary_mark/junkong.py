@@ -1,19 +1,17 @@
 """준공사진 서버(회사 NAS, junkong-photo/server) 연결.
 
-준공사진 앱(내부용)과 같은 서버·같은 직원 계정을 쓴다. 비밀번호는 저장하지 않고, 서버가 준 로그인 표(토큰)와
-서버 주소만 이 PC 사용자 폴더에 둔다. 통합 프로그램의 로컬 서버가 대신 요청하므로 브라우저 보안 제한(CORS)에 걸리지 않는다.
+준공사진 앱(내부용)과 같은 서버·같은 직원 계정을 쓴다. 연결 공용 부분은 nas.py.
 """
 from __future__ import annotations
 
-import json
-import os
 import re
-import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
-CONF = Path.home() / ".boundary_mark" / "junkong.json"
+from . import nas
+from .paths import CONF as _CONF
+
+CONF = _CONF / "junkong.json"
 STAGE = {"BEFORE": "작업 전", "DURING": "작업 중", "AFTER": "작업 후"}
 
 
@@ -24,26 +22,14 @@ class JunkongError(RuntimeError):
 
 
 def load() -> dict:
-    try:
-        return json.loads(CONF.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
+    return nas.load_conf(CONF)
 
 
 def _save(conf: dict) -> None:
-    CONF.parent.mkdir(parents=True, exist_ok=True)
-    CONF.write_text(json.dumps(conf, ensure_ascii=False, indent=2), encoding="utf-8")
-    try:
-        os.chmod(CONF, 0o600)
-    except OSError:
-        pass
+    nas.save_conf(CONF, conf)
 
 
-def normalize_url(url: str) -> str:
-    u = (url or "").strip().rstrip("/")
-    if u and not re.match(r"^https?://", u):
-        u = "https://" + u
-    return re.sub(r"/(admin|api)(/.*)?$", "", u)  # 관리자 화면 주소를 붙여 넣어도 서버 주소로
+normalize_url = nas.normalize_url
 
 
 def _call(method: str, path: str, body: dict | None = None, raw: bool = False, conf: dict | None = None, url: str | None = None):
@@ -51,31 +37,19 @@ def _call(method: str, path: str, body: dict | None = None, raw: bool = False, c
     base = url or conf.get("url")
     if not base:
         raise JunkongError(400, "준공사진 서버 주소를 넣고 로그인하세요.")
-    data = json.dumps(body).encode() if body is not None else None
-    headers = {"Content-Type": "application/json"} if data is not None else {}
-    if conf.get("token") and url is None:
-        headers["Authorization"] = "Bearer " + conf["token"]
-    req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
+    token = conf.get("token") if url is None else None
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            payload = r.read()
-            return (payload, r.headers.get("Content-Type", "")) if raw else json.loads(payload or b"null")
-    except urllib.error.HTTPError as e:
-        try:
-            detail = json.loads(e.read()).get("detail")
-        except Exception:
-            detail = None
+        return nas.request(base, method, path, body=body, token=token, raw=raw)
+    except nas.HTTPFail as e:
         if e.code == 401 and url is None:
             conf.pop("token", None)
             _save(conf)
             raise JunkongError(401, "준공사진 서버 로그인이 끝났습니다. 다시 로그인하세요.")
         if e.code == 503:
-            raise JunkongError(503, detail or "서버가 미리보기를 만드는 중입니다. 잠시 뒤 다시 시도하세요.")
-        raise JunkongError(e.code, detail or f"준공사진 서버 응답 {e.code}")
-    except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
-        why = str(getattr(e, "reason", e))
-        hint = " 주소를 http:// 로 시작해 보세요." if base.startswith("https://") and "WRONG_VERSION_NUMBER" in why else ""
-        raise JunkongError(502, f"준공사진 서버에 연결하지 못했습니다 ({base}): {why}.{hint}")
+            raise JunkongError(503, e.detail or "서버가 미리보기를 만드는 중입니다. 잠시 뒤 다시 시도하세요.")
+        raise JunkongError(e.code, e.detail or f"준공사진 서버 응답 {e.code}")
+    except nas.ConnFail as e:
+        raise JunkongError(502, f"준공사진 서버에 연결하지 못했습니다 {e}")
 
 
 def status() -> dict:

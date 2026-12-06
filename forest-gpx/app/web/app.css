@@ -641,3 +641,61 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .pchip.ff { background: var(--pass-bg); color: var(--pass); }
 .ffbar { height: 6px; background: var(--paper-2); border-radius: 3px; overflow: hidden; margin: 4px 0 8px; }
 .ffbar i { display: block; height: 100%; width: 0; background: var(--pine); transition: width .3s; }
+
+/* ---------- 사업 (NAS 산림사업 서버) ---------- */
+.bz { max-width: 1320px; margin: 0 auto; padding: 24px 24px 48px; }
+.bz h1 { font-size: 24px; font-weight: 600; margin: 0; }
+.bz h3 { font-size: 14px; font-weight: 600; margin: 0 0 10px; color: var(--ink-2); }
+.bz a { color: inherit; }
+.linkish { background: none; border: 0; padding: 0; color: var(--cadastre); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; font-size: inherit; }
+.bz-login { max-width: 420px; margin: 48px auto; }
+.bz-login h1 { margin-bottom: 8px; }
+.bz-login .facts { margin-bottom: 20px; }
+.bz-head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.bz-tools { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.bz-tools select, .bz-tools input, .bz select, .bz-2 input, #bzDialog textarea, #bzDialog select {
+  padding: 8px 10px; border: 1px solid var(--rule); border-radius: var(--r-1); background: var(--sheet); color: var(--ink); font: inherit; font-size: 14px; }
+.bz-tools input[type=search] { width: 240px; }
+#bzDialog { width: min(560px, calc(100vw - 32px)); }
+#bzDialog textarea { width: 100%; resize: vertical; }
+.bz-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.bz-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; }
+.bz-empty { grid-column: 1 / -1; padding: 32px; text-align: center; border: 1px dashed var(--rule); border-radius: var(--r-2); }
+.bz-card { display: grid; gap: 6px; padding: 16px 18px; border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--sheet); text-decoration: none; transition: border-color .15s var(--ease-out); }
+.bz-card:hover { border-color: var(--pine); }
+.bz-card-t { display: flex; align-items: flex-start; gap: 8px; justify-content: space-between; }
+.bz-card-t b { font-size: 16.5px; font-weight: 600; line-height: 1.4; }
+.bz-pill { flex: none; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 500; background: var(--pass-bg); color: var(--pass); white-space: nowrap; }
+.bz-pill[data-s="입찰 준비"] { background: var(--cadastre-fill); color: var(--cadastre); outline: 1px solid color-mix(in srgb, var(--cadastre) 30%, transparent); }
+.bz-pill[data-s="준공"] { background: var(--paper-2); color: var(--ink-2); }
+.bz-kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 0; padding-top: 10px; border-top: 1px solid var(--grid); }
+.bz-kv dt { font-size: 12px; color: var(--ink-2); }
+.bz-kv dd { margin: 0; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bz-conn { margin-top: 24px; }
+.bz-dhead { display: flex; gap: 16px; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; margin-bottom: 20px; }
+.bz-dhead h1 { margin: 2px 0; }
+.bz-acts { display: flex; gap: 8px; align-items: center; }
+.bz-acts .bz-pill { padding: 6px 12px; font-size: 13px; }
+.bz-up { cursor: pointer; display: inline-flex; align-items: center; }
+.bz-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.bz-tile, .bz-files { padding: 16px 18px; border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--sheet); }
+.bz-rows { display: grid; gap: 4px; margin: 0; }
+.bz-rows div { display: grid; grid-template-columns: 96px 1fr; gap: 8px; font-size: 14px; }
+.bz-rows dt { color: var(--ink-2); }
+.bz-rows dd { margin: 0; font-weight: 500; }
+.bz-memo { margin: 10px 0 0; padding: 8px 10px; background: var(--paper); border-radius: var(--r-1); font-size: 13.5px; white-space: pre-wrap; }
+.bz-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.bz-chip { padding: 3px 9px; border: 1px solid var(--rule); border-radius: var(--r-1); font-size: 13px; }
+.bz-fhead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.bz-ftab { width: 100%; border-collapse: collapse; font-size: 14px; }
+.bz-ftab td { padding: 7px 8px; border-top: 1px solid var(--grid); }
+.bz-ftab td:first-child { font-weight: 500; word-break: break-all; }
+.bz-ftab td:nth-child(n+2) { color: var(--ink-2); white-space: nowrap; }
+.bz-ftab td:last-child { text-align: right; }
+.bz-del { margin-top: 20px; }
+.bz-sim { margin: 4px 0 8px; padding: 10px 12px; background: var(--caution-bg); color: var(--ink); border-radius: var(--r-1); font-size: 13.5px; }
+.bz-sim ul { margin: 6px 0; padding-left: 18px; }
+@media (max-width: 640px) { .bz-tools { margin-left: 0; } .bz-tools input[type=search] { width: 100%; } .bz-grid { grid-template-columns: 1fr; } }
+.bz-2 > * { min-width: 0; }
+.bz-2 .field input, .bz-2 .field select { width: 100%; }
+.bz-sim a { color: var(--cadastre); }

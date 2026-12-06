@@ -1,0 +1,148 @@
+"""NAS 산림사업 서버(forest-gpx/server) 연결 — 사무실 PC 여러 대가 같은 사업 목록·사업 파일을 씀.
+
+준공사진 서버와 같은 방식(nas.py). 로그인 표와 주소만 ~/.산림사업 통합/forest_server.json 에 둔다."""
+from __future__ import annotations
+
+import socket
+import urllib.parse
+from pathlib import Path
+
+from . import nas
+from .paths import CONF as _CONF
+
+CONF = _CONF / "forest_server.json"
+NAME = "산림사업 서버"
+
+
+class ServerError(RuntimeError):
+    def __init__(self, status: int, msg: str, detail=None):
+        super().__init__(msg)
+        self.status, self.detail = status, detail
+
+
+def load() -> dict:
+    return nas.load_conf(CONF)
+
+
+def _save(conf: dict) -> None:
+    nas.save_conf(CONF, conf)
+
+
+def _device() -> str:
+    try:
+        return "PC " + socket.gethostname()[:40]
+    except OSError:
+        return "PC"
+
+
+def _call(method: str, path: str, *, body=None, raw=False, data=None, ctype=None, conf=None, url=None, timeout=30):
+    conf = conf if conf is not None else load()
+    base = url or conf.get("url")
+    if not base:
+        raise ServerError(400, f"{NAME} 주소를 넣고 로그인하세요.")
+    token = conf.get("token") if url is None else None
+    try:
+        return nas.request(base, method, path, body=body, token=token, raw=raw, data=data, ctype=ctype,
+                           timeout=timeout)
+    except nas.HTTPFail as e:
+        if e.code == 401 and url is None:
+            conf.pop("token", None)
+            _save(conf)
+            raise ServerError(401, f"{NAME} 로그인이 끝났습니다. 다시 로그인하세요.")
+        d = e.detail
+        msg = d.get("message") if isinstance(d, dict) else d
+        raise ServerError(e.code, msg or f"{NAME} 응답 {e.code}", d if isinstance(d, dict) else None)
+    except nas.ConnFail as e:
+        raise ServerError(502, f"{NAME}에 연결하지 못했습니다 {e}")
+
+
+def status() -> dict:
+    c = load()
+    return {"url": c.get("url", ""), "logged_in": bool(c.get("token")), "user": c.get("user"),
+            "server_version": c.get("server_version")}
+
+
+def login(url: str, username: str, password: str) -> dict:
+    url = nas.normalize_url(url)
+    if not url:
+        raise ServerError(400, "서버 주소를 넣으세요. 예: https://회사주소.myds.me:5444")
+    health = _call("GET", "/api/health", url=url, conf={}) or {}
+    if health.get("name") != NAME:
+        raise ServerError(400, f"이 주소는 {NAME}가 아닙니다 (준공사진 서버 주소와 포트가 다릅니다. 예: …:5444)")
+    res = _call("POST", "/api/login", body={"username": username, "password": password, "device": _device()},
+                url=url, conf={})
+    _save({"url": url, "token": res["token"], "user": res.get("user"), "server_version": health.get("version")})
+    return status()
+
+
+def logout() -> dict:
+    c = load()
+    if c.get("token"):
+        try:
+            _call("POST", "/api/logout", body={}, conf=c)
+        except ServerError:
+            pass
+    c.pop("token", None)
+    c.pop("user", None)
+    _save(c)
+    return status()
+
+
+def _q(params: dict) -> str:
+    p = {k: v for k, v in params.items() if v not in (None, "")}
+    return ("?" + urllib.parse.urlencode(p)) if p else ""
+
+
+def _pid(pid: str) -> str:
+    return urllib.parse.quote(str(pid), safe="")
+
+
+def years() -> list:
+    return _call("GET", "/api/projects/years")
+
+
+def projects(year=None, status=None, q="") -> dict:
+    return _call("GET", "/api/projects" + _q({"year": year, "status": status, "q": q}))
+
+
+def match(name: str, year=None) -> list:
+    return _call("GET", "/api/projects/match" + _q({"name": name, "year": year}))["items"]
+
+
+def create(fields: dict) -> dict:
+    return _call("POST", "/api/projects", body=fields)
+
+
+def get(pid: str) -> dict:
+    return _call("GET", f"/api/projects/{_pid(pid)}")
+
+
+def update(pid: str, fields: dict) -> dict:
+    return _call("PATCH", f"/api/projects/{_pid(pid)}", body=fields)
+
+
+def delete(pid: str) -> dict:
+    return _call("DELETE", f"/api/projects/{_pid(pid)}")
+
+
+def files(pid: str) -> list:
+    return _call("GET", f"/api/projects/{_pid(pid)}/files")
+
+
+def upload(pid: str, filename: str, data: bytes, kind: str = "기타", source: str = "", replace: bool = False) -> dict:
+    body, ctype = nas.multipart({"kind": kind, "source": source, "device": _device(),
+                                 "replace": "true" if replace else "false"}, "file", filename, data)
+    return _call("POST", f"/api/projects/{_pid(pid)}/files", data=body, ctype=ctype, timeout=300)
+
+
+def upload_path(pid: str, path: Path, kind: str = "기타", source: str = "", replace: bool = False) -> dict:
+    path = Path(path)
+    return upload(pid, path.name, path.read_bytes(), kind, source, replace)
+
+
+def download(pid: str, fid: int) -> tuple[bytes, str]:
+    return _call("GET", f"/api/projects/{_pid(pid)}/files/{int(fid)}", raw=True, timeout=300)
+
+
+def delete_file(pid: str, fid: int) -> dict:
+    return _call("DELETE", f"/api/projects/{_pid(pid)}/files/{int(fid)}")

@@ -1,6 +1,6 @@
 """산림기능구분도(브이월드 공간정보 다운로드 TB_FGDI_CNMP, SHP)를 PC 에 넣어 두고 필지별 산림기능을 찾는다.
 
-- 넣기: zip(또는 shp) → ~/.boundary_mark/forestfn.sqlite (도형 WKB + R-tree 색인). 처음 한 번, 전국이면 몇 분.
+- 넣기: zip(또는 shp) → ~/.산림사업 통합/forestfn.sqlite (도형 WKB + R-tree 색인). 처음 한 번, 전국이면 몇 분.
 - 찾기: 필지 경계(경위도)를 파일 좌표계로 바꿔 색인으로 근처 구역만 꺼내 겹친 면적 비율을 낸다 (필지당 수 ms).
 - 갱신 확인: 브이월드 데이터 페이지의 날짜를 읽어 넣어 둔 파일 날짜와 비교 (PC 에서만 접속됨).
 """
@@ -17,8 +17,9 @@ import threading
 import urllib.request
 import zipfile
 from pathlib import Path
+from .paths import CONF
 
-DB = Path.home() / ".boundary_mark" / "forestfn.sqlite"
+DB = CONF / "forestfn.sqlite"
 PAGE = "https://www.vworld.kr/dtmk/dtmk_ntads_s002.do?dsId=30131"
 NAMES = ("목재생산림", "수원함양림", "산지재해방지림", "자연환경보전림", "산림휴양림", "생활환경보전림")
 ALIAS = {"산림재해방지": "산지재해방지림", "산림재해방지림": "산지재해방지림", "산지재해방지": "산지재해방지림"}

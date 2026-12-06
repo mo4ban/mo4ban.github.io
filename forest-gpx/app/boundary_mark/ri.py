@@ -9,6 +9,7 @@ import math
 import os
 import time
 from pathlib import Path
+from .paths import CONF
 
 LAYER = "LT_C_ADRI_INFO"
 CELL = 0.05          # 약 5km 칸
@@ -22,7 +23,7 @@ class RiError(RuntimeError):
 
 
 def _cache_dir() -> Path:
-    return Path(os.environ.get("RI_CACHE") or Path.home() / ".boundary_mark" / "ri")
+    return Path(os.environ.get("RI_CACHE") or CONF / "ri")
 
 
 def _name(props: dict) -> tuple[str, str]:

@@ -423,14 +423,15 @@
   }
 
   // ---------- 화면 이동 (홈 / 사업분석 / 경계추출 / 준공사진 / 입찰정보) ----------
-  const VIEWS = ['home', 'analysis', 'boundary', 'photos', 'bids', 'parcels'];
+  const VIEWS = ['home', 'biz', 'analysis', 'boundary', 'photos', 'bids', 'parcels'];
   function route() {
     const m = (location.hash.match(/^#\/(\w+)/) || [])[1];
     const v = VIEWS.includes(m) ? m : 'home';
     VIEWS.forEach((x) => show($('#view-' + x), x === v));
     document.querySelectorAll('.modnav a').forEach((a) => { if (a.dataset.mod === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-    document.title = ({ home: '산림사업 통합 프로그램', analysis: '사업분석', boundary: '경계추출', photos: '준공사진', bids: '입찰정보', parcels: '필지정보통합조회' })[v] + (v === 'home' ? '' : ' - 산림사업 통합');
+    document.title = ({ home: '산림사업 통합 프로그램', biz: '사업', analysis: '사업분석', boundary: '경계추출', photos: '준공사진', bids: '입찰정보', parcels: '필지정보통합조회' })[v] + (v === 'home' ? '' : ' - 산림사업 통합');
     if (v === 'analysis') openAnalysis();
+    if (v === 'biz' && window.FXBiz) window.FXBiz.open();
     if (v === 'photos' && window.FXPhotos) window.FXPhotos.open();
     if (v === 'bids' && window.FXBids) window.FXBids.open();
     if (v === 'parcels' && window.FXParcels) window.FXParcels.open();

@@ -1,6 +1,6 @@
 """수치지형도(국토지리정보원) 등고선·표고점을 PC 에 넣어 두고 쓴다.
 
-- 넣기: 국토정보플랫폼에서 받은 zip (도엽별 SHP zip 묶음, 또는 NGI/NDA) → ~/.boundary_mark/topo.sqlite
+- 넣기: 국토정보플랫폼에서 받은 zip (도엽별 SHP zip 묶음, 또는 NGI/NDA) → ~/.산림사업 통합/topo.sqlite
   · SHP: 도엽 zip 안의 N?L_F0010000(등고선: 구분·등고수치), N?P_F0020000(표고점: 수치). N1=1:1,000, N2=1:2,500, N3=1:5,000
   · NGI: 같은 레이어 코드("F0010000", "F0020000"), 속성은 .nda
   · 같은 도엽을 다시 넣으면 바꿔 넣는다. 여러 지역 zip 을 계속 더 넣을 수 있다.
@@ -19,8 +19,9 @@ import zipfile
 from pathlib import Path
 
 from .forestfn import _decode, _epsg_from_prj
+from .paths import CONF
 
-DB = Path.home() / ".boundary_mark" / "topo.sqlite"
+DB = CONF / "topo.sqlite"
 STORE = 5179
 PREFIX_SCALE = {"N1": 1000, "N2": 2500, "N3": 5000}
 STATE = {"building": False, "progress": 0.0, "message": "", "error": "", "added": 0}

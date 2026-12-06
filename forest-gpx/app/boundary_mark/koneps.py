@@ -1,6 +1,6 @@
 """나라장터 낙찰 결과 조회 (공공데이터포털 '조달청_나라장터 낙찰정보서비스').
 
-서비스키는 ~/.boundary_mark/koneps.key (첫 줄) 또는 환경변수 KONEPS_KEY.
+서비스키는 ~/.산림사업 통합/koneps.key (첫 줄) 또는 환경변수 KONEPS_KEY.
 공고번호로 공사·용역·물품 낙찰 현황을 차례로 찾아 낙찰금액·낙찰률·낙찰업체를 돌려준다.
 API 주소가 바뀌어도 쓸 수 있게 신·구 주소를 모두 시도한다.
 """
@@ -13,6 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass
+from .paths import CONF
 
 # 낙찰정보서비스: 2026-11 개편 뒤 주소·기능 이름 끝에 02 (입찰공고정보서비스와 같음). 옛 주소는 NO_OPENAPI 로 막힘 → 새 주소부터
 AWARD_APIS = [("https://apis.data.go.kr/1230000/as/ScsbidInfoService02", "02"),
@@ -56,7 +57,7 @@ def load_key() -> str | None:
     k = os.environ.get("KONEPS_KEY")
     if k:
         return k.strip()
-    f = os.path.join(os.path.expanduser("~"), ".boundary_mark", KEYFILE_NAME)
+    f = os.path.join(CONF, KEYFILE_NAME)
     if os.path.exists(f):
         lines = open(f, encoding="utf-8").read().split()
         return lines[0] if lines else None
@@ -64,7 +65,7 @@ def load_key() -> str | None:
 
 
 def save_key(key: str) -> None:
-    d = os.path.join(os.path.expanduser("~"), ".boundary_mark")
+    d = str(CONF)
     os.makedirs(d, exist_ok=True)
     p = os.path.join(d, KEYFILE_NAME)
     with open(p, "w", encoding="utf-8") as f:
@@ -83,7 +84,7 @@ def load_award_key() -> str | None:
     k = os.environ.get("KONEPS_AWARD_KEY")
     if k:
         return k.strip()
-    f = os.path.join(os.path.expanduser("~"), ".boundary_mark", AWARD_KEYFILE_NAME)
+    f = os.path.join(CONF, AWARD_KEYFILE_NAME)
     if os.path.exists(f):
         t = open(f, encoding="utf-8").read().split()
         if t:
@@ -92,7 +93,7 @@ def load_award_key() -> str | None:
 
 
 def has_own_award_key() -> bool:
-    return os.path.exists(os.path.join(os.path.expanduser("~"), ".boundary_mark", AWARD_KEYFILE_NAME))
+    return os.path.exists(os.path.join(CONF, AWARD_KEYFILE_NAME))
 
 
 def save_award_key(key: str) -> None:
@@ -342,7 +343,7 @@ def _save_sample(op: str, it: dict) -> None:
     """조달청 응답 모양을 나중에 확인할 수 있게 한 건만 남긴다 (키는 들어 있지 않음)."""
     try:
         import json
-        d = os.path.join(os.path.expanduser("~"), ".boundary_mark")
+        d = str(CONF)
         os.makedirs(d, exist_ok=True)
         f = os.path.join(d, "koneps_sample.json")
         cur = json.load(open(f, encoding="utf-8")) if os.path.exists(f) else {}
