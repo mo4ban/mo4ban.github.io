@@ -17,7 +17,7 @@ import webbrowser
 import zipfile
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -1051,6 +1051,32 @@ def biz_download(pid: str, fid: int, name: str = "파일"):
     data, _ = _fs(fs.download, pid, fid)
     return Response(data, media_type="application/octet-stream",
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+
+
+# ---------- 현장관리 (근로자·배정·동선 보기, 같은 산림사업 서버) ----------
+@app.get("/api/site/gpx")
+def site_gpx(request: Request):
+    from urllib.parse import quote
+    from . import forest_server as fs
+    params = dict(request.query_params)
+    data, fn = _fs(fs.gps_gpx, params)
+    name = params.get("name") or fn
+    name = re.sub(r'[\\/:*?"<>|]', "_", name)
+    return Response(data, media_type="application/gpx+xml",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+
+
+@app.api_route("/api/site/{path:path}", methods=["GET", "POST", "PATCH", "DELETE"])
+async def site_proxy(path: str, request: Request):
+    from . import forest_server as fs
+    body = None
+    if request.method in ("POST", "PATCH"):
+        raw = await request.body()
+        try:
+            body = json.loads(raw or b"{}")
+        except ValueError:
+            raise HTTPException(400, "JSON 형식이 아닙니다")
+    return _fs(fs.gps, request.method, path, dict(request.query_params), body)
 
 
 @app.delete("/api/biz/projects/{pid}/files/{fid}")

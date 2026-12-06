@@ -77,6 +77,7 @@ class WorkerPatch(BaseModel):
 WORKER_SQL = """
 SELECT w.*, (SELECT COUNT(*) FROM devices v WHERE v.worker_id=w.id AND v.revoked=0) AS devices,
        (SELECT MAX(v.last_seen) FROM devices v WHERE v.worker_id=w.id AND v.revoked=0) AS last_seen,
+       (SELECT v.model FROM devices v WHERE v.worker_id=w.id AND v.revoked=0 ORDER BY v.last_seen DESC LIMIT 1) AS device_model,
        (SELECT expires_at FROM enroll_codes c WHERE c.worker_id=w.id) AS code_expires
 FROM workers w
 """

@@ -1,0 +1,371 @@
+// 현장관리: 근로자(등록코드) · 배정 · 동선 보기 — NAS 산림사업 서버의 근로자 GPS 기록
+(function () {
+  'use strict';
+  const $ = (s, el) => (el || document).querySelector(s);
+  const fx = () => window.FX;
+  const esc = (s) => fx().esc(s == null ? '' : String(s));
+  const GAP_MS = 5 * 60 * 1000;          // 5분 넘게 비면 선을 끊음 (서버 GPX 와 같은 기준)
+  const LATE_MS = 45 * 60 * 1000;        // 기록 중인데 45분 넘게 못 받으면 '갱신 지연' (30분 묶음 + 여유)
+  const COLORS = ['#E8B931', '#4FB3E8', '#F07B55', '#9B7BE0', '#4CC38A', '#E86FB0', '#C9D04A', '#5C8DF0'];
+  const TABS = [['workers', '근로자'], ['assign', '배정'], ['track', '동선 보기']];
+  const ST = { conn: null, tab: 'track', workers: [], projects: [], day: '', pid: '', wid: '', only: null,
+    sessions: [], pts: {}, map: null, layer: null, timer: null, q: '', apid: '' };
+  try { ST.tab = localStorage.getItem('fx.siteTab') || 'track'; ST.pid = localStorage.getItem('fx.sitePid') || ''; } catch (e) { /* 무시 */ }
+
+  const today = () => { const d = new Date(Date.now() + 9 * 3600e3); return d.toISOString().slice(0, 10); };  // 한국 날짜
+  const hm = (ms) => ms ? new Date(ms).toTimeString().slice(0, 5) : '';
+  const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? '방금' : m < 60 ? m + '분 전' : m < 1440 ? Math.floor(m / 60) + '시간 ' + (m % 60) + '분 전' : Math.floor(m / 1440) + '일 전'; };
+  const phone = (p) => (p || '').replace(/^(\d{3})(\d{3,4})(\d{4})$/, '$1-$2-$3');
+  const root = () => $('#stMain');
+  const json = (method, data) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) });
+  async function call(path, opts) {
+    const fn = window.FXBiz && window.FXBiz.call;
+    return fn(path, opts);
+  }
+  function onErr(e) {
+    if (e.status === 401 || /로그인/.test(e.message)) { ST.conn = null; renderNoConn(e.message); } else fx().toast(e.message);
+  }
+
+  async function open() {
+    stopTimer();
+    try { ST.conn = await call('/api/biz/status'); } catch (e) { ST.conn = { logged_in: false }; }
+    if (!ST.conn.logged_in) return renderNoConn();
+    renderShell();
+    try {
+      const [ws, ps] = await Promise.all([call('/api/site/workers'), call('/api/biz/projects')]);
+      ST.workers = ws; ST.projects = (ps.items || []).filter((p) => p.status !== '준공' || p.year >= new Date().getFullYear() - 1);
+    } catch (e) { return onErr(e); }
+    if (!ST.projects.some((p) => p.id === ST.pid)) ST.pid = '';
+    tab(ST.tab);
+  }
+
+  function renderNoConn(msg) {
+    root().innerHTML = '<div class="bz-login"><h1>현장관리</h1><p class="facts">근로자 GPS 기록은 회사 NAS 의 <b>산림사업 서버</b>(0.2 이상)에 모입니다. ' +
+      '먼저 <b>사업</b> 메뉴에서 서버에 연결하세요.</p><p><a class="primary narrow" href="#/biz" style="display:inline-block;text-decoration:none;padding:10px 16px">사업 메뉴에서 연결</a></p>' +
+      '<p class="also" role="status">' + esc(msg || '') + '</p></div>';
+  }
+
+  function renderShell() {
+    root().innerHTML = '<div class="st"><nav class="st-side" aria-label="현장관리">' +
+      TABS.map(([k, n]) => '<button type="button" data-tab="' + k + '">' + n + '</button>').join('') +
+      '<a class="st-side-link" href="#/biz">사업 목록 ↗</a>' +
+      '<p class="st-conn">산림사업 서버 <b>연결됨</b><br>' + esc((ST.conn.url || '').replace(/^https?:\/\//, '')) +
+      (ST.conn.server_version ? ' · v' + esc(ST.conn.server_version) : '') + '</p></nav><section class="st-body" id="stBody"></section></div>';
+    root().querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => tab(b.dataset.tab)));
+  }
+
+  function tab(k) {
+    stopTimer();
+    ST.tab = k; try { localStorage.setItem('fx.siteTab', k); } catch (e) { /* 무시 */ }
+    root().querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === k ? 'page' : 'false'));
+    ST.map = null;
+    ({ workers: renderWorkers, assign: renderAssign, track: renderTrack })[k]();
+  }
+  async function reloadWorkers() { ST.workers = await call('/api/site/workers'); }
+
+  // ========================= 근로자 =========================
+  function wState(w) {
+    if (!w.active) return '<span class="st-chip off">사용 중지</span>';
+    if (w.devices) return '<span class="st-chip ok">등록됨</span> ' + esc(w.device_model || '');
+    if (w.code_expires) return '<span class="st-chip wait">코드 발급됨 (' + Math.max(1, Math.round((w.code_expires * 1000 - Date.now()) / 3600e3)) + '시간 남음)</span>';
+    return '<span class="st-chip none">폰 등록 전</span>';
+  }
+  function renderWorkers() {
+    const q = ST.q.trim(), qd = q.replace(/\D/g, '');
+    const rows = ST.workers.filter((w) => !q || w.name.includes(q) || (qd && w.phone.includes(qd)));
+    $('#stBody').innerHTML =
+      '<div class="st-bar"><label class="st-f">검색<input type="search" id="stQ" placeholder="이름·번호" value="' + esc(ST.q) + '"></label>' +
+      '<span class="facts">근로자 ' + ST.workers.filter((w) => w.active).length + '명</span>' +
+      '<button class="primary narrow" type="button" id="stAdd">+ 근로자 추가</button></div>' +
+      '<div class="st-tblwrap"><table class="st-tbl"><thead><tr><th>이름</th><th>휴대폰</th><th>폰 등록</th><th>배정 사업</th><th>마지막 연결</th><th></th></tr></thead><tbody>' +
+      (rows.length ? rows.map((w) => '<tr class="' + (w.active ? '' : 'st-off') + '"><td><b>' + esc(w.name) + '</b>' + (w.memo ? '<div class="facts">' + esc(w.memo) + '</div>' : '') + '</td>' +
+        '<td>' + esc(phone(w.phone)) + '</td><td>' + wState(w) + '</td>' +
+        '<td>' + (w.projects.length ? w.projects.map((p) => esc(p.name)).join('<br>') : '<span class="facts">없음</span>') + '</td>' +
+        '<td>' + (w.last_seen ? ago(w.last_seen * 1000) : '') + '</td>' +
+        '<td class="st-acts">' + (w.active
+          ? '<button class="ghost" data-code="' + w.id + '">' + (w.devices ? '새 등록코드' : '등록코드') + '</button>' +
+            (w.devices ? '<button class="ghost" data-cut="' + w.id + '">폰 연결 끊기</button>' : '') +
+            '<button class="ghost" data-edit="' + w.id + '">고치기</button>'
+          : '<button class="ghost" data-on="' + w.id + '">다시 사용</button>') + '</td></tr>').join('')
+        : '<tr><td colspan="6" class="st-empty">' + (q ? '찾는 근로자가 없습니다' : '근로자를 추가하면 등록코드가 나옵니다. 근로자는 폰 앱에 번호와 코드를 넣어 등록합니다.') + '</td></tr>') +
+      '</tbody></table></div>' +
+      '<p class="facts st-note">폰을 바꾸거나 잃어버리면 <b>폰 연결 끊기</b> → <b>새 등록코드</b>. 그만둔 사람은 <b>고치기 → 사용 중지</b> (기록은 남음).</p>';
+    const qi = $('#stQ');
+    qi.addEventListener('input', () => { ST.q = qi.value; const pos = qi.selectionStart; renderWorkers(); const n = $('#stQ'); n.focus(); n.setSelectionRange(pos, pos); });
+    $('#stAdd').addEventListener('click', () => editWorker(null));
+    $('#stBody').querySelectorAll('[data-code]').forEach((b) => b.addEventListener('click', () => issueCode(+b.dataset.code)));
+    $('#stBody').querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => editWorker(ST.workers.find((w) => w.id === +b.dataset.edit))));
+    $('#stBody').querySelectorAll('[data-cut]').forEach((b) => b.addEventListener('click', () => cutPhone(ST.workers.find((w) => w.id === +b.dataset.cut))));
+    $('#stBody').querySelectorAll('[data-on]').forEach((b) => b.addEventListener('click', async () => {
+      try { await call('/api/site/workers/' + b.dataset.on, json('PATCH', { active: true })); await reloadWorkers(); renderWorkers(); } catch (e) { onErr(e); }
+    }));
+  }
+
+  function dialog(html) {
+    const d = $('#stDialog');
+    d.innerHTML = html; d.showModal();
+    d.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => d.close()));
+    return d;
+  }
+
+  function editWorker(w) {
+    const d = dialog('<form method="dialog" id="stWF"><h2>' + (w ? '근로자 고치기' : '근로자 추가') + '</h2>' +
+      '<p class="facts">' + (w ? '' : '추가하면 바로 등록코드가 나옵니다.') + '</p>' +
+      '<label class="field">이름<input id="stWN" required maxlength="40" value="' + esc(w ? w.name : '') + '"></label>' +
+      '<label class="field">휴대폰 번호<input id="stWP" required inputmode="tel" placeholder="010-0000-0000" value="' + esc(w ? phone(w.phone) : '') + '"></label>' +
+      '<label class="field">메모 (선택)<input id="stWM" maxlength="500" value="' + esc(w ? w.memo : '') + '"></label>' +
+      '<p class="also" id="stWMsg" role="status"></p>' +
+      '<div class="st-dacts">' + (w ? '<button class="ghost st-danger" type="button" id="stWOff">사용 중지</button>' : '') +
+      '<span style="flex:1"></span><button class="ghost" type="button" data-close>취소</button><button class="primary narrow" type="submit">' + (w ? '저장' : '추가하고 등록코드 받기') + '</button></div></form>');
+    $('#stWF').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = { name: $('#stWN').value.trim(), phone: $('#stWP').value, memo: $('#stWM').value };
+      try {
+        if (w) await call('/api/site/workers/' + w.id, json('PATCH', body));
+        else { const r = await call('/api/site/workers', json('POST', body)); d.close(); await reloadWorkers(); renderWorkers(); return issueCode(r.id); }
+        d.close(); await reloadWorkers(); renderWorkers();
+      } catch (er) { $('#stWMsg').textContent = er.message; }
+    });
+    if (w) $('#stWOff').addEventListener('click', async () => {
+      if (!confirm(w.name + ' 님을 사용 중지할까요? 폰 연결이 바로 끊기고, 지난 기록은 남습니다.')) return;
+      try { await call('/api/site/workers/' + w.id, json('PATCH', { active: false })); d.close(); await reloadWorkers(); renderWorkers(); } catch (er) { $('#stWMsg').textContent = er.message; }
+    });
+  }
+
+  async function cutPhone(w) {
+    if (!confirm(w.name + ' 님 폰 연결을 끊을까요?\n그 폰은 더 보내지 못합니다. 아직 못 보낸 기록이 있으면 폰에 남습니다.\n새 폰은 새 등록코드로 등록합니다.')) return;
+    try { await call('/api/site/workers/' + w.id + '/disconnect', json('POST')); await reloadWorkers(); renderWorkers(); fx().toast('폰 연결을 끊었습니다'); } catch (e) { onErr(e); }
+  }
+
+  async function issueCode(wid) {
+    const w = ST.workers.find((x) => x.id === wid) || {};
+    if (w.devices && !confirm(w.name + ' 님은 이미 폰이 등록돼 있습니다. 새 폰용 등록코드를 만들까요? (지금 폰도 그대로 쓸 수 있습니다)')) return;
+    let r;
+    try { r = await call('/api/site/workers/' + wid + '/code', json('POST')); } catch (e) { return onErr(e); }
+    const host = (ST.conn.url || '').replace(/^https?:\/\//, '');
+    const until = new Date(r.expires_at * 1000);
+    const text = '[산림 작업기록 앱 등록]\n서버 주소: ' + host + '\n휴대폰 번호: ' + phone(r.phone) + '\n등록코드: ' + r.code +
+      '\n(' + (until.getMonth() + 1) + '/' + until.getDate() + ' ' + until.toTimeString().slice(0, 5) + '까지, 한 번만)';
+    dialog('<h2>' + esc(r.name) + ' 님 등록코드</h2><p class="facts">근로자 폰의 「산림 작업기록」 앱 처음 화면에 아래 세 가지를 넣습니다.</p>' +
+      '<div class="st-code">' + r.code.slice(0, 3) + ' ' + r.code.slice(3) + '</div>' +
+      '<dl class="bz-rows"><div><dt>서버 주소</dt><dd>' + esc(host) + '</dd></div><div><dt>휴대폰 번호</dt><dd>' + esc(phone(r.phone)) + '</dd></div>' +
+      '<div><dt>쓸 수 있는 때</dt><dd>' + (until.getMonth() + 1) + '/' + until.getDate() + ' ' + until.toTimeString().slice(0, 5) + '까지 · 한 번만 · 문자 비용 없음</dd></div></dl>' +
+      '<p class="facts" style="margin-top:12px">이 창을 닫으면 코드를 다시 볼 수 없습니다 (잊으면 새로 만들기).</p>' +
+      '<div class="st-dacts"><button class="ghost" type="button" id="stCopy">문자로 보낼 글 복사</button><span style="flex:1"></span><button class="primary narrow" type="button" data-close>닫기</button></div>');
+    $('#stCopy').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(text); fx().toast('복사했습니다. 문자·카카오톡에 붙여 넣으세요'); } catch (e) { prompt('아래 글을 복사하세요', text); }
+    });
+    $('#stDialog').addEventListener('close', async () => { await reloadWorkers().catch(() => {}); if (ST.tab === 'workers') renderWorkers(); }, { once: true });
+  }
+
+  // ========================= 배정 =========================
+  async function renderAssign() {
+    if (!ST.apid || !ST.projects.some((p) => p.id === ST.apid)) ST.apid = ST.pid || (ST.projects[0] || {}).id || '';
+    const counts = {};
+    ST.workers.forEach((w) => w.projects.forEach((p) => { counts[p.project_id] = (counts[p.project_id] || 0) + 1; }));
+    $('#stBody').innerHTML = '<div class="st-split"><div class="st-plist"><div class="st-ph"><b>사업 ' + ST.projects.length + '개</b><a href="#/biz" class="linkish">+ 새 사업</a></div>' +
+      (ST.projects.length ? ST.projects.map((p) => '<button type="button" class="st-pitem" data-p="' + esc(p.id) + '" aria-current="' + (p.id === ST.apid) + '"><b>' + esc(p.name) + '</b>' +
+        '<span class="facts">' + esc(p.status || '') + ' · 근로자 ' + (counts[p.id] || 0) + '명</span></button>').join('')
+        : '<p class="st-empty">사업이 없습니다. 사업 메뉴에서 먼저 만드세요.</p>') +
+      '</div><div class="st-pmain" id="stAsg"></div></div>';
+    $('#stBody').querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => { ST.apid = b.dataset.p; renderAssign(); }));
+    if (ST.apid) drawAssign();
+  }
+  async function drawAssign() {
+    const p = ST.projects.find((x) => x.id === ST.apid);
+    let rows;
+    try { rows = await call('/api/site/projects/' + encodeURIComponent(p.id) + '/assignments'); } catch (e) { return onErr(e); }
+    const have = new Set(rows.map((r) => r.worker_id));
+    const free = ST.workers.filter((w) => w.active && !have.has(w.id));
+    const t = today();
+    const on = (r) => (!r.start_date || r.start_date <= t) && (!r.end_date || r.end_date >= t);
+    $('#stAsg').innerHTML = '<h2 class="st-h">' + esc(p.name) + '</h2><p class="facts">배정된 근로자의 폰 앱에서 그 기간에 이 사업을 고를 수 있습니다. 기간을 비우면 계속.</p>' +
+      '<table class="st-tbl"><thead><tr><th>근로자</th><th>휴대폰</th><th>시작일</th><th>끝날</th><th>오늘</th><th></th></tr></thead><tbody>' +
+      (rows.length ? rows.map((r) => '<tr data-a="' + r.id + '" data-w="' + r.worker_id + '"><td><b>' + esc(r.name) + '</b>' + (r.active ? '' : ' <span class="st-chip off">중지</span>') + '</td><td>' + esc(phone(r.phone)) + '</td>' +
+        '<td><input type="date" class="st-d" data-k="start_date" value="' + esc(r.start_date) + '"></td><td><input type="date" class="st-d" data-k="end_date" value="' + esc(r.end_date) + '"></td>' +
+        '<td>' + (on(r) ? '<span class="st-chip ok">작업 가능</span>' : '<span class="st-chip none">기간 밖</span>') + '</td>' +
+        '<td class="st-acts"><button class="ghost" data-del="' + r.id + '">빼기</button></td></tr>').join('')
+        : '<tr><td colspan="6" class="st-empty">아직 배정된 근로자가 없습니다</td></tr>') +
+      '</tbody></table>' +
+      '<form class="st-addrow" id="stAF"><label class="st-f">근로자<select id="stAW" required><option value="">고르세요</option>' +
+      free.map((w) => '<option value="' + w.id + '">' + esc(w.name) + ' (' + esc(phone(w.phone)) + ')</option>').join('') + '</select></label>' +
+      '<label class="st-f">시작일<input type="date" id="stAS"></label><label class="st-f">끝날<input type="date" id="stAE"></label>' +
+      '<button class="primary narrow" type="submit">배정</button>' +
+      (free.length ? '' : '<span class="facts">배정할 근로자가 없습니다 — <button type="button" class="linkish" id="stToW">근로자 추가</button></span>') + '</form>';
+    const base = '/api/site/projects/' + encodeURIComponent(p.id) + '/assignments';
+    const save = async (wid, s, e) => { try { await call(base, json('POST', { worker_id: wid, start_date: s, end_date: e })); await reloadWorkers(); renderAssign(); } catch (er) { onErr(er); drawAssign(); } };
+    $('#stAF').addEventListener('submit', (e) => { e.preventDefault(); if ($('#stAW').value) save(+$('#stAW').value, $('#stAS').value, $('#stAE').value); });
+    const tw = $('#stToW'); if (tw) tw.addEventListener('click', () => tab('workers'));
+    $('#stAsg').querySelectorAll('tr[data-a]').forEach((tr) => tr.querySelectorAll('.st-d').forEach((inp) => inp.addEventListener('change', () => {
+      save(+tr.dataset.w, tr.querySelector('[data-k=start_date]').value, tr.querySelector('[data-k=end_date]').value);
+    })));
+    $('#stAsg').querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+      try { await call('/api/site/assignments/' + b.dataset.del, json('DELETE')); await reloadWorkers(); renderAssign(); } catch (e) { onErr(e); }
+    }));
+  }
+
+  // ========================= 동선 보기 =========================
+  function renderTrack() {
+    ST.day = ST.day || today();
+    $('#stBody').innerHTML = '<div class="st-bar">' +
+      '<label class="st-f">날짜<input type="date" id="stDay" value="' + ST.day + '" max="' + today() + '"></label>' +
+      '<label class="st-f">사업<select id="stPid"><option value="">전체 사업</option>' + ST.projects.map((p) => '<option value="' + esc(p.id) + '"' + (p.id === ST.pid ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select></label>' +
+      '<label class="st-f">근로자<select id="stWid"><option value="">전체</option>' + ST.workers.map((w) => '<option value="' + w.id + '"' + (String(w.id) === ST.wid ? ' selected' : '') + '>' + esc(w.name) + '</option>').join('') + '</select></label>' +
+      '<span class="facts" id="stUpd"></span>' +
+      '<button class="primary narrow" type="button" id="stGpx">GPX 받기</button></div>' +
+      '<div class="st-track"><div class="st-mapwrap"><div id="stMap" class="st-map"></div><div class="st-legend" id="stLeg"></div></div><aside class="st-list" id="stList"></aside></div>';
+    $('#stDay').addEventListener('change', (e) => { ST.day = e.target.value || today(); ST.only = null; loadTrack(true); });
+    $('#stPid').addEventListener('change', (e) => { ST.pid = e.target.value; try { localStorage.setItem('fx.sitePid', ST.pid); } catch (er) { /* 무시 */ } ST.only = null; loadTrack(true); });
+    $('#stWid').addEventListener('change', (e) => { ST.wid = e.target.value; ST.only = null; loadTrack(true); });
+    $('#stGpx').addEventListener('click', () => {
+      const wid = ST.wid || ST.only;
+      if (!wid) return fx().toast('GPX 는 근로자별로 받습니다. 근로자를 고르거나 목록에서 GPX 를 누르세요');
+      gpx(wid);
+    });
+    buildMap();
+    loadTrack(true);
+  }
+
+  async function buildMap() {
+    let S = {}; try { S = await fx().api('/api/settings'); } catch (e) { /* 무시 */ }
+    const el = $('#stMap'); if (!el) return;
+    const m = L.map(el, { zoomControl: false, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, maxZoom: 21, minZoom: 6, preferCanvas: true });
+    m.attributionControl.setPrefix(false);
+    L.control.zoom({ position: 'topright' }).addTo(m);
+    L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(m);
+    const ly = await fx().mapLayers(S);
+    let pick = null; try { pick = localStorage.getItem('fx.base'); } catch (e) { /* 무시 */ }
+    const name = ly.bases[pick] ? pick : (Object.keys(ly.bases).find((n) => /위성/.test(n)) || Object.keys(ly.bases)[0]);
+    ly.bases[name].addTo(m);
+    if (ly.hyb && /위성/.test(name)) ly.hyb.addTo(m);
+    m.setView([37.9, 127.6], 9);
+    ST.map = m; ST.layer = L.featureGroup().addTo(m);
+    if (window.ResizeObserver) new ResizeObserver(() => m.invalidateSize({ pan: false })).observe(el);
+    drawTrack(true);
+  }
+
+  async function loadTrack(fit) {
+    stopTimer();
+    const q = new URLSearchParams({ day: ST.day });
+    if (ST.pid) q.set('project_id', ST.pid);
+    if (ST.wid) q.set('worker_id', ST.wid);
+    try { ST.sessions = await call('/api/site/gps/sessions?' + q); } catch (e) { return onErr(e); }
+    // 좌표는 바뀐 세션만 다시 받음 (받은 개수가 같으면 그대로)
+    await Promise.all(ST.sessions.map(async (s) => {
+      const have = ST.pts[s.uuid];
+      if (have && have.n === s.points) return;
+      try { ST.pts[s.uuid] = { n: s.points, p: await call('/api/site/gps/sessions/' + encodeURIComponent(s.uuid) + '/points') }; } catch (e) { /* 다음에 */ }
+    }));
+    ST.assigned = ST.pid ? await call('/api/site/projects/' + encodeURIComponent(ST.pid) + '/assignments').catch(() => []) : [];
+    if (!$('#stList')) return;
+    const u = $('#stUpd'); if (u) u.textContent = (ST.day === today() ? '1분마다 새로 받음 · ' : '') + '받은 때 ' + new Date().toTimeString().slice(0, 5);
+    drawTrack(fit);
+    if (ST.day === today()) ST.timer = setTimeout(() => { if (ST.tab === 'track' && $('#stList') && location.hash.startsWith('#/site')) loadTrack(false); }, 60000);
+  }
+  function stopTimer() { clearTimeout(ST.timer); ST.timer = null; }
+
+  // 근로자별로 세션을 묶어 상태 계산
+  function byWorker() {
+    const map = new Map();
+    ST.sessions.forEach((s) => {
+      if (!map.has(s.worker_id)) map.set(s.worker_id, { id: s.worker_id, name: s.worker, ss: [] });
+      map.get(s.worker_id).ss.push(s);
+    });
+    const list = [...map.values()];
+    list.forEach((w, i) => {
+      w.color = COLORS[i % COLORS.length];
+      w.points = w.ss.reduce((a, s) => a + s.points, 0);
+      w.missing = w.ss.reduce((a, s) => a + (s.missing || 0), 0);
+      w.start = Math.min(...w.ss.map((s) => s.started_at));
+      w.last = Math.max(...w.ss.map((s) => s.last_t || s.started_at));
+      w.recv = Math.max(...w.ss.map((s) => (s.received_at || 0) * 1000));
+      w.open = w.ss.some((s) => !s.ended_at);
+      w.end = w.open ? null : Math.max(...w.ss.map((s) => s.ended_at));
+      w.reason = w.ss.map((s) => s.end_reason).filter(Boolean).pop() || '';
+      w.projects = [...new Set(w.ss.map((s) => s.project || '사업 미지정'))];
+      w.gaps = [];
+      w.accs = [];
+      w.ss.forEach((s) => {
+        const P = (ST.pts[s.uuid] || {}).p || [];
+        for (let k = 1; k < P.length; k++) if (P[k][0] - P[k - 1][0] > GAP_MS) w.gaps.push([P[k - 1][0], P[k][0]]);
+        P.forEach((p) => { if (p[3] != null) w.accs.push(p[3]); });
+      });
+      w.accs.sort((a, b) => a - b);
+      w.acc = w.accs.length ? Math.round(w.accs[w.accs.length >> 1]) : null;
+      w.late = w.open && ST.day === today() && Date.now() - w.recv > LATE_MS;
+    });
+    return list;
+  }
+
+  function drawTrack(fit) {
+    const ws = byWorker();
+    const L_ = ST.layer;
+    if (L_) {
+      L_.clearLayers();
+      ws.forEach((w) => {
+        if (ST.only && +ST.only !== w.id) return;
+        w.ss.forEach((s) => {
+          const P = (ST.pts[s.uuid] || {}).p || [];
+          let seg = [];
+          const flush = () => { if (seg.length > 1) L.polyline(seg, { color: '#0008', weight: 6, interactive: false }).addTo(L_); if (seg.length > 1) L.polyline(seg, { color: w.color, weight: 3.5 }).bindTooltip(w.name).addTo(L_); seg = []; };
+          for (let k = 0; k < P.length; k++) {
+            if (k && P[k][0] - P[k - 1][0] > GAP_MS) {
+              flush();
+              L.polyline([[P[k - 1][1], P[k - 1][2]], [P[k][1], P[k][2]]], { color: w.color, weight: 2, dashArray: '3 7', opacity: 0.9 })
+                .bindTooltip(w.name + ' 기록 공백 ' + hm(P[k - 1][0]) + '~' + hm(P[k][0])).addTo(L_);
+            }
+            seg.push([P[k][1], P[k][2]]);
+          }
+          flush();
+          if (P.length) {
+            const a = P[0], z = P[P.length - 1];
+            L.circleMarker([a[1], a[2]], { radius: 4, color: '#fff', weight: 1.5, fillColor: w.color, fillOpacity: 1 }).bindTooltip(w.name + ' 시작 ' + hm(a[0])).addTo(L_);
+            L.circleMarker([z[1], z[2]], { radius: 7, color: '#fff', weight: 2, fillColor: w.color, fillOpacity: 1 })
+              .bindTooltip(w.name + ' 마지막 ' + hm(z[0]) + (z[3] != null ? ' · 정확도 ' + Math.round(z[3]) + 'm' : ''), { permanent: ws.length <= 8, direction: 'right', className: 'st-tip' }).addTo(L_);
+          }
+        });
+      });
+      if (fit && L_.getLayers().length) { try { ST.map.fitBounds(L_.getBounds().pad(0.15), { maxZoom: 17 }); } catch (e) { /* 무시 */ } }
+    }
+    const leg = $('#stLeg');
+    if (leg) leg.innerHTML = ws.length ? ws.map((w) => '<span><i style="background:' + w.color + '"></i>' + esc(w.name) + '</span>').join('') + '<span class="facts">점선 = 기록 공백(5분 넘게 빔)</span>' : '';
+    renderList(ws);
+  }
+
+  function renderList(ws) {
+    const el = $('#stList'); if (!el) return;
+    const seen = new Set(ws.map((w) => w.id));
+    const t = ST.day;
+    const idle = (ST.pid ? (ST.assigned || []).filter((a) => a.active && (!a.start_date || a.start_date <= t) && (!a.end_date || a.end_date >= t)).map((a) => ({ id: a.worker_id, name: a.name })) : [])
+      .filter((a) => !seen.has(a.id) && (!ST.wid || String(a.id) === ST.wid));
+    const chip = (w) => w.late ? '<span class="st-chip wait">갱신 지연 ' + ago(w.recv).replace(' 전', '') + '</span>'
+      : w.open ? (ST.day === today() ? '<span class="st-chip ok">기록 중</span>' : '<span class="st-chip wait">종료 안 됨</span>')
+        : '<span class="st-chip none">작업 끝</span>';
+    el.innerHTML = '<div class="st-lh"><b>근로자 ' + (ws.length + idle.length) + '명</b><span class="facts">' + esc(t.slice(5)) + '</span></div>' +
+      ws.map((w) => '<div class="st-w' + (ST.only && +ST.only === w.id ? ' sel' : '') + '"><div class="st-wt"><span><i style="background:' + w.color + '"></i><b>' + esc(w.name) + '</b></span>' + chip(w) +
+        (w.gaps.length ? '<span class="st-chip bad">기록 공백 ' + w.gaps.length + '회</span>' : '') + '</div>' +
+        '<div class="facts">' + esc(w.projects.join(', ')) + '</div>' +
+        '<div class="st-wd">' + hm(w.start) + ' 시작 · 마지막 기록 ' + hm(w.last) + (w.recv ? ' · 서버 받음 ' + hm(w.recv) : '') + '</div>' +
+        '<div class="st-wd">위치 ' + w.points.toLocaleString() + '개' + (w.acc != null ? ' · 정확도 중앙값 ' + w.acc + 'm' : '') +
+        (w.missing ? ' · <b>아직 안 온 위치 ' + w.missing + '개</b>' : '') + '</div>' +
+        (w.gaps.length ? '<div class="st-wd">' + w.gaps.slice(0, 3).map((g) => hm(g[0]) + '~' + hm(g[1])).join(', ') + (w.gaps.length > 3 ? ' 외' : '') + ' 공백</div>' : '') +
+        (w.end ? '<div class="st-wd">' + hm(w.end) + ' ' + esc(w.reason || '작업 종료') + '</div>' : '') +
+        (w.late ? '<div class="st-wd st-warn">통신이 안 되는 곳일 수 있음 — 폰에 보관 중이면 연결될 때 들어옵니다</div>' : '') +
+        '<div class="st-wb"><button class="ghost" data-only="' + w.id + '">' + (ST.only && +ST.only === w.id ? '모두 보기' : '이 사람만 보기') + '</button><button class="ghost" data-gpx="' + w.id + '">GPX</button></div></div>').join('') +
+      idle.map((a) => '<div class="st-w idle"><div class="st-wt"><b>' + esc(a.name) + '</b><span class="facts">기록 없음</span></div><div class="st-wd">배정됨 · 작업 시작 안 함</div></div>').join('') +
+      (ws.length + idle.length ? '' : '<p class="st-empty">' + (t === today() ? '오늘' : t) + ' 기록이 없습니다.' + (ST.pid ? '' : '<br>사업을 고르면 배정된 사람 중 기록 없는 사람도 보입니다.') + '</p>');
+    el.querySelectorAll('[data-only]').forEach((b) => b.addEventListener('click', () => { ST.only = ST.only && +ST.only === +b.dataset.only ? null : +b.dataset.only; drawTrack(true); }));
+    el.querySelectorAll('[data-gpx]').forEach((b) => b.addEventListener('click', () => gpx(b.dataset.gpx)));
+  }
+
+  function gpx(wid) {
+    // 파일 이름: 날짜_사업명_근로자번호.gpx (이름·전화번호는 넣지 않음)
+    const p = ST.projects.find((x) => x.id === ST.pid);
+    const name = ST.day.replace(/-/g, '') + '_' + (p ? p.name : '전체사업') + '_' + wid + '.gpx';
+    const q = new URLSearchParams({ day: ST.day, worker_id: wid, name });
+    if (ST.pid) q.set('project_id', ST.pid);
+    const a = document.createElement('a'); a.href = '/api/site/gpx?' + q; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  window.FXSite = { open, stop: stopTimer };
+})();

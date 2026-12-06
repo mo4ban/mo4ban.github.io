@@ -146,3 +146,36 @@ def download(pid: str, fid: int) -> tuple[bytes, str]:
 
 def delete_file(pid: str, fid: int) -> dict:
     return _call("DELETE", f"/api/projects/{_pid(pid)}/files/{int(fid)}")
+
+
+# ---------- 현장관리 (근로자·배정·동선) : 화면이 부르는 서버 주소 중 허용된 것만 그대로 전달 ----------
+_GPS_PATHS = [
+    (r"workers", {"GET", "POST"}),
+    (r"workers/\d+", {"PATCH"}),
+    (r"workers/\d+/(code|disconnect)", {"POST"}),
+    (r"projects/[\w-]{1,64}/assignments", {"GET", "POST"}),
+    (r"assignments/\d+", {"DELETE"}),
+    (r"gps/(sessions|today)", {"GET"}),
+    (r"gps/sessions/[\w-]{8,64}/points", {"GET"}),
+]
+_GPS_QUERY = {"day", "project_id", "worker_id", "session"}
+
+
+def gps_allowed(method: str, path: str) -> bool:
+    import re
+    return any(re.fullmatch(p, path) and method in ms for p, ms in _GPS_PATHS)
+
+
+def gps(method: str, path: str, params: dict | None = None, body=None):
+    if not gps_allowed(method, path):
+        raise ServerError(404, "현장관리에서 쓰지 않는 주소입니다")
+    q = _q({k: v for k, v in (params or {}).items() if k in _GPS_QUERY})
+    return _call(method, "/api/" + path + q, body=body if method in ("POST", "PATCH") else None)
+
+
+def gps_gpx(params: dict) -> tuple[bytes, str]:
+    """GPX 내려받기 → (내용, 파일 이름)"""
+    q = _q({k: v for k, v in params.items() if k in _GPS_QUERY})
+    data, _ = _call("GET", "/api/gps/gpx" + q, raw=True, timeout=120)
+    day = str(params.get("day") or "").replace("-", "")
+    return data, f"{day or '동선'}_근로자{params.get('worker_id') or ''}.gpx"
