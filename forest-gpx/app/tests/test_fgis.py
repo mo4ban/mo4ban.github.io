@@ -147,8 +147,9 @@ def test_stand_legend_from_site_file():
         return fetch(url)
     assert G.legend("stand", f)["items"] == [["소나무", "#228B22"]]
     G._state.clear()
-    lg = G.legend("stand", fetch)  # 범례 파일이 막혀 있으면 빈 목록 + 까닭
-    assert lg["items"] == [] and "범례를 받지 못했습니다" in lg["src"] and "<" not in lg["src"]
+    lg = G.legend("stand", fetch)  # 범례 파일이 막혀 있으면 화면 범례 (47개) + 까닭
+    assert len(lg["items"]) == 47 and lg["items"][1] == ["소나무", "#A59168"] and lg["src"] == "산림청 지도 화면 범례"
+    assert "<" not in lg["note"] and "stand_legend" not in G._state
     assert len(G.legend("fn")["items"]) == 6
 
 
