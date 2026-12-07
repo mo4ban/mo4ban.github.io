@@ -53,9 +53,15 @@
       '<label class="field">연도<select id="phYear"></select></label><button class="ghost" type="button" id="phOut">로그아웃</button></section>' +
       '<section class="sec" id="phLink"><div class="sec-head"><h3>사업과 연결</h3></div><p class="facts" id="phMatch"></p></section>' +
       '<section class="sec" id="phSiteBox"></section>' +
-      (!u.role || u.role === 'admin' ? '<section class="sec"><div class="sec-head"><h3>준공사진 관리</h3></div><p class="facts">직원 계정 · 휴지통 사진 되살리기 · NAS 폴더 가져오기 · 폴더 권한 점검</p>' +
-        '<button class="ghost" type="button" id="phAdm">관리 열기</button></section>' : '');
+      '<section class="sec"><div class="sec-head"><h3>준공사진 관리</h3></div><p class="facts">직원 계정 · 휴지통 사진 되살리기 · NAS 폴더 가져오기 · 폴더 권한 점검</p>' +
+      (!u.role || u.role === 'admin'
+        ? '<button class="ghost" type="button" id="phAdm">관리 열기</button>'
+        : '<p class="facts">지금은 직원 계정(' + esc(u.display_name || u.username || '') + ')으로 연결돼 있어 열 수 없습니다. 준공사진 <b>관리자 계정</b>으로 로그인하세요.</p>' +
+          '<button class="ghost" type="button" id="phAdmLogin">관리자로 다시 로그인</button>') +
+      '</section>';
     const adm = $('#phAdm'); if (adm) adm.addEventListener('click', renderAdmin);
+    const al = $('#phAdmLogin');
+    if (al) al.addEventListener('click', async () => { try { ST.conn = await fx().api('/api/photo/logout', { method: 'POST' }); } catch (e) { /* 무시 */ } renderLogin('준공사진 관리자 아이디로 로그인하세요.'); });
     $('#phOut').addEventListener('click', async () => { try { ST.conn = await fx().api('/api/photo/logout', { method: 'POST' }); } catch (e) { /* 무시 */ } renderLogin('로그아웃했습니다.'); });
   }
   // --- 준공사진 관리 (준공사진 서버 /admin 화면과 같은 기능) ---
