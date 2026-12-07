@@ -212,16 +212,19 @@
       '<label class="st-f">사업<select id="stPid"><option value="">전체 사업</option>' + ST.projects.map((p) => '<option value="' + esc(p.id) + '"' + (p.id === ST.pid ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select></label>' +
       '<label class="st-f">근로자<select id="stWid"><option value="">전체</option>' + ST.workers.map((w) => '<option value="' + w.id + '"' + (String(w.id) === ST.wid ? ' selected' : '') + '>' + esc(w.name) + '</option>').join('') + '</select></label>' +
       '<span class="facts" id="stUpd"></span>' +
-      '<button class="primary narrow" type="button" id="stGpx">GPX 받기</button></div>' +
+      '<span class="st-btns"><button class="ghost st-line" type="button" id="stGpx">GPX 받기</button>' +
+      '<button class="primary narrow" type="button" id="stExp">GPX 내보내기</button></span></div>' +
       '<div class="st-track"><div class="st-mapwrap"><div id="stMap" class="st-map"></div><div class="st-legend" id="stLeg"></div></div><aside class="st-list" id="stList"></aside></div>';
-    $('#stDay').addEventListener('change', (e) => { ST.day = e.target.value || today(); ST.only = null; loadTrack(true); });
-    $('#stPid').addEventListener('change', (e) => { ST.pid = e.target.value; try { localStorage.setItem('fx.sitePid', ST.pid); } catch (er) { /* 무시 */ } ST.only = null; loadTrack(true); });
-    $('#stWid').addEventListener('change', (e) => { ST.wid = e.target.value; ST.only = null; loadTrack(true); });
+    const reset = () => { ST.only = null; ST.sel = null; };
+    $('#stDay').addEventListener('change', (e) => { ST.day = e.target.value || today(); reset(); loadTrack(true); });
+    $('#stPid').addEventListener('change', (e) => { ST.pid = e.target.value; try { localStorage.setItem('fx.sitePid', ST.pid); } catch (er) { /* 무시 */ } reset(); loadTrack(true); });
+    $('#stWid').addEventListener('change', (e) => { ST.wid = e.target.value; reset(); loadTrack(true); });
     $('#stGpx').addEventListener('click', () => {
-      const wid = ST.wid || ST.only;
-      if (!wid) return fx().toast('GPX 는 근로자별로 받습니다. 근로자를 고르거나 목록에서 GPX 를 누르세요');
+      const wid = ST.sel || ST.wid || ST.only;
+      if (!wid) return fx().toast('오른쪽 명단에서 근로자를 누른 뒤 받으세요 (여러 명은 GPX 내보내기)');
       gpx(wid);
     });
+    $('#stExp').addEventListener('click', exportDialog);
     buildMap();
     loadTrack(true);
   }
@@ -302,31 +305,43 @@
     const L_ = ST.layer;
     if (L_) {
       L_.clearLayers();
+      ST.wl = {};
       ws.forEach((w) => {
         if (ST.only && +ST.only !== w.id) return;
+        const G = ST.wl[w.id] = L.featureGroup().addTo(L_);
+        const on = ST.sel === w.id, dim = ST.sel && !on;
         w.ss.forEach((s) => {
           const P = (ST.pts[s.uuid] || {}).p || [];
           let seg = [];
-          const flush = () => { if (seg.length > 1) L.polyline(seg, { color: '#0008', weight: 6, interactive: false }).addTo(L_); if (seg.length > 1) L.polyline(seg, { color: w.color, weight: 3.5 }).bindTooltip(w.name).addTo(L_); seg = []; };
+          const flush = () => {
+            if (seg.length > 1) {
+              L.polyline(seg, { color: '#000', opacity: dim ? 0.25 : 0.55, weight: on ? 9 : 6, interactive: false }).addTo(G);
+              L.polyline(seg, { color: w.color, weight: on ? 6 : 3.5, opacity: dim ? 0.45 : 1 }).bindTooltip(w.name).on('click', () => pick(w.id)).addTo(G);
+            }
+            seg = [];
+          };
           for (let k = 0; k < P.length; k++) {
             if (k && P[k][0] - P[k - 1][0] > GAP_MS) {
               flush();
               L.polyline([[P[k - 1][1], P[k - 1][2]], [P[k][1], P[k][2]]], { color: w.color, weight: 2, dashArray: '3 7', opacity: 0.9 })
-                .bindTooltip(w.name + ' 기록 공백 ' + hm(P[k - 1][0]) + '~' + hm(P[k][0])).addTo(L_);
+                .bindTooltip(w.name + ' 기록 공백 ' + hm(P[k - 1][0]) + '~' + hm(P[k][0])).addTo(G);
             }
             seg.push([P[k][1], P[k][2]]);
           }
           flush();
           if (P.length) {
             const a = P[0], z = P[P.length - 1];
-            L.circleMarker([a[1], a[2]], { radius: 4, color: '#fff', weight: 1.5, fillColor: w.color, fillOpacity: 1 }).bindTooltip(w.name + ' 시작 ' + hm(a[0])).addTo(L_);
-            L.circleMarker([z[1], z[2]], { radius: 7, color: '#fff', weight: 2, fillColor: w.color, fillOpacity: 1 })
-              .bindTooltip(w.name + ' 마지막 ' + hm(z[0]) + (z[3] != null ? ' · 정확도 ' + Math.round(z[3]) + 'm' : ''), { permanent: ws.length <= 8, direction: 'right', className: 'st-tip' }).addTo(L_);
+            L.circleMarker([a[1], a[2]], { radius: 4, color: '#fff', weight: 1.5, fillColor: w.color, fillOpacity: 1 }).bindTooltip(w.name + ' 시작 ' + hm(a[0])).addTo(G);
+            L.circleMarker([z[1], z[2]], { radius: on ? 9 : 7, color: '#fff', weight: 2, fillColor: w.color, fillOpacity: 1 })
+              .bindTooltip(w.name + ' 마지막 ' + hm(z[0]) + (z[3] != null ? ' · 정확도 ' + Math.round(z[3]) + 'm' : ''), { permanent: !dim && ws.length <= 8, direction: 'right', className: 'st-tip' })
+              .on('click', () => pick(w.id)).addTo(G);
           }
         });
       });
-      if (fit && L_.getLayers().length) { try { ST.map.fitBounds(L_.getBounds().pad(0.15), { maxZoom: 17 }); } catch (e) { /* 무시 */ } }
+      if (ST.sel && ST.wl[ST.sel]) ST.wl[ST.sel].bringToFront();
+      if (fit) fitTo(ST.sel);
     }
+    const gb = $('#stGpx'); if (gb) { const w = ws.find((x) => x.id === ST.sel); gb.textContent = w ? 'GPX 받기 · ' + w.name : 'GPX 받기'; }
     const leg = $('#stLeg');
     if (leg) leg.innerHTML = ws.length ? ws.map((w) => '<span><i style="background:' + w.color + '"></i>' + esc(w.name) + '</span>').join('') + '<span class="facts">점선 = 기록 공백(5분 넘게 빔)</span>' : '';
     renderList(ws);
@@ -341,8 +356,9 @@
     const chip = (w) => w.late ? '<span class="st-chip wait">갱신 지연 ' + ago(w.recv).replace(' 전', '') + '</span>'
       : w.open ? (ST.day === today() ? '<span class="st-chip ok">기록 중</span>' : '<span class="st-chip wait">종료 안 됨</span>')
         : '<span class="st-chip none">작업 끝</span>';
-    el.innerHTML = '<div class="st-lh"><b>근로자 ' + (ws.length + idle.length) + '명</b><span class="facts">' + esc(t.slice(5)) + '</span></div>' +
-      ws.map((w) => '<div class="st-w' + (ST.only && +ST.only === w.id ? ' sel' : '') + '"><div class="st-wt"><span><i style="background:' + w.color + '"></i><b>' + esc(w.name) + '</b></span>' + chip(w) +
+    el.innerHTML = '<div class="st-lh"><b>근로자 ' + (ws.length + idle.length) + '명 <span class="facts">' + esc(t.slice(5)) + '</span></b>' +
+      (ws.length ? '<button class="ghost st-line" type="button" id="stAll"' + (ST.sel || ST.only ? '' : ' aria-pressed="true"') + '>전체 보기</button>' : '') + '</div>' +
+      ws.map((w) => '<div class="st-w st-click' + (ST.sel === w.id ? ' sel' : '') + '" data-pick="' + w.id + '" tabindex="0" title="누르면 이 사람 동선으로 확대"><div class="st-wt"><span><i style="background:' + w.color + '"></i><b>' + esc(w.name) + '</b></span>' + chip(w) +
         (w.gaps.length ? '<span class="st-chip bad">기록 공백 ' + w.gaps.length + '회</span>' : '') + '</div>' +
         '<div class="facts">' + esc(w.projects.join(', ')) + '</div>' +
         '<div class="st-wd">' + hm(w.start) + ' 시작 · 마지막 기록 ' + hm(w.last) + (w.recv ? ' · 서버 받음 ' + hm(w.recv) : '') + '</div>' +
@@ -351,11 +367,64 @@
         (w.gaps.length ? '<div class="st-wd">' + w.gaps.slice(0, 3).map((g) => hm(g[0]) + '~' + hm(g[1])).join(', ') + (w.gaps.length > 3 ? ' 외' : '') + ' 공백</div>' : '') +
         (w.end ? '<div class="st-wd">' + hm(w.end) + ' ' + esc(w.reason || '작업 종료') + '</div>' : '') +
         (w.late ? '<div class="st-wd st-warn">통신이 안 되는 곳일 수 있음 — 폰에 보관 중이면 연결될 때 들어옵니다</div>' : '') +
-        '<div class="st-wb"><button class="ghost" data-only="' + w.id + '">' + (ST.only && +ST.only === w.id ? '모두 보기' : '이 사람만 보기') + '</button><button class="ghost" data-gpx="' + w.id + '">GPX</button></div></div>').join('') +
+        '<div class="st-wb"><button class="ghost" data-only="' + w.id + '">' + (ST.only === w.id ? '모두 보기' : '이 사람만 보기') + '</button><button class="ghost" data-gpx="' + w.id + '">GPX</button></div></div>').join('') +
       idle.map((a) => '<div class="st-w idle"><div class="st-wt"><b>' + esc(a.name) + '</b><span class="facts">기록 없음</span></div><div class="st-wd">배정됨 · 작업 시작 안 함</div></div>').join('') +
       (ws.length + idle.length ? '' : '<p class="st-empty">' + (t === today() ? '오늘' : t) + ' 기록이 없습니다.' + (ST.pid ? '' : '<br>사업을 고르면 배정된 사람 중 기록 없는 사람도 보입니다.') + '</p>');
-    el.querySelectorAll('[data-only]').forEach((b) => b.addEventListener('click', () => { ST.only = ST.only && +ST.only === +b.dataset.only ? null : +b.dataset.only; drawTrack(true); }));
-    el.querySelectorAll('[data-gpx]').forEach((b) => b.addEventListener('click', () => gpx(b.dataset.gpx)));
+    el.querySelectorAll('[data-only]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); const id = +b.dataset.only; ST.only = ST.only === id ? null : id; ST.sel = ST.only ? id : ST.sel; drawTrack(true); }));
+    el.querySelectorAll('[data-gpx]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); gpx(b.dataset.gpx); }));
+    el.querySelectorAll('[data-pick]').forEach((c) => {
+      c.addEventListener('click', () => pick(+c.dataset.pick));
+      c.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(+c.dataset.pick); } });
+    });
+    const all = $('#stAll'); if (all) all.addEventListener('click', () => { ST.sel = null; ST.only = null; drawTrack(true); });
+  }
+
+  // 근로자 하나 고르기 → 그 사람 동선으로 확대 (다시 누르면 전체)
+  function pick(id) {
+    ST.sel = ST.sel === id ? null : id;
+    if (ST.only && ST.only !== ST.sel) ST.only = null;
+    drawTrack(true);
+    const c = document.querySelector('[data-pick="' + id + '"]'); if (c && ST.sel) c.scrollIntoView({ block: 'nearest' });
+  }
+  // 확대: 고른 사람 또는 전체. 오른쪽 '마지막 …' 글자와 아래 범례가 가리지 않게 여백
+  function fitTo(id) {
+    const m = ST.map, g = id && ST.wl && ST.wl[id] ? ST.wl[id] : ST.layer;
+    if (!m || !g || !g.getLayers().length) return;
+    try {
+      const b = g.getBounds();
+      if (!b.isValid()) return;
+      m.invalidateSize({ pan: false });
+      m.flyToBounds(b, { paddingTopLeft: [48, 48], paddingBottomRight: [230, 90], maxZoom: id ? 18 : 17, duration: 0.6 });
+    } catch (e) { /* 무시 */ }
+  }
+
+  function exportDialog() {
+    const ws = byWorker();
+    if (!ws.length) return fx().toast('이 날짜에 내보낼 기록이 없습니다');
+    const p = ST.projects.find((x) => x.id === ST.pid);
+    const d = dialog('<form method="dialog" id="stXF"><h2>GPX 내보내기</h2><p class="facts">' + esc(ST.day) + ' · ' + esc(p ? p.name : '전체 사업') + '</p>' +
+      '<div class="st-xh"><b>근로자</b><span><button type="button" class="linkish" id="stXA">모두</button> · <button type="button" class="linkish" id="stXN">해제</button></span></div>' +
+      '<div class="st-xl">' + ws.map((w) => '<label><input type="checkbox" value="' + w.id + '"' + (!ST.sel || ST.sel === w.id ? ' checked' : '') + '><i style="background:' + w.color + '"></i>' + esc(w.name) +
+        '<span class="facts">위치 ' + w.points.toLocaleString() + '개</span></label>').join('') + '</div>' +
+      '<fieldset class="st-xm"><legend>파일</legend>' +
+      '<label><input type="radio" name="stXM" value="one" checked> 한 파일 — 근로자별 트랙으로 (지도 프로그램에서 한 번에 열기)</label>' +
+      '<label><input type="radio" name="stXM" value="zip"> 근로자별 파일 따로 (zip 으로 묶음)</label></fieldset>' +
+      '<p class="also" id="stXMsg" role="status"></p>' +
+      '<div class="st-dacts"><span style="flex:1"></span><button class="ghost" type="button" data-close>취소</button><button class="primary narrow" type="submit" id="stXGo">내보내기</button></div></form>');
+    const boxes = () => [...d.querySelectorAll('.st-xl input')];
+    const count = () => { const n = boxes().filter((b) => b.checked).length; $('#stXGo').textContent = n ? '내보내기 (' + n + '명)' : '내보내기'; $('#stXGo').disabled = !n; };
+    boxes().forEach((b) => b.addEventListener('change', count)); count();
+    $('#stXA').addEventListener('click', () => { boxes().forEach((b) => { b.checked = true; }); count(); });
+    $('#stXN').addEventListener('click', () => { boxes().forEach((b) => { b.checked = false; }); count(); });
+    $('#stXF').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const ids = boxes().filter((b) => b.checked).map((b) => b.value);
+      const mode = d.querySelector('[name=stXM]:checked').value;
+      const q = new URLSearchParams({ day: ST.day, workers: ids.join(','), mode, project_name: p ? p.name : '' });
+      if (ST.pid) q.set('project_id', ST.pid);
+      const a = document.createElement('a'); a.href = '/api/site/gpx-export?' + q; document.body.appendChild(a); a.click(); a.remove();
+      d.close(); fx().toast(ids.length + '명 ' + (mode === 'zip' ? '파일 묶음' : 'GPX') + '을 내려받습니다');
+    });
   }
 
   function gpx(wid) {

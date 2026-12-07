@@ -184,3 +184,40 @@ def gps_gpx(params: dict) -> tuple[bytes, str]:
     data, _ = _call("GET", "/api/gps/gpx" + q, raw=True, timeout=120)
     day = str(params.get("day") or "").replace("-", "")
     return data, f"{day or '동선'}_근로자{params.get('worker_id') or ''}.gpx"
+
+
+def _gpx_tracks(text: str) -> list[str]:
+    import re
+    return re.findall(r"<trk>.*?</trk>", text, re.S)
+
+
+def gps_export(day: str, project_id: str, workers: list[int], mode: str, project_name: str = "") -> tuple[bytes, str, str]:
+    """여러 근로자 GPX 내보내기 → (내용, 파일 이름, 종류). mode: one(한 파일, 사람별 트랙) · zip(사람별 파일)"""
+    import io
+    import re
+    import zipfile
+    if not workers:
+        raise ServerError(400, "내보낼 근로자를 고르세요")
+    safe = re.sub(r'[\\/:*?"<>|]', "_", project_name or "전체사업")
+    stem = str(day).replace("-", "") + "_" + safe
+    files, empty = [], []
+    for wid in workers:
+        try:
+            data, _ = gps_gpx({"day": day, "worker_id": wid, "project_id": project_id})
+            files.append((wid, data.decode("utf-8")))
+        except ServerError as e:
+            if e.status != 404:
+                raise
+            empty.append(wid)  # 그날 기록 없음
+    if not files:
+        raise ServerError(404, "고른 근로자의 그날 기록이 없습니다")
+    if mode == "zip":
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for wid, text in files:
+                z.writestr(f"{stem}_{wid}.gpx", text)
+        return buf.getvalue(), f"{stem}_근로자{len(files)}명.zip", "application/zip"
+    first = files[0][1]
+    head = first[:first.index("<trk>")] if "<trk>" in first else first[:first.rindex("</gpx>")]
+    body = head + "".join("  " + t + "\n" for _, text in files for t in _gpx_tracks(text)) + "</gpx>\n"
+    return body.encode("utf-8"), f"{stem}_근로자{len(files)}명.gpx", "application/gpx+xml"

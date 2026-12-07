@@ -790,3 +790,21 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .st-card .st-dacts { margin-top: 14px; }
 .st-tip-box { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--caution); background: var(--caution-bg); border-radius: var(--r-2); font-size: 14px; line-height: 1.55; }
 .st-acts .st-danger { color: var(--boundary); }
+.st-btns { margin-left: auto; display: flex; gap: 8px; }
+.st-bar > .st-btns .primary { margin-left: 0; }
+.st-line { border: 1px solid var(--rule); }
+.st-lh .st-line { padding: 4px 10px; font-size: 12.5px; }
+.st-lh .st-line[aria-pressed="true"] { background: var(--pass-bg); border-color: var(--pass); color: var(--pass); }
+.st-lh { align-items: center; z-index: 1; }
+.st-click { cursor: pointer; transition: background .12s var(--ease-out); }
+.st-click:hover { background: var(--paper-2); }
+.st-click:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.st-w.sel { box-shadow: inset 4px 0 0 var(--pine); }
+.st-xh { display: flex; justify-content: space-between; margin: 12px 0 6px; font-size: 14px; }
+.st-xl { display: grid; gap: 2px; max-height: 260px; overflow: auto; border: 1px solid var(--rule); border-radius: var(--r-2); padding: 6px; }
+.st-xl label { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--r-1); cursor: pointer; font-size: 14px; }
+.st-xl label:hover { background: var(--paper-2); }
+.st-xl i { width: 16px; height: 4px; border-radius: 2px; }
+.st-xl .facts { margin-left: auto; }
+.st-xm { border: 0; padding: 0; margin: 14px 0 0; display: grid; gap: 6px; font-size: 14px; }
+.st-xm legend { font-weight: 600; margin-bottom: 4px; }

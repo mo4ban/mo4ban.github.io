@@ -1066,6 +1066,16 @@ def site_gpx(request: Request):
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
 
+@app.get("/api/site/gpx-export")
+def site_gpx_export(day: str, workers: str, mode: str = "one", project_id: str = "", project_name: str = ""):
+    """전체·고른 근로자 GPX 내보내기 (한 파일에 사람별 트랙, 또는 사람별 파일 zip)"""
+    from urllib.parse import quote
+    from . import forest_server as fs
+    ids = [int(x) for x in workers.split(",") if x.strip().isdigit()][:200]
+    data, fn, ctype = _fs(fs.gps_export, day, project_id, ids, "zip" if mode == "zip" else "one", project_name)
+    return Response(data, media_type=ctype, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fn)}"})
+
+
 @app.api_route("/api/site/{path:path}", methods=["GET", "POST", "PATCH", "DELETE"])
 async def site_proxy(path: str, request: Request):
     from . import forest_server as fs
