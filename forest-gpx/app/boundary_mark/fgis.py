@@ -91,6 +91,28 @@ def _tile_url(x: int, y: int, z: int, epsg: int, base: str = BASE) -> str:
 
 
 RAW_KEEP = 3000   # 받은 산림청 타일(PNG 원본)을 메모리에 이만큼 (이웃 칸이 같은 타일을 또 씀)
+UP_MAX = 6        # 산림청 지도 서버에 동시에 묻는 수 (한꺼번에 수십 개를 보내면 뒤쪽이 시간 초과로 비었음)
+_up = threading.BoundedSemaphore(UP_MAX)
+
+
+def _sub_url(x: int, y: int, z: int, epsg: int, base: str, fetch=None) -> str:
+    """산림청 타일 주소. 번호가 음수인 칸(지도 범위 위·왼쪽 밖 — 범위 맨 위가 실제 자료보다 낮게 잡힌 북쪽 끝 지역)은
+    타일로는 안 나와서 그 칸 범위를 그려 달라고 함 (image.png, 같은 256 화소)"""
+    if x >= 0 and y >= 0:
+        return _tile_url(x, y, z, epsg, base)
+    left, top = bounds(base, fetch)
+    ts = TILE * MERC0 / 2 ** z
+    x0, y1 = left + x * ts, top - y * ts
+    vb = {"leftBottom": {"x": x0, "y": y1 - ts}, "rightTop": {"x": x0 + ts, "y": y1}}
+    q = {"viewBounds": json.dumps(vb), "width": TILE, "height": TILE, "transparent": "true", "redirect": "false",
+         "prjCoordSys": json.dumps({"epsgCode": epsg})}
+    return base + "/image.png?" + urllib.parse.urlencode(q)
+
+
+def _get_sub(x: int, y: int, z: int, epsg: int, fetch, base: str) -> bytes:
+    url = _sub_url(x, y, z, epsg, base, fetch)
+    with _up:
+        return _http(url, fetch=fetch)
 
 
 def _tile(x: int, y: int, z: int, epsg: int, fetch=None, base: str = BASE):
@@ -108,11 +130,14 @@ def _tile(x: int, y: int, z: int, epsg: int, fetch=None, base: str = BASE):
                 ev = fl[key] = threading.Event()
         if mine:
             try:
-                raw = _http(_tile_url(x, y, z, epsg, base), fetch=fetch)
+                raw = _get_sub(x, y, z, epsg, fetch, base)
                 Image.open(io.BytesIO(raw)).verify()
-                cache[key] = raw
-                while len(cache) > RAW_KEEP:
-                    cache.pop(next(iter(cache)))
+                if _blank(raw):  # 빈 그림은 기억하지 않음 (산림청이 바쁠 때 빈 그림을 주기도 함 → 다음에 다시 받게)
+                    return Image.open(io.BytesIO(raw)).convert("RGBA")
+                with _lock:
+                    cache[key] = raw
+                    while len(cache) > RAW_KEEP:
+                        cache.pop(next(iter(cache)))
             except FgisError:
                 raise
             except Exception as e:
@@ -122,15 +147,22 @@ def _tile(x: int, y: int, z: int, epsg: int, fetch=None, base: str = BASE):
                     _state.get("inflight", {}).pop(key, None)
                 ev.set()
         else:
-            ev.wait(30)
+            ev.wait(60)
             raw = cache.get(key)
             if raw is None:  # 먼저 받던 쪽이 실패 → 직접 한 번
-                raw = _http(_tile_url(x, y, z, epsg, base), fetch=fetch)
-                cache[key] = raw
+                raw = _get_sub(x, y, z, epsg, fetch, base)
     try:
         return Image.open(io.BytesIO(raw)).convert("RGBA")
     except Exception as e:
         raise FgisError("산림청 지도 그림을 읽지 못했습니다: " + _short(raw)) from e
+
+
+def _blank(raw: bytes) -> bool:
+    from PIL import Image
+    try:
+        return Image.open(io.BytesIO(raw)).convert("RGBA").getextrema()[3][1] == 0
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _short(raw) -> str:
@@ -148,7 +180,7 @@ DISK_DAYS = 30
 
 def _disk_path(kind: str, z: int, x: int, y: int):
     from .paths import CONF
-    return CONF / "fgis_tiles" / kind / str(z) / str(x) / f"{y}.png"
+    return CONF / "fgis_tiles2" / kind / str(z) / str(x) / f"{y}.png"
 
 
 def _disk_get(kind: str, z: int, x: int, y: int) -> bytes | None:
@@ -243,8 +275,10 @@ def overlay_tile_ex(kind: str, z: int, x: int, y: int, fetch=None, strict: bool 
     if err and strict:
         raise err
     buf = io.BytesIO()
-    big.crop((ox, oy, ox + TILE, oy + TILE)).save(buf, "PNG")
-    if err is None and fetch is None:
+    out = big.crop((ox, oy, ox + TILE, oy + TILE))
+    out.save(buf, "PNG")
+    # 다 받았어도 완전히 빈 그림은 PC 에 보관하지 않음 (예전에 빈 그림이 30일 동안 남아 화면 위쪽이 계속 비었음)
+    if err is None and fetch is None and out.getextrema()[3][1] > 0:
         _disk_put(kind, z, x, y, buf.getvalue())
     return buf.getvalue(), err is None
 

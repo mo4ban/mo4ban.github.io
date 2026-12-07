@@ -32,14 +32,20 @@ def fake_server(split_x, maps=("TB_FGDI_CNMP", "TB_FGDI_IM5000"), fail=False):
             if path.endswith("/maps/" + n + ".json"):
                 assert "prjCoordSys" in url  # 범위는 웹 지도 좌표(3857)로
                 return json.dumps({"name": n, "bounds": {"left": LEFT, "top": TOP, "right": 1.46e7, "bottom": 3.9e6}}).encode()
-        if "/tileImage.png?" not in url:
+        q = dict(urllib.parse.parse_qsl(url.split("?", 1)[1])) if "?" in url else {}
+        if "/image.png?" in url:  # 범위 그림 (번호가 음수인 칸)
+            vb = json.loads(q["viewBounds"])
+            x_left, res = vb["leftBottom"]["x"], (vb["rightTop"]["x"] - vb["leftBottom"]["x"]) / 256
+        elif "/tileImage.png?" in url:
+            res = 0.0254 / (96 * float(q["scale"]))
+            if int(q["y"]) < 0 or int(q["x"]) < 0:
+                raise G.FgisError("산림청 지도 서버 응답 500: 범위 밖")
+            x_left = LEFT + int(q["x"]) * 256 * res
+        else:
             raise G.FgisError("산림청 지도 서버 응답 404: 없음")
-        q = dict(urllib.parse.parse_qsl(url.split("?", 1)[1]))
-        res = 0.0254 / (96 * float(q["scale"]))
-        x = int(q["x"])
         im = Image.new("RGBA", (256, 256))
         for c in range(256):
-            wx = LEFT + (x * 256 + c + 0.5) * res
+            wx = x_left + (c + 0.5) * res
             im.paste(RED if wx < split_x else BLUE, (c, 0, c + 1, 256))
         buf = io.BytesIO()
         im.save(buf, "PNG")
@@ -173,3 +179,34 @@ def test_disk_cache_used_without_fetch(tmp_path, monkeypatch):
     G._state.clear()
     G._state["fail_until"] = 1e18   # 산림청에 못 붙는 상태여도
     assert G.overlay_tile_ex("stand", 15, 1, 2) == (b"PNGDATA", True)
+
+
+def test_north_edge_above_map_top_uses_area_image():
+    """지도 범위 맨 위보다 북쪽(철원 등 북쪽 끝)은 산림청 타일 번호가 음수 → 범위 그림으로 받아 채움 (위쪽이 비던 문제)"""
+    z = 16
+    split = 14147000.123
+    fetch, calls = fake_server(split)
+    tx, col = web_tile(z, split)
+    ts = 256 * G.MERC0 / 2 ** z
+    ty = int((G.WORLD - (TOP + 300)) / ts)  # 범위 맨 위보다 300m 북쪽
+    png, complete = G.overlay_tile_ex("stand", z, tx, ty, fetch)
+    assert complete and any("/image.png?" in u for u in calls)
+    row = [Image.open(io.BytesIO(png)).getpixel((c, 10)) for c in range(256)]
+    edge = next(c for c in range(256) if row[c] == BLUE)
+    assert abs(edge - col) <= 1 and row[0] == RED
+
+
+def test_tile_endpoint_retries_blank_and_partial(monkeypatch):
+    """빈 그림·일부만 받은 그림은 다시 받게(503), 끝내 주더라도 보관 안 함(no-store)"""
+    from fastapi.testclient import TestClient
+
+    from boundary_mark import server
+    blank = G._empty()
+    monkeypatch.setattr(G, "overlay_tile_ex", lambda *a, **k: (blank, True))
+    c = TestClient(server.app)
+    assert c.get("/api/fgis/tile/stand/16/1/1").status_code == 503
+    r = c.get("/api/fgis/tile/stand/16/1/1?r=2")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    monkeypatch.setattr(G, "overlay_tile_ex", lambda *a, **k: (blank, False))
+    assert c.get("/api/fgis/tile/stand/16/1/1?r=7").status_code == 503
+    assert c.get("/api/fgis/tile/stand/16/1/1?r=8").headers["cache-control"] == "no-store"

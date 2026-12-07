@@ -83,7 +83,7 @@
     // 그 주소가 안 되는 PC 면 처음 몇 장이 실패할 때 원래 주소로 돌아감. 실패한 칸은 3초 뒤 두 번까지 다시 받음
     const fgisLayer = (kind) => {
       const local = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port;
-      const path = '/api/fgis/tile/' + kind + '/{z}/{x}/{y}?v=2';
+      const path = '/api/fgis/tile/' + kind + '/{z}/{x}/{y}?v=3';
       const lay = L.tileLayer(local ? 'http://{s}.localhost:' + location.port + path : path, { subdomains: ['t1', 't2', 't3', 't4'],
         minZoom: 11, maxNativeZoom: 18, maxZoom: 21, opacity: kind === 'fn' ? 0.5 : 0.6, zIndex: 4, updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 4, attribution: '산림청' });
       let ok = 0, bad = 0, multi = !!local;
@@ -92,7 +92,8 @@
         bad++;
         if (multi && !ok && bad >= 3) { multi = false; lay.setUrl(path); return; }  // *.localhost 가 안 되는 PC
         const t = e.tile; t._r = (t._r || 0) + 1;
-        if (t._r <= 2) setTimeout(() => { if (lay._map) t.src = lay.getTileUrl(e.coords) + '&r=' + t._r; }, 3000);
+        // 산림청이 늦으면 3·6·12·24·30초… 기다려 여덟 번까지 다시 (지도를 옮겨 이 칸이 없어졌으면 그만)
+        if (t._r <= 8) setTimeout(() => { if (lay._map && t.isConnected) t.src = lay.getTileUrl(e.coords) + '&r=' + t._r; }, Math.min(3000 * 2 ** (t._r - 1), 30000));
       });
       return lay;
     };
