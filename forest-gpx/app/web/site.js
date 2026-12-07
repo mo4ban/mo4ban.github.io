@@ -9,8 +9,11 @@
   const COLORS = ['#E8B931', '#4FB3E8', '#F07B55', '#9B7BE0', '#4CC38A', '#E86FB0', '#C9D04A', '#5C8DF0'];
   const TABS = [['workers', '근로자'], ['assign', '배정'], ['track', '동선 보기'], ['accounts', '계정']];
   const ST = { conn: null, tab: 'track', workers: [], projects: [], day: '', pid: '', wid: '', only: null,
-    sessions: [], pts: {}, map: null, layer: null, timer: null, q: '', apid: '' };
-  try { ST.tab = localStorage.getItem('fx.siteTab') || 'track'; ST.pid = localStorage.getItem('fx.sitePid') || ''; } catch (e) { /* 무시 */ }
+    sessions: [], pts: {}, map: null, layer: null, timer: null, q: '', apid: '', cad: false, ri: false, bnd: true, bcache: {}, bkey: null, bleg: '' };
+  try {
+    ST.tab = localStorage.getItem('fx.siteTab') || 'track'; ST.pid = localStorage.getItem('fx.sitePid') || '';
+    ST.cad = !!localStorage.getItem('fx.siteCad'); ST.ri = !!localStorage.getItem('fx.siteRi'); ST.bnd = localStorage.getItem('fx.siteBnd') !== '0';
+  } catch (e) { /* 무시 */ }
 
   const today = () => { const d = new Date(Date.now() + 9 * 3600e3); return d.toISOString().slice(0, 10); };  // 한국 날짜
   const hm = (ms) => ms ? new Date(ms).toTimeString().slice(0, 5) : '';
@@ -58,7 +61,8 @@
     stopTimer();
     ST.tab = k; try { localStorage.setItem('fx.siteTab', k); } catch (e) { /* 무시 */ }
     root().querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === k ? 'page' : 'false'));
-    ST.map = null;
+    playStop(); PL.on = false; PL.lay = null;
+    ST.map = null; ST.blayer = null; ST.bcache = {};
     ({ workers: renderWorkers, assign: renderAssign, track: renderTrack, accounts: renderAccounts })[k]();
   }
   async function reloadWorkers() { ST.workers = await call('/api/site/workers'); }
@@ -214,8 +218,18 @@
       '<span class="facts" id="stUpd"></span>' +
       '<span class="st-btns"><button class="ghost st-line" type="button" id="stGpx">GPX 받기</button>' +
       '<button class="primary narrow" type="button" id="stExp">GPX 내보내기</button></span></div>' +
-      '<div class="st-track"><div class="st-mapwrap"><div id="stMap" class="st-map"></div><div class="st-legend" id="stLeg"></div></div><aside class="st-list" id="stList"></aside></div>';
-    const reset = () => { ST.only = null; ST.sel = null; };
+      '<div class="st-track"><div class="st-mapwrap"><div id="stMap" class="st-map"></div>' +
+      '<div class="pcbase st-mapctl"><button type="button" class="pccont st-bnd" id="stBnd" title="경계추출 결과를 사업에 저장해 둔 경계 (사업별 색)">사업 경계</button><span class="pccnote" id="stBNote"></span>' +
+      '<button type="button" class="pccont" id="stCad" title="지번 붙은 지적도 (15단계부터)">지적도</button><span class="pccnote" id="stCNote"></span>' +
+      '<button type="button" class="pccont pcri" id="stRi" title="법정리 경계와 이름 (브이월드)">리 경계</button><span class="pccnote" id="stRNote"></span>' +
+      '<select id="stBase" aria-label="바탕지도"></select></div>' +
+      '<div class="st-legend" id="stLeg"></div>' +
+      '<div class="st-play" id="stPlay"><button type="button" class="primary narrow" id="stPB" title="시간 순서대로 동선 재생">▶ 재생</button>' +
+      '<input type="range" id="stPR" min="0" max="1000" value="0" aria-label="재생 위치"><b id="stPT" class="st-pt">--:--</b>' +
+      '<select id="stPS" aria-label="재생 속도"><option value="60">1초에 1분</option><option value="300">1초에 5분</option><option value="600" selected>1초에 10분</option><option value="1800">1초에 30분</option></select>' +
+      '<button type="button" class="ghost" id="stPX" hidden>재생 끝내기</button></div>' +
+      '</div><aside class="st-list" id="stList"></aside></div>';
+    const reset = () => { ST.only = null; ST.sel = null; if (PL.on) playExit(); };
     $('#stDay').addEventListener('change', (e) => { ST.day = e.target.value || today(); reset(); loadTrack(true); });
     $('#stPid').addEventListener('change', (e) => { ST.pid = e.target.value; try { localStorage.setItem('fx.sitePid', ST.pid); } catch (er) { /* 무시 */ } reset(); loadTrack(true); });
     $('#stWid').addEventListener('change', (e) => { ST.wid = e.target.value; reset(); loadTrack(true); });
@@ -225,6 +239,11 @@
       gpx(wid);
     });
     $('#stExp').addEventListener('click', exportDialog);
+    $('#stPB').addEventListener('click', () => (PL.run ? playPause() : playStart()));
+    $('#stPX').addEventListener('click', playExit);
+    $('#stPR').addEventListener('input', (e) => { if (!PL.on && !playEnter()) return; playPause(); PL.t = PL.t0 + (PL.t1 - PL.t0) * e.target.value / 1000; playRender(); });
+    $('#stPS').addEventListener('change', (e) => { PL.speed = +e.target.value; });
+    PL.speed = +$('#stPS').value;
     buildMap();
     loadTrack(true);
   }
@@ -237,14 +256,97 @@
     L.control.zoom({ position: 'topright' }).addTo(m);
     L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(m);
     const ly = await fx().mapLayers(S);
-    let pick = null; try { pick = localStorage.getItem('fx.base'); } catch (e) { /* 무시 */ }
-    const name = ly.bases[pick] ? pick : (Object.keys(ly.bases).find((n) => /위성/.test(n)) || Object.keys(ly.bases)[0]);
-    ly.bases[name].addTo(m);
-    if (ly.hyb && /위성/.test(name)) ly.hyb.addTo(m);
+    if (!$('#stMap')) return;
+    // 바탕지도 (필지정보 통합조회와 같은 목록·같은 선택 기억)
+    const sel = $('#stBase');
+    sel.innerHTML = Object.keys(ly.bases).map((n) => '<option>' + esc(n) + '</option>').join('');
+    let pickB = null; try { pickB = localStorage.getItem('fx.base'); } catch (e) { /* 무시 */ }
+    sel.value = ly.bases[pickB] ? pickB : (Object.keys(ly.bases).find((n) => /위성/.test(n)) || Object.keys(ly.bases)[0]);
+    let base = null;
+    const setBase = (n) => {
+      if (base) m.removeLayer(base);
+      base = ly.bases[n]; if (!base) return; base.addTo(m); base.bringToBack();
+      if (ly.hyb) { if (/위성/.test(n)) ly.hyb.addTo(m); else m.removeLayer(ly.hyb); }
+      try { localStorage.setItem('fx.base', n); } catch (e) { /* 무시 */ }
+    };
+    sel.addEventListener('change', () => setBase(sel.value));
+    setBase(sel.value);
     m.setView([37.9, 127.6], 9);
-    ST.map = m; ST.layer = L.featureGroup().addTo(m);
+    ST.map = m; ST.blayer = L.featureGroup().addTo(m); ST.layer = L.featureGroup().addTo(m); ST.bkey = null;
+    // 지적도 (지번 붙은 것, 15단계부터)
+    const cad = S.has_key ? L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?labels=1&v=3', { updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 2, minZoom: 15, maxNativeZoom: 19, maxZoom: 21, zIndex: 6 }) : null;
+    const cadNote = () => { $('#stCNote').textContent = ST.cad && m.getZoom() < 15 ? '더 확대하면 보입니다' : ''; };
+    const setCad = () => {
+      $('#stCad').classList.toggle('on', ST.cad);
+      if (!cad) { $('#stCad').disabled = true; $('#stCad').title = '브이월드 키가 없습니다 (설정에서 넣어 주세요)'; return; }
+      if (ST.cad) cad.addTo(m); else m.removeLayer(cad);
+      cadNote();
+    };
+    $('#stCad').addEventListener('click', () => { ST.cad = !ST.cad; save('fx.siteCad', ST.cad); setCad(); });
+    m.on('zoomend', cadNote);
+    setCad();
+    // 리 경계 (필지정보 통합조회와 같은 것)
+    const riO = fx().riOverlay(m, $('#stRNote'));
+    $('#stRi').classList.toggle('on', ST.ri);
+    $('#stRi').addEventListener('click', () => { ST.ri = !ST.ri; save('fx.siteRi', ST.ri); $('#stRi').classList.toggle('on', ST.ri); riO.set(ST.ri); });
+    riO.set(ST.ri);
+    // 사업 경계
+    $('#stBnd').classList.toggle('on', ST.bnd);
+    $('#stBnd').addEventListener('click', () => { ST.bnd = !ST.bnd; save('fx.siteBnd', ST.bnd ? '1' : '0'); $('#stBnd').classList.toggle('on', ST.bnd); ST.bkey = null; drawBounds(false); });
     if (window.ResizeObserver) new ResizeObserver(() => m.invalidateSize({ pan: false })).observe(el);
     drawTrack(true);
+  }
+  function save(k, v) { try { localStorage.setItem(k, v === true ? '1' : v === false ? '' : v); } catch (e) { /* 무시 */ } }
+
+  // ---- 사업 경계: 고른 사업(전체면 이 날 기록이 있는 사업들)의 경계추출 GPX 를 사업별 색으로 ----
+  const BCOL = ['#FF5A4F', '#38E1FF', '#FFE14D', '#FF7AD9', '#9DFF5C', '#FFA94D'];
+  function boundPids() {
+    if (ST.pid) return [ST.pid];
+    return [...new Set((ST.sessions || []).map((x) => x.project_id).filter(Boolean))].slice(0, 12);
+  }
+  async function drawBounds(fit) {
+    const m = ST.map, G = ST.blayer; if (!m || !G) return;
+    const pids = ST.bnd ? boundPids() : [];
+    const key = pids.join(',');
+    if (key === ST.bkey) { if (fit) fitTo(ST.sel); return; }
+    ST.bkey = key;
+    const note = $('#stBNote');
+    if (!pids.length) { G.clearLayers(); ST.bleg = ''; legend(); if (note) note.textContent = ''; return; }
+    if (note) note.textContent = '불러오는 중';
+    const got = await Promise.all(pids.map(async (pid) => {
+      if (!ST.bcache[pid]) ST.bcache[pid] = call('/api/biz/projects/' + encodeURIComponent(pid) + '/boundary').then((r) => r.tracks || []).catch((e) => { delete ST.bcache[pid]; return { err: e.message }; });
+      return [pid, await ST.bcache[pid]];
+    }));
+    if (key !== ST.bkey) return;  // 그 사이 다른 사업으로 바뀜
+    G.clearLayers();
+    const names = (pid) => (ST.projects.find((x) => x.id === pid) || {}).name || ((ST.sessions || []).find((x) => x.project_id === pid) || {}).project || '사업';
+    const leg = [], none = [];
+    got.forEach(([pid, tr], i) => {
+      if (!Array.isArray(tr) || !tr.length) { none.push(names(pid)); return; }
+      const c = BCOL[i % BCOL.length], nm = names(pid);
+      const grp = L.featureGroup().addTo(G);
+      tr.forEach((t) => {
+        const a = t.coords[0], z = t.coords[t.coords.length - 1];
+        const closed = t.coords.length > 3 && Math.abs(a[0] - z[0]) < 1e-6 && Math.abs(a[1] - z[1]) < 1e-6;
+        L.polyline(t.coords, { color: '#000', weight: 6, opacity: 0.45, interactive: false }).addTo(grp);
+        (closed ? L.polygon(t.coords, { color: c, weight: 3, fillColor: c, fillOpacity: 0.08 }) : L.polyline(t.coords, { color: c, weight: 3 }))
+          .bindTooltip(esc(nm) + (t.name ? ' · ' + esc(t.name) : ''), { sticky: true }).addTo(grp);
+      });
+      const b = grp.getBounds();
+      if (b.isValid()) L.tooltip({ permanent: true, direction: 'top', offset: [0, -4], className: 'st-bname', interactive: false }).setLatLng([b.getNorth(), b.getCenter().lng]).setContent('<span style="border-color:' + c + '">' + esc(nm) + '</span>').addTo(grp);
+      leg.push('<span><i class="st-bi" style="border-color:' + c + '"></i>' + esc(nm) + ' 경계</span>');
+    });
+    G.bringToBack();
+    ST.bleg = leg.join('');
+    legend();
+    if (note) note.textContent = none.length && !leg.length ? '경계 없음 — 경계추출 결과를 사업에 저장하면 보입니다' : '';
+    if (fit) fitTo(ST.sel);
+  }
+  function legend() {
+    const leg = $('#stLeg'); if (!leg) return;
+    const ws = ST.lastWs || [];
+    leg.innerHTML = (ws.length ? ws.map((w) => '<span><i style="background:' + w.color + '"></i>' + esc(w.name) + '</span>').join('') : '') + (ST.bleg || '') +
+      (ws.length ? '<span class="facts">점선 = 기록 공백(5분 넘게 빔)</span>' : '');
   }
 
   async function loadTrack(fit) {
@@ -342,9 +444,10 @@
       if (fit) fitTo(ST.sel);
     }
     const gb = $('#stGpx'); if (gb) { const w = ws.find((x) => x.id === ST.sel); gb.textContent = w ? 'GPX 받기 · ' + w.name : 'GPX 받기'; }
-    const leg = $('#stLeg');
-    if (leg) leg.innerHTML = ws.length ? ws.map((w) => '<span><i style="background:' + w.color + '"></i>' + esc(w.name) + '</span>').join('') + '<span class="facts">점선 = 기록 공백(5분 넘게 빔)</span>' : '';
+    ST.lastWs = ws; legend();
     renderList(ws);
+    drawBounds(fit);
+    if (PL.on) playBuild(ws);
   }
 
   function renderList(ws) {
@@ -389,13 +492,94 @@
   // 확대: 고른 사람 또는 전체. 오른쪽 '마지막 …' 글자와 아래 범례가 가리지 않게 여백
   function fitTo(id) {
     const m = ST.map, g = id && ST.wl && ST.wl[id] ? ST.wl[id] : ST.layer;
-    if (!m || !g || !g.getLayers().length) return;
+    if (!m || !g) return;
     try {
-      const b = g.getBounds();
+      const b = L.latLngBounds([]);
+      if (g.getLayers().length) b.extend(g.getBounds());
+      if (!id && ST.blayer && ST.blayer.getLayers().length) b.extend(ST.blayer.getBounds());  // 전체 보기: 사업 경계까지
       if (!b.isValid()) return;
       m.invalidateSize({ pan: false });
       m.flyToBounds(b, { paddingTopLeft: [48, 48], paddingBottomRight: [230, 90], maxZoom: id ? 18 : 17, duration: 0.6 });
     } catch (e) { /* 무시 */ }
+  }
+
+  // ---- 동선 재생: 시간이 흐르면서 근로자별 경로가 그려지고 지금 위치 점이 움직임 ----
+  const PL = { on: false, run: false, t: 0, t0: 0, t1: 0, speed: 600, raf: 0, last: 0, lay: null, ws: [] };
+  function playBuild(ws) {
+    const m = ST.map; if (!m) return false;
+    ws = (ws || byWorker()).filter((w) => !(ST.only && +ST.only !== w.id) && !(ST.sel && ST.sel !== w.id));
+    PL.ws = ws.map((w) => {
+      const P = [];
+      w.ss.forEach((s) => ((ST.pts[s.uuid] || {}).p || []).forEach((q) => P.push([q[0], q[1], q[2]])));
+      P.sort((a, b) => a[0] - b[0]);
+      return { id: w.id, name: w.name, color: w.color, P, k: -1 };
+    }).filter((w) => w.P.length);
+    if (!PL.ws.length) return false;
+    PL.t0 = Math.min(...PL.ws.map((w) => w.P[0][0]));
+    PL.t1 = Math.max(...PL.ws.map((w) => w.P[w.P.length - 1][0]));
+    PL.t = Math.min(Math.max(PL.t || PL.t0, PL.t0), PL.t1);
+    if (PL.lay) m.removeLayer(PL.lay);
+    PL.lay = L.layerGroup().addTo(m);
+    PL.ws.forEach((w) => {
+      w.ghost = L.polyline(w.P.map((q) => [q[1], q[2]]), { color: w.color, weight: 2, opacity: 0.25, interactive: false }).addTo(PL.lay);  // 전체 경로는 흐리게
+      w.casing = L.polyline([], { color: '#000', weight: 7, opacity: 0.55, interactive: false }).addTo(PL.lay);
+      w.line = L.polyline([], { color: w.color, weight: 4, interactive: false }).addTo(PL.lay);
+      w.dot = L.circleMarker([w.P[0][1], w.P[0][2]], { radius: 8, color: '#fff', weight: 2.5, fillColor: w.color, fillOpacity: 1 })
+        .bindTooltip(esc(w.name), { permanent: true, direction: 'right', className: 'st-tip' });
+      w.k = -1;
+    });
+    playRender();
+    return true;
+  }
+  function playEnter() {
+    if (!ST.map) return false;
+    PL.t = 0;
+    PL.on = true;
+    if (!playBuild()) { PL.on = false; fx().toast('재생할 기록이 없습니다'); return false; }
+    if (ST.layer) ST.map.removeLayer(ST.layer);
+    $('#stPX').hidden = false; $('#stPlay').classList.add('on');
+    fitTo(ST.sel);
+    return true;
+  }
+  function playStart() {
+    if (!PL.on && !playEnter()) return;
+    if (PL.t >= PL.t1) PL.t = PL.t0;  // 끝까지 봤으면 처음부터
+    PL.run = true; PL.last = 0;
+    $('#stPB').textContent = '❚❚ 멈춤';
+    const step = (ts) => {
+      if (!PL.run) return;
+      if (PL.last) PL.t += (ts - PL.last) * PL.speed;
+      PL.last = ts;
+      if (PL.t >= PL.t1) { PL.t = PL.t1; playRender(); playPause(); return; }
+      playRender();
+      PL.raf = requestAnimationFrame(step);
+    };
+    PL.raf = requestAnimationFrame(step);
+  }
+  function playStop() { PL.run = false; cancelAnimationFrame(PL.raf); }
+  function playPause() { playStop(); const b = $('#stPB'); if (b) b.textContent = '▶ 재생'; }
+  function playExit() {
+    playPause();
+    PL.on = false; PL.t = 0;
+    if (PL.lay && ST.map) ST.map.removeLayer(PL.lay);
+    PL.lay = null;
+    if (ST.layer && ST.map) ST.layer.addTo(ST.map);
+    $('#stPX').hidden = true; $('#stPlay').classList.remove('on');
+    $('#stPT').textContent = '--:--'; $('#stPR').value = 0;
+  }
+  function playRender() {
+    const t = PL.t;
+    PL.ws.forEach((w) => {
+      let lo = 0, hi = w.P.length;  // t 까지 온 점 개수
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (w.P[mid][0] <= t) lo = mid + 1; else hi = mid; }
+      if (lo === w.k) return;
+      w.k = lo;
+      const ll = w.P.slice(0, lo).map((q) => [q[1], q[2]]);
+      w.casing.setLatLngs(ll); w.line.setLatLngs(ll);
+      if (lo) { w.dot.setLatLng(ll[ll.length - 1]); if (!PL.lay.hasLayer(w.dot)) w.dot.addTo(PL.lay); } else if (PL.lay.hasLayer(w.dot)) PL.lay.removeLayer(w.dot);
+    });
+    const pt = $('#stPT'); if (pt) pt.textContent = hm(t);
+    const r = $('#stPR'); if (r && PL.t1 > PL.t0) r.value = Math.round((t - PL.t0) / (PL.t1 - PL.t0) * 1000);
   }
 
   function exportDialog() {

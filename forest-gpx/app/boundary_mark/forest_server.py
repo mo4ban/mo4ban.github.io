@@ -148,6 +148,48 @@ def delete_file(pid: str, fid: int) -> dict:
     return _call("DELETE", f"/api/projects/{_pid(pid)}/files/{int(fid)}")
 
 
+# ---- 사업 경계 (경계추출 결과를 사업에 저장한 GPX) → 동선 보기 지도 ----
+_bcache: dict = {}
+
+
+def parse_boundary_gpx(data: bytes) -> list[dict]:
+    """GPX 의 트랙(구역)마다 {name, coords:[[위도, 경도], ...]}"""
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(data)
+    local = lambda el: el.tag.rsplit("}", 1)[-1]  # noqa: E731
+    out = []
+    for trk in [e for e in root.iter() if local(e) in ("trk", "rte")]:
+        nm = next((c.text or "" for c in trk if local(c) == "name"), "")
+        pts = [e for e in trk.iter() if local(e) in ("trkpt", "rtept")]
+        coords = []
+        for p in pts:
+            try:
+                coords.append([round(float(p.get("lat")), 7), round(float(p.get("lon")), 7)])
+            except (TypeError, ValueError):
+                pass
+        if len(coords) >= 2:
+            out.append({"name": nm.strip(), "coords": coords})
+    return out
+
+
+def boundary(pid: str) -> dict:
+    """사업 파일 중 종류 '경계'인 GPX 를 읽어 구역 선들 (같은 파일은 PC 메모리에 기억)"""
+    gs = [f for f in files(pid) if f.get("kind") == "경계" and str(f.get("name", "")).lower().endswith(".gpx")]
+    tracks = []
+    for f in gs[:10]:
+        key = (pid, f.get("id"), f.get("size"), f.get("sha256") or f.get("uploaded_at") or f.get("created_at"))
+        if key not in _bcache:
+            data, _ = download(pid, f["id"])
+            try:
+                _bcache[key] = parse_boundary_gpx(data)
+            except Exception:  # noqa: BLE001  깨진 GPX 는 건너뜀
+                _bcache[key] = []
+            if len(_bcache) > 200:
+                _bcache.pop(next(iter(_bcache)))
+        tracks += [dict(t, file=f["name"]) for t in _bcache[key]]
+    return {"tracks": tracks}
+
+
 # ---------- 현장관리 (근로자·배정·동선) : 화면이 부르는 서버 주소 중 허용된 것만 그대로 전달 ----------
 _GPS_PATHS = [
     (r"workers", {"GET", "POST"}),

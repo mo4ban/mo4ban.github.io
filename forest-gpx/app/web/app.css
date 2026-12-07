@@ -819,3 +819,17 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .bz-found.ok { padding: 8px 12px; background: var(--pass-bg); color: var(--ink); border-radius: var(--r-1); }
 .bz-found.bad { padding: 8px 12px; background: var(--caution-bg); color: var(--ink); border-radius: var(--r-1); }
 #bzDialog .bz-auto { background: var(--pass-bg); }
+/* 동선 보기 지도: 사업 경계 */
+.st-mapctl { right: 56px; }
+.pccont.st-bnd.on { background: #C7362C; border-color: #C7362C; }
+.st-legend i.st-bi { background: none; height: 0; border-top: 3px solid; }
+.leaflet-tooltip.st-bname { background: none; border: 0; box-shadow: none; padding: 0; }
+.leaflet-tooltip.st-bname::before { display: none; }
+.st-bname span { display: inline-block; padding: 2px 8px; border-left: 4px solid; border-radius: 3px; background: rgba(17, 22, 19, .78); color: #fff; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+/* 동선 재생 */
+.st-play { position: absolute; left: 12px; right: 12px; bottom: 26px; z-index: 600; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: var(--r-2); background: var(--sheet); box-shadow: 0 1px 6px #0004; font-size: 12.5px; }
+.st-play input[type=range] { flex: 1; min-width: 80px; accent-color: var(--pine); }
+.st-play select { padding: 5px 6px; border: 1px solid var(--rule); border-radius: var(--r-1); background: var(--sheet); color: var(--ink); font: inherit; font-size: 12px; }
+.st-play .st-pt { font-variant-numeric: tabular-nums; min-width: 44px; font-size: 15px; }
+.st-play button { padding: 5px 12px; font-size: 12.5px; }
+.st-mapwrap .st-legend { bottom: 76px; }

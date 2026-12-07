@@ -1112,7 +1112,7 @@
     acontent.innerHTML = h || '<p class="also">설명서·시방서 없음</p>';
   }
 
-  window.FX = { state, api, esc, toast, won, setAward, mapLayers, go: (h) => { location.hash = h; } };
+  window.FX = { state, api, esc, toast, won, setAward, mapLayers, riOverlay, go: (h) => { location.hash = h; } };
 
   // ---------- 배치 그림 ----------
   function showSheet(i) {
@@ -1300,6 +1300,38 @@
     [[L_.cad, '브이월드 지적도'], [L_.cadLbl, '브이월드 지적도'], [L_.hyb, '브이월드 지명']].forEach(([l, n]) => { if (l) l.on('tileerror', tileErr(n)); });
     Object.entries(L_.bases).forEach(([n, l]) => { if (/^브이월드|API/.test(n)) l.on('tileerror', tileErr(n)); });
     return L_;
+  }
+  // 리(법정리) 경계·이름 겹치기 — 필지정보 통합조회·동선 보기가 같이 씀. 11단계부터, 받아 둔 범위 안에서는 다시 안 받음
+  function riOverlay(m, note) {
+    const R = { on: false, line: null, box: null, z: 0, seq: 0, t: 0 };
+    const say = (t) => { if (note) note.textContent = t; };
+    const clear = () => { if (R.line) { m.removeLayer(R.line); R.line = null; } R.box = null; };
+    const draw = () => {
+      clearTimeout(R.t);
+      R.t = setTimeout(async () => {
+        const seq = ++R.seq;
+        if (!R.on) { clear(); say(''); return; }
+        const z = Math.round(m.getZoom());
+        if (z < 11) { clear(); say('더 확대하면 보입니다'); return; }
+        const view = m.getBounds();
+        if (R.line && R.box && R.box.contains(view) && R.z === z) return;
+        const b = view.pad(0.3); say('불러오는 중');
+        let g; try { g = await api('/api/ri?w=' + b.getWest().toFixed(5) + '&s=' + b.getSouth().toFixed(5) + '&e=' + b.getEast().toFixed(5) + '&n=' + b.getNorth().toFixed(5) + '&z=' + z); }
+        catch (e) { if (seq === R.seq) say(e.message); return; }
+        if (seq !== R.seq || !R.on) return;
+        clear(); R.box = b; R.z = z;
+        const grp = L.layerGroup();
+        L.geoJSON(g.lines || g, { interactive: false, style: { color: '#FFFFFF', weight: z >= 14 ? 4 : 3, opacity: 1, dashArray: '12 8', lineCap: 'butt', fill: false } }).addTo(grp);
+        const fs = z >= 16 ? 22 : z >= 14 ? 18 : z >= 13 ? 15 : 13;  // 확대할수록 조금 크게 (위성 지도를 가리지 않게)
+        g.features.forEach((f) => {
+          const [x, y] = f.properties.label;
+          L.marker([y, x], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'rilabel', iconSize: [0, 0], html: '<span style="font-size:' + fs + 'px">' + esc(f.properties.name || '') + '</span>' }) }).addTo(grp);
+        });
+        R.line = grp.addTo(m); say('');
+      }, 250);
+    };
+    m.on('moveend', draw);
+    return { set(on) { R.on = !!on; draw(); } };
   }
   async function ensureMap() {
     if (!geo.settings) { try { geo.settings = await api('/api/settings'); } catch (e) { geo.settings = {}; } }

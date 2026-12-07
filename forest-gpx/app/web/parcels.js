@@ -12,7 +12,7 @@
   let savedCm = false; try { savedCm = !!localStorage.getItem('fx.pcContourMap'); } catch (e) { /* 무시 */ }
   let savedRi = false; try { savedRi = !!localStorage.getItem('fx.pcRi'); } catch (e) { /* 무시 */ }
   let savedFold = false; try { savedFold = !!localStorage.getItem('fx.pcFold'); } catch (e) { /* 무시 */ }
-  const ST = { fold: savedFold, radius: RADII.includes(savedR) ? savedR : 100, map: null, bases: {}, base: null, hyb: null, sel: new Map(), cur: null, contour: CONTOURS.includes(savedC) ? savedC : 5, cmap: savedCm, cline: null, cseq: 0, rows: [{ q: '', st: '' }], shape: null, ri: savedRi, rline: null, rbox: null, rz: 0, rseq: 0 };
+  const ST = { fold: savedFold, radius: RADII.includes(savedR) ? savedR : 100, map: null, bases: {}, base: null, hyb: null, sel: new Map(), cur: null, contour: CONTOURS.includes(savedC) ? savedC : 5, cmap: savedCm, cline: null, cseq: 0, rows: [{ q: '', st: '' }], shape: null, ri: savedRi };
   const SEL_STYLE = { color: '#F2C230', weight: 3.5, fillColor: '#F2C230', fillOpacity: 0.22 };
   const CUR_STYLE = { color: '#FFFFFF', weight: 1.4, dashArray: '6 5', fill: false };
 
@@ -52,13 +52,13 @@
     $('#pcCont').addEventListener('click', () => { ST.cmap = !ST.cmap; try { localStorage.setItem('fx.pcContourMap', ST.cmap ? '1' : ''); } catch (e) { /* 무시 */ } $('#pcCont').classList.toggle('on', ST.cmap); drawContours(); });
     m.on('moveend', drawContours);
     $('#pcRi').classList.toggle('on', ST.ri);
-    $('#pcRi').addEventListener('click', () => { ST.ri = !ST.ri; try { localStorage.setItem('fx.pcRi', ST.ri ? '1' : ''); } catch (e) { /* 무시 */ } $('#pcRi').classList.toggle('on', ST.ri); drawRi(); });
-    m.on('moveend', drawRi);
+    const riO = fx().riOverlay(m, $('#pcRNote'));
+    $('#pcRi').addEventListener('click', () => { ST.ri = !ST.ri; try { localStorage.setItem('fx.pcRi', ST.ri ? '1' : ''); } catch (e) { /* 무시 */ } $('#pcRi').classList.toggle('on', ST.ri); riO.set(ST.ri); });
     m.on('moveend', () => { try { localStorage.setItem('fx.pcView', JSON.stringify({ c: m.getCenter(), z: m.getZoom() })); } catch (e) { /* 무시 */ } });
     m.on('click', (ev) => clickAt(ev));
     if (window.ResizeObserver) new ResizeObserver(() => m.invalidateSize({ pan: false })).observe(el);
     renderSearch();
-    drawContours(); drawRi();
+    drawContours(); riO.set(ST.ri);
   }
 
   // ---------- 등고선 (지도) : 보이는 범위만, 확대 단계에 따라 간격 50·20·10·5m ----------
@@ -86,33 +86,6 @@
         : (hasTopo ? '수치지형도 ' : '브이월드 ') + g.interval + 'm 간격';
       note.classList.toggle('approx', !!g.approx); note.title = g.note || '';
       const ac = m.attributionControl; if (ST.cattr) ac.removeAttribution(ST.cattr); ST.cattr = g.attribution || ''; if (ST.cattr) ac.addAttribution(ST.cattr);
-    }, 250);
-  }
-  // ---------- 리(법정리) 경계·이름 : 11단계부터, 받아 둔 범위 안에서는 다시 안 받음 ----------
-  let riTimer = 0;
-  function drawRi() {
-    clearTimeout(riTimer);
-    riTimer = setTimeout(async () => {
-      const m = ST.map; const seq = ++ST.rseq; const note = $('#pcRNote');
-      const clear = () => { if (ST.rline) { m.removeLayer(ST.rline); ST.rline = null; } ST.rbox = null; };
-      if (!ST.ri) { clear(); note.textContent = ''; return; }
-      const z = Math.round(m.getZoom());
-      if (z < 11) { clear(); note.textContent = '더 확대하면 보입니다'; return; }
-      const view = m.getBounds();
-      if (ST.rline && ST.rbox && ST.rbox.contains(view) && ST.rz === z) return;
-      const b = view.pad(0.3); note.textContent = '불러오는 중';
-      let g; try { g = await fx().api('/api/ri?w=' + b.getWest().toFixed(5) + '&s=' + b.getSouth().toFixed(5) + '&e=' + b.getEast().toFixed(5) + '&n=' + b.getNorth().toFixed(5) + '&z=' + z); }
-      catch (e) { if (seq === ST.rseq) note.textContent = e.message; return; }
-      if (seq !== ST.rseq || !ST.ri) return;
-      clear(); ST.rbox = b; ST.rz = z;
-      const grp = L.layerGroup();
-      L.geoJSON(g.lines || g, { interactive: false, style: { color: '#FFFFFF', weight: z >= 14 ? 4 : 3, opacity: 1, dashArray: '12 8', lineCap: 'butt', fill: false } }).addTo(grp);
-      const fs = z >= 16 ? 22 : z >= 14 ? 18 : z >= 13 ? 15 : 13;  // 확대할수록 조금 크게 (위성 지도를 가리지 않게)
-      g.features.forEach((f) => {
-        const [x, y] = f.properties.label;
-        L.marker([y, x], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'rilabel', iconSize: [0, 0], html: '<span style="font-size:' + fs + 'px">' + esc(f.properties.name || '') + '</span>' }) }).addTo(grp);
-      });
-      ST.rline = grp.addTo(m); note.textContent = '';
     }, 250);
   }
   function setBase(name) {

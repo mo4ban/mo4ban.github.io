@@ -1056,6 +1056,13 @@ async def biz_upload(pid: str, files: list[UploadFile] = File(...), kind: str = 
     return {"files": out}
 
 
+@app.get("/api/biz/projects/{pid}/boundary")
+def biz_boundary(pid: str):
+    """사업 경계(경계추출 GPX) 선 — 동선 보기 지도에 겹쳐 그림"""
+    from . import forest_server as fs
+    return _fs(fs.boundary, pid)
+
+
 @app.get("/api/biz/projects/{pid}/files/{fid}")
 def biz_download(pid: str, fid: int, name: str = "파일"):
     from urllib.parse import quote
