@@ -19,7 +19,8 @@ LABELS = {
     "amount": ["계약금액", "도급금액", "도급액", "사업비"],
     "contract_date": ["계약일자", "계약일", "계약년월일"],
     "start_date": ["착수일자", "착수일", "착수년월일", "착공일자", "착공일", "착공년월일"],
-    "end_date": ["완료예정일자", "완료예정일", "준공예정일자", "준공예정일", "준공예정년월일", "완료일", "준공일"],
+    "end_date": ["완료예정일자", "완료예정일", "준공예정일자", "준공예정일", "준공예정년월일", "준공기한", "완료기한",
+                 "준공일자", "준공년월일", "준공일", "완료일자", "완료일"],
     "period": ["사업기간", "계약기간", "공사기간", "과업기간", "용역기간"],
     "contractor": ["상호", "업체명", "회사명", "계약업체"],
     "client_label": ["수신", "발주처", "발주기관", "수요기관"],
@@ -30,6 +31,10 @@ _NUM = re.compile(r"^\s*(?:\d{1,2}|[가-하]|[①-⑳])\s*[.)]\s*")
 _DATE = re.compile(r"((?:19|20)\d\d)\s*[년.\-/]\s*(\d{1,2})\s*[월.\-/]\s*(\d{1,2})")
 _HEAD = {"군수": "군", "시장": "시", "구청장": "구", "도지사": "도", "청장": "청", "소장": "소", "국장": "국",
          "본부장": "본부", "원장": "원", "사장": "", "이사장": ""}
+
+
+SEP = " ¦ "  # 엑셀 칸 사이 (값이 옆 칸 '(단위: 원)' 같은 것과 섞이지 않게)
+_UNIT = re.compile(r"[(\[]\s*단\s*위\s*[:：]?\s*[^)\]]{0,6}[)\]]|단\s*위\s*[:：]\s*(?:천\s*원|원|㎡|ha|m)(?![가-힣A-Za-z])")
 
 
 class StartDocError(ValueError):
@@ -55,7 +60,7 @@ def _xlsx_lines(data: bytes) -> list[str]:
         for row in ws.iter_rows(values_only=True):
             cells = [c for c in (_cell(v) for v in row) if c]
             if cells:
-                out.append(" ".join(cells))
+                out.append(SEP.join(cells))
     return out
 
 
@@ -78,7 +83,7 @@ def _xls_lines(data: bytes) -> list[str]:
                 if t:
                     cells.append(t)
             if cells:
-                out.append(" ".join(cells))
+                out.append(SEP.join(cells))
     return out
 
 
@@ -201,7 +206,7 @@ def text_lines(filename: str, data: bytes) -> list[str]:
 # ---- 글자 줄 → 사업 정보 ----
 def _split_label(line: str):
     """'1. 사 업 명 : 값' → ('name', '값'). 이름표가 아니면 None"""
-    s = _NUM.sub("", line)
+    s = re.sub(r"^[\s¦]+", "", _NUM.sub("", re.sub(r"^[\s¦]+", "", line)))
     compact = re.sub(r"\s", "", s)
     for lab, key in _LABEL_LIST:
         if compact.startswith(lab):
@@ -214,7 +219,13 @@ def _split_label(line: str):
             rest = s[k:]
             if rest[:1] and not re.match(r"[\s:：]", rest[:1]):
                 continue  # '위치' 뒤에 붙은 다른 글자(예: '위치도') → 이름표 아님
-            return key, rest.strip().lstrip(":：").strip()
+            # 엑셀: 이름표 다음 칸(':' 칸은 건너뜀) 하나만 값. 옆 칸의 '(단위: 원)' 등은 버림
+            parts = [x.strip() for x in rest.split("¦")]
+            while parts and re.fullmatch(r"[:：]?", parts[0]):
+                parts.pop(0)
+            val = parts[0] if parts else ""
+            val = _UNIT.sub("", val.lstrip(":：")).strip()
+            return key, re.sub(r"\s{2,}", " ", val)
     return None
 
 
@@ -252,12 +263,15 @@ def _client_from(compact: str) -> str:
 
 
 def _region(location: str, client: str) -> str:
-    toks = re.split(r"\s+", location or "")
-    gun = next((t for t in toks if re.fullmatch(r"[가-힣]{1,6}(?:시|군|구)", t)), "")
-    if not gun and re.fullmatch(r"[가-힣]{1,6}(?:시|군)", client or ""):
-        gun = client
-    myeon = next((t for t in toks if re.fullmatch(r"[가-힣]{1,6}(?:읍|면|동)", t)), "")
-    return " ".join(x for x in (gun, myeon) if x)
+    """지역 = 시·군 + 착수계 위치 그대로 (예: '철원군 근남면 잠곡리 산54-1임 외 5필지').
+    위치에 도 이름이 있으면 빼고 시·군부터, 시·군이 없으면 발주처(○○군) 붙임"""
+    toks = (location or "").split()
+    k = next((n for n, t in enumerate(toks) if re.fullmatch(r"[가-힣]{1,6}(?:시|군)", t)), None)
+    if k is not None:
+        return " ".join(toks[k:])
+    if toks and re.fullmatch(r"[가-힣]{1,6}(?:시|군)", client or ""):
+        return client + " " + " ".join(toks)
+    return " ".join(toks)
 
 
 def parse_lines(lines: list[str]) -> dict:
@@ -270,7 +284,7 @@ def parse_lines(lines: list[str]) -> dict:
             if val and key not in raw:
                 raw[key] = val
             continue
-        compact = re.sub(r"\s", "", ln)
+        compact = re.sub(r"[\s¦]", "", ln)
         if not client and re.search(r"(귀하|귀중)$", compact) and len(compact) <= 40:
             client = _client_from(compact)
     if not client and raw.get("client_label"):
@@ -289,8 +303,6 @@ def parse_lines(lines: list[str]) -> dict:
             out["start_date"] = ds[0]
         if len(ds) > 1 and not out["end_date"]:
             out["end_date"] = ds[-1]
-    if not out["start_date"] and out["contract_date"]:
-        out["start_date"] = out["contract_date"]
     m = re.search(r"(20\d\d)\s*년?", out["name"])
     year = int(m.group(1)) if m else None
     if not year:
@@ -308,8 +320,6 @@ def parse_lines(lines: list[str]) -> dict:
 
 def memo_of(o: dict) -> str:
     parts = []
-    if o.get("location"):
-        parts.append("위치: " + o["location"])
     if o.get("area"):
         parts.append("면적: " + o["area"])
     if o.get("amount"):

@@ -272,7 +272,7 @@
 
   // --- 새 사업 / 정보 고치기 ---
   // 착수계(엑셀·PDF·한글) → 새 사업 칸 채우기
-  const START_LABELS = { name: '사업명', year: '연도', region: '지역', client: '발주처', start_date: '시작일', end_date: '끝날' };
+  const START_LABELS = { name: '사업명', year: '연도', region: '지역', client: '발주처', start_date: '시작일(착수일)', end_date: '끝날(준공일·준공예정일)' };
   async function readStart(file, st) {
     const box = $('#bzFound');
     box.className = 'bz-found'; box.textContent = '\'' + file.name + '\' 읽는 중';
@@ -309,16 +309,16 @@
     const st = { file: null };
     d.innerHTML = '<form method="dialog" id="bzEditForm"><h2>' + (p ? '사업 정보 고치기' : '새 사업') + '</h2>' +
       (p ? '' : '<div class="bz-drop" id="bzDrop" role="button" tabindex="0"><b>착수계 파일을 여기에 끌어다 놓거나 눌러서 고르세요</b>' +
-        '<span>엑셀·PDF·한글(hwp) → 사업명·기간·발주처·지역·계약금액을 알아서 채웁니다</span>' +
+        '<span>엑셀·PDF·한글(hwp) → 사업명·지역·착수일·준공일·발주처를 알아서 채웁니다</span>' +
         '<input type="file" id="bzStartFile" hidden accept=".xlsx,.xlsm,.xls,.pdf,.hwp,.hwpx"></div><div id="bzFound" class="bz-found" role="status" aria-live="polite"></div>') +
       '<label class="field">사업명<input name="name" required maxlength="120" value="' + esc(v.name) + '"></label>' +
       '<div class="bz-2"><label class="field">연도<input name="year" type="number" min="2000" max="2100" required value="' + esc(v.year) + '"></label>' +
       '<label class="field">상태<select name="status">' + STATUSES.map((s) => '<option' + (s === v.status ? ' selected' : '') + '>' + s + '</option>').join('') + '</select></label></div>' +
-      '<div class="bz-2"><label class="field">지역<input name="region" maxlength="80" placeholder="예: 철원군 갈말읍" value="' + esc(v.region) + '"></label>' +
-      '<label class="field">발주처<input name="client" maxlength="80" value="' + esc(v.client) + '"></label></div>' +
-      '<div class="bz-2"><label class="field">시작일<input name="start_date" type="date" value="' + esc(v.start_date) + '"></label>' +
-      '<label class="field">끝날<input name="end_date" type="date" value="' + esc(v.end_date) + '"></label></div>' +
-      '<label class="field">입찰 공고번호<input name="bid_no" maxlength="40" value="' + esc((v.links || {}).bid_no || '') + '"></label>' +
+      '<label class="field">지역<input name="region" maxlength="80" placeholder="예: 철원군 근남면 잠곡리 산54-1 외 5필지" value="' + esc(v.region) + '"></label>' +
+      '<div class="bz-2"><label class="field">시작일 (착수일)<input name="start_date" type="date" value="' + esc(v.start_date) + '"></label>' +
+      '<label class="field">끝날 (준공일·준공예정일)<input name="end_date" type="date" value="' + esc(v.end_date) + '"></label></div>' +
+      '<div class="bz-2"><label class="field">발주처<input name="client" maxlength="80" value="' + esc(v.client) + '"></label>' +
+      '<label class="field">입찰 공고번호<input name="bid_no" maxlength="40" value="' + esc((v.links || {}).bid_no || '') + '"></label></div>' +
       '<label class="field">메모<textarea name="memo" rows="3" maxlength="2000">' + esc(v.memo) + '</textarea></label>' +
       '<div id="bzSim"></div><p class="also" id="bzEMsg" role="status" aria-live="polite"></p>' +
       '<div class="dialog-actions"><button class="ghost" type="button" value="cancel" id="bzCancel">닫기</button><button class="primary narrow" type="submit" id="bzSave">' + (p ? '저장' : '만들기') + '</button></div></form>';

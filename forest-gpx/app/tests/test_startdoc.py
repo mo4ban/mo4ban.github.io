@@ -34,11 +34,11 @@ def test_parse_lines_sample_form():
     assert r["name"] == "2026년 산불예방숲가꾸기 시험-1권역"
     assert r["year"] == 2026
     assert r["client"] == "철원군"
-    assert r["region"] == "철원군 근남면"  # 위치에 군이 없으면 발주처의 군
+    assert r["region"] == "철원군 근남면 잠곡리 산1-1임 외 3필지"  # 위치에 군이 없으면 발주처의 군
     assert (r["contract_date"], r["start_date"], r["end_date"]) == ("2026-11-11", "2026-11-13", "2027-01-01")
     assert r["amount"] == 102000000
     assert r["contractor"] == "㈜가나다"
-    assert "계약금액: 102,000,000원" in r["memo"] and "위치: 근남면 잠곡리" in r["memo"]
+    assert "계약금액: 102,000,000원" in r["memo"] and "위치" not in r["memo"]
 
 
 def test_period_and_other_labels():
@@ -46,7 +46,7 @@ def test_period_and_other_labels():
                               "사업기간: 2025. 3. 5. ~ 2025. 11. 30.", "수 신 : 북부지방산림청장"])
     assert r["name"] == "숲가꾸기 사업" and r["year"] == 2025
     assert (r["start_date"], r["end_date"]) == ("2025-03-05", "2025-11-30")
-    assert r["region"] == "화천군 상서면"
+    assert r["region"] == "화천군 상서면 일원"  # 도 이름은 뺌
     assert r["client"] == "북부지방산림청"
 
 
@@ -109,7 +109,7 @@ def test_hwpx():
     with zipfile.ZipFile(b, "w") as z:
         z.writestr("Contents/section0.xml", sec)
     r = startdoc.read("착수계.hwpx", b.getvalue())
-    assert r["amount"] == 102000000 and r["region"] == "철원군 근남면"
+    assert r["amount"] == 102000000 and r["region"] == "철원군 근남면 잠곡리 산1-1임 외 3필지"
 
 
 def _rec(tag, body):
@@ -147,3 +147,23 @@ def test_endpoint():
     assert r.status_code == 200 and r.json()["year"] == 2026
     r = c.post("/api/biz/parse-start", files={"file": ("a.png", b"x")})
     assert r.status_code == 400 and "사진" in r.json()["detail"]
+
+
+def test_xlsx_unit_cell_not_in_name_and_no_contract_date_as_start():
+    """옆 칸 '(단위: 원)'은 사업명에 안 붙음. 착수일이 없으면 계약일을 시작일로 쓰지 않음"""
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["1.", "사 업 명", ":", "2026년 산불예방숲가꾸기 시험-1권역", None, "(단위 : 원)"])
+    ws.append(["2.", "계약일자", ":", "2026. 11. 11."])
+    ws.append(["3.", "준공일", ":", "2027. 1. 1."])
+    b = io.BytesIO()
+    wb.save(b)
+    r = startdoc.read("착수계.xlsx", b.getvalue())
+    assert r["name"] == "2026년 산불예방숲가꾸기 시험-1권역"
+    assert r["start_date"] == "" and r["end_date"] == "2027-01-01"
+
+
+def test_unit_text_removed_from_pdf_line():
+    r = startdoc.parse_lines(["사업명 : 숲가꾸기 (단위: 원)"])
+    assert r["name"] == "숲가꾸기"
