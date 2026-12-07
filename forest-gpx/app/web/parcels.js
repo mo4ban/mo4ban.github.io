@@ -240,7 +240,7 @@
     $('#ffCheck').addEventListener('click', () => ffCheck(false));
     $('#ffFgis').addEventListener('click', async () => {  // 산림청 지도 서버에 실제로 물어보고 단계별 결과를 그대로 보여 준다
       const msg = $('#ffFgisMsg'); const bt = $('#ffFgis'); msg.hidden = false; msg.textContent = '산림청 지도에 묻는 중…'; bt.disabled = true;
-      try { const r = await fx().api('/api/forestfn/fgis-test', { method: 'POST' }); msg.textContent = (r.ok ? '연결됨 — ' : '안 됨 — ') + r.steps.join(' / '); }
+      try { const r = await fx().api('/api/forestfn/fgis-test', { method: 'POST' }); msg.innerHTML = '<b>' + (r.ok ? '연결됨' : '안 됨') + '</b><br>' + r.steps.map(esc).join('<br>'); }
       catch (e) { msg.textContent = '안 됨 — ' + e.message; }
       bt.disabled = false;
     });

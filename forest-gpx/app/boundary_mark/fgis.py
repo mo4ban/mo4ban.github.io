@@ -396,4 +396,105 @@ def test(lon: float = 127.33, lat: float = 38.16, fetch=None) -> dict:
             rep["result"] = r
     except Exception as e:
         rep["steps"].append("실패: " + str(e))
+    try:
+        rep["steps"] += probe(lon, lat, fetch)
+    except Exception as e:
+        rep["steps"].append("다른 입구 시험 실패: " + str(e))
     return rep
+
+
+# ---------- 다른 입구 시험 (속성을 바로 주는 길이 열려 있는지) ----------
+ROOT = BASE.split("/rest/")[0]           # …/iserver/services/map-fdms
+MAP = BASE.rsplit("/", 1)[1]             # TB_FGDI_CNMP
+FN_HINT = ("FNCTN", "FNC", "기능", "MAIN", "SUB")
+
+
+def _short(raw: bytes, n: int = 160) -> str:
+    import re
+    t = raw[:4000].decode("utf-8", "replace")
+    t = re.sub(r"<[^>]+>", " ", t)
+    return re.sub(r"\s+", " ", t).strip()[:n]
+
+
+def _try(fetch, url: str):
+    """(성공?, 받은 것 또는 오류 글)"""
+    try:
+        return True, _http(url, fetch=fetch)
+    except FgisError as e:
+        return False, str(e)
+
+
+def _has_fn(raw: bytes) -> bool:
+    t = raw[:200000].decode("utf-8", "replace")
+    return any(h in t for h in FN_HINT) or any(n in t for n in ("수원함양", "목재생산", "산지재해", "자연환경보전", "산림휴양", "생활환경보전"))
+
+
+def probe(lon: float, lat: float, fetch=None) -> list[str]:
+    """WMS 점 조회 · UTFGrid · WFS 가 열려 있는지 시험해 한 줄씩 보고 (속성을 바로 주면 색으로 짐작할 필요 없음)."""
+    import re
+
+    from .crs import transformer
+    out: list[str] = []
+    x, y = transformer(4326, 3857).transform(lon, lat)
+    # 레이어 이름 (layers.json 의 하위 레이어)
+    names = []
+    ok, raw = _try(fetch, BASE + "/layers.json")
+    if ok:
+        try:
+            def walk(n):
+                if isinstance(n, list):
+                    for v in n:
+                        walk(v)
+                elif isinstance(n, dict):
+                    if isinstance(n.get("name"), str) and n["name"] not in names:
+                        names.append(n["name"])
+                    for v in n.values():
+                        if isinstance(v, (list, dict)):
+                            walk(v)
+            walk(json.loads(raw.decode("utf-8-sig")))
+        except ValueError:
+            pass
+    out.append("레이어 이름: " + (", ".join(names[:6]) or "없음"))
+    # 1) WMS
+    for ver, srs_key in (("1.1.1", "SRS"), ("1.3.0", "CRS")):
+        svc = f"{ROOT}/wms{ver.replace('.', '')[:3]}/{MAP}"
+        ok, raw = _try(fetch, svc + "?" + urllib.parse.urlencode({"SERVICE": "WMS", "VERSION": ver, "REQUEST": "GetCapabilities"}))
+        if not ok:
+            out.append(f"WMS {ver} 목록: 안 됨 ({raw[:80]})")
+            continue
+        lays = re.findall(r"<Name>([^<]+)</Name>", raw.decode("utf-8", "replace"))
+        out.append(f"WMS {ver} 목록: 됨, 레이어 {', '.join(lays[:5]) or '없음'}")
+        q = ",".join(lays[1:3] or lays[:1] or names[:1] or [MAP])
+        d = 50.0
+        bbox = f"{x - d},{y - d},{x + d},{y + d}"
+        for fmt in ("application/json", "text/plain", "application/vnd.ogc.gml", "text/html"):
+            prm = {"SERVICE": "WMS", "VERSION": ver, "REQUEST": "GetFeatureInfo", "LAYERS": q, "QUERY_LAYERS": q,
+                   "STYLES": "", srs_key: "EPSG:3857", "BBOX": bbox, "WIDTH": 101, "HEIGHT": 101,
+                   "INFO_FORMAT": fmt, "FEATURE_COUNT": 5}
+            prm.update({"X": 50, "Y": 50} if ver == "1.1.1" else {"I": 50, "J": 50})
+            ok, r2 = _try(fetch, svc + "?" + urllib.parse.urlencode(prm))
+            if ok:
+                out.append(f"WMS 점 조회 {fmt}: {'★ 기능 속성 있음' if _has_fn(r2) else '응답'} — {_short(r2)}")
+                if _has_fn(r2):
+                    break
+            else:
+                out.append(f"WMS 점 조회 {fmt}: 안 됨 ({r2[:60]})")
+        break
+    # 2) UTFGrid
+    res = MERC0 / 2 ** 17
+    tx, ty = int((x - LEFT_GUESS) / (TILE * res)), int((TOP_GUESS - y) / (TILE * res))
+    for lay in (names[1:2] or []) + [MAP]:
+        prm = {"layerName": lay, "utfTileSize": 256, "utfresolution": 4, "x": tx, "y": ty,
+               "scale": repr(0.0254 / (96 * res)), "prjCoordSys": json.dumps({"epsgCode": 3857})}
+        ok, r3 = _try(fetch, BASE + "/utfgrid.json?" + urllib.parse.urlencode(prm))
+        out.append(f"UTFGrid ({lay}): " + ((("★ 기능 속성 있음 — " if _has_fn(r3) else "응답 — ") + _short(r3)) if ok else f"안 됨 ({r3[:60]})"))
+        if ok and _has_fn(r3):
+            break
+    # 3) WFS
+    for svc in (f"{ROOT}/wfs100/{MAP}", ROOT.replace("map-", "data-") + "/wfs100"):
+        ok, r4 = _try(fetch, svc + "?SERVICE=WFS&VERSION=1.0.0&REQUEST=GetCapabilities")
+        out.append(f"WFS 목록 ({svc.rsplit('/', 2)[-2]}): " + (("됨 — " + _short(r4, 120)) if ok else f"안 됨 ({r4[:60]})"))
+    return out
+
+
+LEFT_GUESS, TOP_GUESS = 1.3868861496770205e7, 4666869.2351654265  # 산림청 지도 범위 (layers.json 실제 값)

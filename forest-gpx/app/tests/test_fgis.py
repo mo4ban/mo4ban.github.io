@@ -52,7 +52,8 @@ def fake_server(split_x, legend_in="legend", fail=False):
             return json.dumps({"layerLegends": [{"layerName": "TB_FGDI_CNMP", "legends": [
                 {"label": "수원함양", "imageData": icon(A), "contentType": "png"},
                 {"label": "목재생산", "imageData": icon(B), "contentType": "png"}]}]}).encode()
-        assert "/tileImage.png?" in url
+        if "/tileImage.png?" not in url:
+            raise G.FgisError("산림청 지도 서버 응답 404: 없음")
         q = dict(urllib.parse.parse_qsl(url.split("?", 1)[1]))
         res = 0.0254 / (96 * float(q["scale"]))
         x, y = int(q["x"]), int(q["y"])
@@ -107,7 +108,7 @@ def test_backoff_after_failure():
 def test_test_report():
     fetch, _ = fake_server(0, fail=True)
     rep = G.test(fetch=fetch)
-    assert rep["ok"] is False and "실패" in rep["steps"][-1]
+    assert rep["ok"] is False and any(s.startswith("실패") for s in rep["steps"])
     fetch, _ = fake_server(1e9)  # 전부 수원함양
     rep = G.test(fetch=fetch)
     assert rep["ok"] and rep["result"][0]["main"] == "수원함양림" and any("범례" in s for s in rep["steps"])
@@ -195,3 +196,20 @@ def test_calibrate_all_six_with_some_mismatch(tmp_path, monkeypatch):
     inf = G.info(fetch)
     assert dict(inf["legend"]) == dict(zip(names, cols))
     F._reset_cache()
+
+
+def test_probe_reports_open_doors():
+    """다른 입구 시험: WMS 점 조회가 기능 속성을 주면 ★ 로 표시, 막힌 곳은 '안 됨'"""
+    def fetch(url):
+        if url.endswith("/layers.json"):
+            return json.dumps([{"name": "TB_FGDI_CNMP", "subLayers": {"layers": [{"name": "TB_FGDI_CNMP@fdms"}]}}]).encode()
+        if "REQUEST=GetCapabilities" in url and "wms111" in url:
+            return b"<WMT_MS_Capabilities><Layer><Name>TB_FGDI_CNMP</Name><Layer><Name>0.0</Name></Layer></Layer></WMT_MS_Capabilities>"
+        if "REQUEST=GetFeatureInfo" in url and "text%2Fplain" in url:
+            return "MAIN_FNCTN = 수원함양림; SUB_FNCTN = 산지재해방지림".encode()
+        raise G.FgisError("산림청 지도 서버 응답 404: 없음")
+    out = G.probe(127.33, 38.16, fetch)
+    assert out[0] == "레이어 이름: TB_FGDI_CNMP, TB_FGDI_CNMP@fdms"
+    assert any(s.startswith("WMS 1.1.1 목록: 됨") for s in out)
+    assert any("★ 기능 속성 있음" in s and "수원함양림" in s for s in out)
+    assert any(s.startswith("UTFGrid") and "안 됨" in s for s in out)
