@@ -162,3 +162,38 @@ def test_upload_too_big(env, monkeypatch):
                files={"file": ("big.bin", b"x" * (1024 * 1024 + 10))}, data={"kind": "기타"})
     assert r.status_code == 413
     assert not list((tmp / "files" / p["folder"] / "기타").iterdir())
+
+
+def test_project_boundary_from_gpx(env):
+    """관리자 휴대폰 지도: 사업 파일 중 '경계' GPX 만 선으로"""
+    c, tmp = env
+    h = login(c)
+    p = make(c, h)
+    url = f"/api/projects/{p['id']}/files"
+    gpx = (b'<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><name>\xea\xb5\xac\xec\x97\xad 1</name><trkseg>'
+           b'<trkpt lat="38.1" lon="127.3"/><trkpt lat="38.1" lon="127.31"/><trkpt lat="38.11" lon="127.31"/><trkpt lat="38.1" lon="127.3"/>'
+           b'</trkseg></trk></gpx>')
+    c.post(url, headers=h, files={"file": ("경계.gpx", gpx)}, data={"kind": "경계"})
+    c.post(url, headers=h, files={"file": ("동선.gpx", gpx)}, data={"kind": "기타"})
+    c.post(url, headers=h, files={"file": ("깨진.gpx", b"<gpx")}, data={"kind": "경계"})
+    r = c.get(f"/api/projects/{p['id']}/boundary", headers=h).json()
+    assert r["name"] == p["name"] and len(r["tracks"]) == 1
+    assert r["tracks"][0]["name"] == "구역 1" and r["tracks"][0]["coords"][0] == [38.1, 127.3]
+    assert c.get(f"/api/projects/{p['id']}/boundary").status_code == 401
+
+
+def test_mobile_pages(env):
+    """관리자 휴대폰 화면 파일: /m/ 에서만, 밖의 파일은 못 받음, 지도 바탕 그림 허용"""
+    c, _ = env
+    r = c.get("/m", follow_redirects=False)
+    assert r.status_code == 308 and r.headers["location"] == "/m/"
+    r = c.get("/m/")
+    assert r.status_code == 200 and "산림사업 관리" in r.text
+    assert "mt1.google.com" in r.headers["content-security-policy"]
+    assert c.get("/m/m.js").status_code == 200
+    assert c.get("/m/manifest.webmanifest").headers["content-type"].startswith("application/manifest+json")
+    assert c.get("/m/sw.js").headers["service-worker-allowed"] == "/m/"
+    assert c.get("/m/leaflet/leaflet.js").status_code == 200
+    for bad in ("/m/../main.py", "/m/%2e%2e/config.py", "/m/../../etc/passwd", "/m/nothing.js"):
+        assert c.get(bad).status_code == 404, bad
+    assert "google" not in c.get("/api/health").headers["content-security-policy"]  # 다른 주소는 그대로

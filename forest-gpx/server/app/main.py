@@ -42,9 +42,12 @@ async def _security_headers(request, call_next):
     res.headers["X-Content-Type-Options"] = "nosniff"
     res.headers["X-Frame-Options"] = "DENY"
     res.headers["Referrer-Policy"] = "no-referrer"
+    # 관리자 휴대폰 화면(/m)은 지도 바탕 그림(구글·오픈스트리트맵 타일)만 밖에서 받음
+    img = "'self' data:" + (" https://mt0.google.com https://mt1.google.com https://mt2.google.com https://mt3.google.com"
+                            " https://tile.openstreetmap.org" if request.url.path.startswith("/m") else "")
     res.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self' 'unsafe-inline'; "
-        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")
+        f"style-src 'self' 'unsafe-inline'; img-src {img}; frame-ancestors 'none'")
     if request.url.path.startswith("/api/") and "Cache-Control" not in res.headers:
         res.headers["Cache-Control"] = "no-store"
     return res
@@ -552,6 +555,40 @@ def download_file(pid: str, fid: int, user=Depends(current_user), d: Database = 
     return FileResponse(path, filename=f["name"], media_type="application/octet-stream")
 
 
+def parse_boundary_gpx(data: bytes) -> list[dict]:
+    """경계추출 GPX 의 트랙(구역)마다 {name, coords:[[위도, 경도], ...]}"""
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(data)
+    local = lambda el: el.tag.rsplit("}", 1)[-1]  # noqa: E731
+    out = []
+    for trk in [e for e in root.iter() if local(e) in ("trk", "rte")]:
+        nm = next((c.text or "" for c in trk if local(c) == "name"), "")
+        coords = []
+        for p in (e for e in trk.iter() if local(e) in ("trkpt", "rtept")):
+            try:
+                coords.append([round(float(p.get("lat")), 7), round(float(p.get("lon")), 7)])
+            except (TypeError, ValueError):
+                pass
+        if len(coords) >= 2:
+            out.append({"name": nm.strip(), "coords": coords})
+    return out
+
+
+@app.get("/api/projects/{pid}/boundary")
+def project_boundary(pid: str, user=Depends(current_user), d: Database = Depends(get_db)):
+    """사업 경계 = 사업 파일 중 종류 '경계'인 GPX (관리자 휴대폰 지도)"""
+    row = _get_project(d, pid)
+    tracks = []
+    for f in d.q("SELECT name FROM project_files WHERE project_id=? AND kind='경계' AND deleted=0 "
+                 "AND lower(name) LIKE '%.gpx' ORDER BY created_at DESC LIMIT 10", (pid,)):
+        path = _project_dir(row) / "경계" / f["name"]
+        try:
+            tracks += [dict(t, file=f["name"]) for t in parse_boundary_gpx(path.read_bytes())]
+        except Exception:  # noqa: BLE001  지워졌거나 깨진 파일은 건너뜀
+            continue
+    return {"name": row["name"], "tracks": tracks}
+
+
 @app.delete("/api/projects/{pid}/files/{fid}")
 def delete_file(pid: str, fid: int, user=Depends(current_user), d: Database = Depends(get_db)):
     row = _get_project(d, pid)
@@ -570,3 +607,8 @@ def delete_file(pid: str, fid: int, user=Depends(current_user), d: Database = De
 from . import gps  # noqa: E402  (위의 로그인 함수를 씀)
 
 app.include_router(gps.router)
+
+# ---- 관리자 휴대폰 화면 (/m, 홈 화면에 추가하는 웹앱) ----
+from . import mobile  # noqa: E402
+
+app.include_router(mobile.router)

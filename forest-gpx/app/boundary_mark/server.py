@@ -871,6 +871,17 @@ def photo_logout():
     return _jk(junkong.logout)
 
 
+@app.api_route("/api/photo/admin/{path:path}", methods=["GET", "POST", "PATCH"])
+async def photo_admin(path: str, request: Request):
+    """준공사진 관리 (직원 계정·휴지통·NAS 폴더 가져오기·권한 점검·내 비밀번호) — 준공사진 서버 관리자 주소로 전달"""
+    from . import junkong
+    body = None
+    if request.method in ("POST", "PATCH"):
+        raw = await request.body()
+        body = json.loads(raw) if raw else {}
+    return _jk(junkong.admin, request.method, path, body)
+
+
 @app.get("/api/photo/years")
 def photo_years():
     from . import junkong

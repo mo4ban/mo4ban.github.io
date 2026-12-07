@@ -47,6 +47,10 @@ def test_tar_and_compose():
     assert not any("__pycache__" in n or n.startswith("state") for n in names)
     upd = tarfile.open(fileobj=io.BytesIO(ns.build_tar("/volume1/docker", "/volume1/산림사업", False))).getnames()
     assert "docker-compose.yml" not in upd and "app/main.py" in upd
+    # 관리자 휴대폰 화면(app/m)도 같이, 폴더 먼저
+    for n in ("app/m", "app/m/index.html", "app/m/m.js", "app/m/icon-192.png", "app/m/leaflet/leaflet.js", "app/m/leaflet/images/marker-icon.png", "app/mobile.py"):
+        assert n in upd, n
+    assert upd.index("app/m") < upd.index("app/m/index.html")
 
 
 def test_upnp_services():

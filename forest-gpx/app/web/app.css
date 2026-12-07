@@ -833,3 +833,12 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .st-play .st-pt { font-variant-numeric: tabular-nums; min-width: 44px; font-size: 15px; }
 .st-play button { padding: 5px 12px; font-size: 12.5px; }
 .st-mapwrap .st-legend { bottom: 76px; }
+/* 준공사진 관리 */
+.ph-adm { display: grid; gap: 14px; max-width: 1100px; }
+.ph-adm h2 { margin: 0; }
+.ph-card { padding: 14px 16px; border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--sheet); overflow-x: auto; }
+.ph-card h3 { margin: 0 0 8px; font-size: 15px; }
+.ph-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+.ph-row input, .ph-row select { padding: 7px 9px; border: 1px solid var(--rule); border-radius: var(--r-1); background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; min-width: 150px; }
+.ph-bad, tr.ph-bad td { color: var(--boundary); }
+.ph-card .st-tbl td { white-space: nowrap; }

@@ -35,3 +35,30 @@ def test_site_gpx_and_match():
     sites = [{"id": 1, "name": "2026 예방나무주사 동송권역"}, {"id": 2, "name": "2023 통합숲가꾸기 갈말권역"}]
     assert junkong.match_site("2023년 통합숲가꾸기사업(갈말권역)", sites)["id"] == 2
     assert junkong.match_site("전혀 다른 이름", sites) is None
+
+
+def test_admin_allowlist_and_proxy(monkeypatch):
+    """준공사진 관리: 서버의 관리자 주소 중 정해 둔 것만 전달, 직원 계정이면 알아듣게"""
+    from fastapi.testclient import TestClient
+    from boundary_mark import junkong, server
+    assert junkong.admin_allowed("GET", "admin/users")
+    assert junkong.admin_allowed("PATCH", "admin/users/3")
+    assert junkong.admin_allowed("POST", "admin/photos/12/restore")
+    assert junkong.admin_allowed("POST", "me/password")
+    assert not junkong.admin_allowed("DELETE", "admin/users/3")
+    assert not junkong.admin_allowed("GET", "admin/../sites")
+    assert not junkong.admin_allowed("POST", "login")
+    calls = []
+
+    def fake(method, path, body=None, **kw):
+        calls.append((method, path, body))
+        if path == "/api/admin/trash":
+            raise junkong.JunkongError(403, "관리자만")
+        return {"ok": True}
+    monkeypatch.setattr(junkong, "_call", fake)
+    c = TestClient(server.app)
+    assert c.patch("/api/photo/admin/admin/users/3", json={"active": False}).json() == {"ok": True}
+    assert calls[-1] == ("PATCH", "/api/admin/users/3", {"active": False})
+    r = c.get("/api/photo/admin/admin/trash")
+    assert r.status_code == 403 and "관리자 계정" in r.json()["detail"]
+    assert c.post("/api/photo/admin/login", json={}).status_code == 404

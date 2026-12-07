@@ -68,6 +68,31 @@ def login(url: str, username: str, password: str) -> dict:
     return status()
 
 
+# ---- 관리자 기능 (준공사진 서버의 /admin 화면과 같은 것을 통합 프로그램에서) ----
+# 준공사진 서버는 고치지 않고, 서버에 이미 있는 관리자 주소만 이 목록대로 전달
+_ADMIN = [
+    ("GET", r"admin/users"), ("POST", r"admin/users"), ("PATCH", r"admin/users/\d+"),
+    ("GET", r"admin/trash"), ("POST", r"admin/photos/\d+/restore"),
+    ("GET", r"admin/permissions"), ("POST", r"admin/permissions/repair"), ("POST", r"admin/rescan"),
+    ("POST", r"me/password"),
+]
+
+
+def admin_allowed(method: str, path: str) -> bool:
+    return any(method == m and re.fullmatch(p, path) for m, p in _ADMIN)
+
+
+def admin(method: str, path: str, body: dict | None = None):
+    if not admin_allowed(method, path):
+        raise JunkongError(404, "없는 관리 기능입니다")
+    try:
+        return _call(method, "/api/" + path, body if method != "GET" else None)
+    except JunkongError as e:
+        if e.status == 403:
+            raise JunkongError(403, "준공사진 관리자 계정으로 로그인해야 쓸 수 있습니다 (지금 계정은 직원).") from e
+        raise
+
+
 def logout() -> dict:
     c = load()
     if c.get("token"):

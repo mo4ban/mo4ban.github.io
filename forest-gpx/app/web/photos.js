@@ -52,9 +52,90 @@
       '<section class="sec"><div class="sec-head"><h3>연결됨</h3></div><p class="facts"><b>' + esc(u.display_name || u.username || '') + '</b> (' + esc(ST.conn.url) + ')</p>' +
       '<label class="field">연도<select id="phYear"></select></label><button class="ghost" type="button" id="phOut">로그아웃</button></section>' +
       '<section class="sec" id="phLink"><div class="sec-head"><h3>사업과 연결</h3></div><p class="facts" id="phMatch"></p></section>' +
-      '<section class="sec" id="phSiteBox"></section>';
+      '<section class="sec" id="phSiteBox"></section>' +
+      (!u.role || u.role === 'admin' ? '<section class="sec"><div class="sec-head"><h3>준공사진 관리</h3></div><p class="facts">직원 계정 · 휴지통 사진 되살리기 · NAS 폴더 가져오기 · 폴더 권한 점검</p>' +
+        '<button class="ghost" type="button" id="phAdm">관리 열기</button></section>' : '');
+    const adm = $('#phAdm'); if (adm) adm.addEventListener('click', renderAdmin);
     $('#phOut').addEventListener('click', async () => { try { ST.conn = await fx().api('/api/photo/logout', { method: 'POST' }); } catch (e) { /* 무시 */ } renderLogin('로그아웃했습니다.'); });
   }
+  // --- 준공사진 관리 (준공사진 서버 /admin 화면과 같은 기능) ---
+  const A = (path, opt) => fx().api('/api/photo/admin/' + path, opt);
+  const J = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const when = (t) => { if (!t) return '-'; const d = new Date(typeof t === 'number' && t < 1e12 ? t * 1000 : t); return isNaN(d) ? String(t) : d.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+  function renderAdmin() {
+    ST.site = null; renderSites();
+    setStatus('준공사진 관리');
+    $('#phContent').innerHTML = '<div class="ph-adm"><h2>준공사진 관리</h2><p class="also" id="paMsg" role="status" aria-live="polite"></p>' +
+      '<section class="ph-card"><h3>직원 계정</h3>' +
+      '<form class="ph-row" id="paAdd"><input id="paU" placeholder="아이디 (영문·숫자)" required spellcheck="false" autocomplete="off"><input id="paN" placeholder="이름 (사진에 표시)" required>' +
+      '<input id="paP" type="password" placeholder="처음 비밀번호 (8자+, 숫자·문자)" autocomplete="new-password" required><select id="paR"><option value="staff">직원</option><option value="admin">관리자</option></select><button class="primary narrow">추가</button></form>' +
+      '<p class="facts">퇴사·분실 때 \'사용 중지\'를 누르면 그 계정의 모든 폰이 바로 로그아웃됩니다.</p>' +
+      '<table class="st-tbl"><thead><tr><th>이름</th><th>아이디</th><th>권한</th><th>마지막 사용</th><th></th></tr></thead><tbody id="paUsers"><tr><td colspan="5" class="st-empty">받는 중</td></tr></tbody></table></section>' +
+      '<section class="ph-card"><h3>휴지통 <span class="facts">앱에서 지운 사진 (NAS 현장 폴더의 .휴지통에 보관)</span></h3>' +
+      '<table class="st-tbl"><thead><tr><th>현장</th><th>사진</th><th>지운 사람</th><th>지운 때</th><th></th></tr></thead><tbody id="paTrash"><tr><td colspan="5" class="st-empty">받는 중</td></tr></tbody></table></section>' +
+      '<section class="ph-card"><h3>NAS 폴더 가져오기</h3><p class="facts">연도 폴더 밖에 있는 현장 폴더(예전 업로드, 직접 넣은 폴더)를 연도 폴더로 옮기고 앱에 등록합니다. 서버가 10분마다 자동으로도 합니다.</p>' +
+      '<button class="ghost" type="button" id="paScan">지금 가져오기</button></section>' +
+      '<section class="ph-card"><h3>NAS 폴더 권한 점검</h3><p class="facts">\'고칠 것\'은 서버가 만들고 아직 DSM 예약 작업(5분마다)이 처리하지 않은 것입니다. [권한 고치기]는 그런 것을 예약 작업 목록에 다시 올립니다.</p>' +
+      '<div class="ph-row"><button class="ghost" type="button" id="paPC">점검</button><button class="ghost" type="button" id="paPF">권한 고치기</button></div><div id="paPerm"></div></section>' +
+      '<section class="ph-card"><h3>내 비밀번호 바꾸기</h3><form class="ph-row" id="paPw"><input id="paCur" type="password" placeholder="지금 비밀번호" autocomplete="current-password" required>' +
+      '<input id="paNew" type="password" placeholder="새 비밀번호 (8자+)" autocomplete="new-password" required><button class="primary narrow">바꾸기</button></form></section></div>';
+    const msg = (t) => { $('#paMsg').textContent = t || ''; };
+    const fail = (e) => { if (/로그인이 끝/.test(e.message)) onErr(e); else msg(e.message); };
+    $('#paAdd').addEventListener('submit', async (e) => {
+      e.preventDefault(); msg();
+      try { await A('admin/users', J('POST', { username: $('#paU').value.trim(), display_name: $('#paN').value, password: $('#paP').value, role: $('#paR').value })); e.target.reset(); msg('계정을 추가했습니다.'); loadUsers(); } catch (er) { fail(er); }
+    });
+    $('#paScan').addEventListener('click', async () => {
+      msg('가져오는 중');
+      try { const r = await A('admin/rescan', { method: 'POST' }); msg('현장 ' + r.moved_sites + '곳을 옮기고 사진 ' + r.added_photos + '장을 등록했습니다.'); } catch (er) { fail(er); }
+    });
+    $('#paPC').addEventListener('click', loadPerm);
+    $('#paPF').addEventListener('click', async () => {
+      try { await A('admin/permissions/repair', { method: 'POST' }); msg('권한 고치기를 시작했습니다. 사진이 많으면 몇 분 걸립니다. 잠시 뒤 [점검]을 눌러 확인하세요.'); } catch (er) { fail(er); }
+    });
+    $('#paPw').addEventListener('submit', async (e) => {
+      e.preventDefault(); msg();
+      try { await A('me/password', J('POST', { current: $('#paCur').value, new: $('#paNew').value })); e.target.reset(); msg('비밀번호를 바꿨습니다.'); } catch (er) { fail(er); }
+    });
+    async function loadUsers() {
+      const tb = $('#paUsers'); if (!tb) return;
+      let rows; try { rows = await A('admin/users'); } catch (er) { tb.innerHTML = '<tr><td colspan="5" class="st-empty">' + esc(er.message) + '</td></tr>'; return; }
+      tb.innerHTML = rows.map((u) => '<tr' + (u.active ? '' : ' class="st-off"') + '><td><b>' + esc(u.display_name) + '</b>' + (u.active ? '' : ' <span class="st-chip off">중지</span>') + '</td><td>' + esc(u.username) + '</td>' +
+        '<td>' + (u.role === 'admin' ? '관리자' : '직원') + '</td><td>' + esc(when(u.last_seen)) + '</td>' +
+        '<td class="st-acts"><button class="ghost" data-act="' + u.id + '">' + (u.active ? '사용 중지' : '다시 사용') + '</button><button class="ghost" data-pw="' + u.id + '">비밀번호 재설정</button></td></tr>').join('');
+      tb.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', async () => {
+        const u = rows.find((x) => x.id === +b.dataset.act);
+        if (u.active && !confirm(u.display_name + ' 계정을 중지할까요? 모든 폰에서 로그아웃됩니다.')) return;
+        try { await A('admin/users/' + u.id, J('PATCH', { active: !u.active })); loadUsers(); } catch (er) { fail(er); }
+      }));
+      tb.querySelectorAll('[data-pw]').forEach((b) => b.addEventListener('click', async () => {
+        const u = rows.find((x) => x.id === +b.dataset.pw);
+        const pw = prompt(u.display_name + '의 새 비밀번호 (8자 이상, 숫자·문자 섞기)'); if (!pw) return;
+        try { await A('admin/users/' + u.id, J('PATCH', { password: pw })); msg('비밀번호를 바꿨습니다. ' + u.display_name + ' 님은 모든 폰에서 다시 로그인해야 합니다.'); } catch (er) { fail(er); }
+      }));
+    }
+    async function loadTrash() {
+      const tb = $('#paTrash'); if (!tb) return;
+      let rows; try { rows = await A('admin/trash'); } catch (er) { tb.innerHTML = '<tr><td colspan="5" class="st-empty">' + esc(er.message) + '</td></tr>'; return; }
+      tb.innerHTML = rows.length ? rows.map((p) => '<tr><td>' + esc(p.year + ' / ' + p.site) + '</td><td>' + esc(p.file_name) + '</td><td>' + esc(p.deleted_by || '-') + '</td><td>' + esc(when(p.deleted_at)) + '</td>' +
+        '<td class="st-acts"><button class="ghost" data-rs="' + p.id + '">되살리기</button></td></tr>').join('') : '<tr><td colspan="5" class="st-empty">비어 있음</td></tr>';
+      tb.querySelectorAll('[data-rs]').forEach((b) => b.addEventListener('click', async () => {
+        b.disabled = true;
+        try { await A('admin/photos/' + b.dataset.rs + '/restore', { method: 'POST' }); msg('사진을 되살렸습니다.'); loadTrash(); } catch (er) { b.disabled = false; fail(er); }
+      }));
+    }
+    async function loadPerm() {
+      const box = $('#paPerm'); box.innerHTML = '<p class="facts">점검하는 중</p>';
+      let rows; try { rows = await A('admin/permissions'); } catch (er) { box.innerHTML = ''; fail(er); return; }
+      const bad = rows.filter((r) => !r.ok).length;
+      box.innerHTML = '<p class="facts">' + (bad ? '<b class="ph-bad">고칠 것 ' + bad + '개</b>' : '모두 정상') + ' · ' + rows.length + '개 점검</p>' +
+        '<table class="st-tbl"><thead><tr><th>상태</th><th>종류</th><th>위치</th><th>소유자</th><th>그룹</th><th>권한</th><th>확장 속성(ACL)</th></tr></thead><tbody>' +
+        rows.map((r) => '<tr' + (r.ok ? '' : ' class="ph-bad"') + '><td>' + (r.ok ? '정상' : '고칠 것') + '</td><td>' + esc(r.kind) + '</td><td>' + esc(r.path) + '</td><td>' + esc(r.uid) + '</td><td>' + esc(r.gid) + '</td><td>' + esc(r.mode) + '</td><td>' + esc((r.xattrs || []).join(', ') || '-') + '</td></tr>').join('') +
+        '</tbody></table>';
+    }
+    loadUsers(); loadTrash();
+  }
+
   async function loadYears() {
     try {
       ST.years = await fx().api('/api/photo/years');

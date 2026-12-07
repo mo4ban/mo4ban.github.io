@@ -296,7 +296,13 @@ def build_tar(docker: str, share: str, full: bool) -> bytes:
             ti = tarfile.TarInfo(name)
             ti.size, ti.mtime, ti.mode = len(data), int(time.time()), 0o644
             t.addfile(ti, io.BytesIO(data))
-        for f in sorted((PKG / "app").rglob("*.py")):
+        app_files = [f for f in sorted((PKG / "app").rglob("*")) if f.is_file() and "__pycache__" not in f.parts
+                     and (f.suffix == ".py" or "m" in f.relative_to(PKG / "app").parts[:1])]  # 프로그램 + 관리자 휴대폰 화면(app/m)
+        for d in sorted({f.parent for f in app_files} - {PKG / "app"}):  # 하위 폴더(app/m 등)도 만들어지게
+            ti = tarfile.TarInfo("app/" + d.relative_to(PKG / "app").as_posix())
+            ti.type, ti.mode, ti.mtime = tarfile.DIRTYPE, 0o755, int(time.time())
+            t.addfile(ti)
+        for f in app_files:
             add_bytes("app/" + f.relative_to(PKG / "app").as_posix(), f.read_bytes())
         for f in sorted(HERE.glob("*.py")):
             add_bytes("tools/" + f.name, f.read_bytes())
