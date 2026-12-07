@@ -55,9 +55,9 @@
       '<section class="sec" id="phSiteBox"></section>' +
       '<section class="sec"><div class="sec-head"><h3>준공사진 관리</h3></div><p class="facts">직원 계정 · 휴지통 사진 되살리기 · NAS 폴더 가져오기 · 폴더 권한 점검</p>' +
       (!u.role || u.role === 'admin'
-        ? '<button class="ghost" type="button" id="phAdm">관리 열기</button>'
+        ? '<button class="primary" type="button" id="phAdm">관리 열기</button>'
         : '<p class="facts">지금은 직원 계정(' + esc(u.display_name || u.username || '') + ')으로 연결돼 있어 열 수 없습니다. 준공사진 <b>관리자 계정</b>으로 로그인하세요.</p>' +
-          '<button class="ghost" type="button" id="phAdmLogin">관리자로 다시 로그인</button>') +
+          '<button class="primary" type="button" id="phAdmLogin">관리자로 다시 로그인</button>') +
       '</section>';
     const adm = $('#phAdm'); if (adm) adm.addEventListener('click', renderAdmin);
     const al = $('#phAdmLogin');
