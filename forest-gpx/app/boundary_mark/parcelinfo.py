@@ -189,13 +189,29 @@ def build(feature: dict, raw: dict, lon: float, lat: float) -> dict:
         info["failed"].append("산림기능")
         info["raw"]["산림기능"] = {"error": str(e)}
     if info["geometry"] and (info.get("forest_fn") is None or info.get("forest_fn_nodata")):
-        try:  # 넣어 둔 파일이 없거나 파일에 빠진 지역(접경지역 등) → 산림청 지도 서버에 묻는다
-            from . import fgis
-            r = fgis.lookup(info["geometry"])
+        r = None
+        try:  # 넣어 둔 파일이 없거나 파일에 빠진 지역(접경지역 등) → 산림청 지도 정보조회(정확한 값)
+            from . import fgis_info
+            r = fgis_info.functions(info["geometry"])
             if r:
-                info["forest_fn"], info["forest_fn_nodata"], info["forest_fn_src"] = r, False, fgis.LABEL
+                info["forest_fn"], info["forest_fn_nodata"], info["forest_fn_src"] = r, False, fgis_info.LABEL
         except Exception as e:
-            info["raw"]["산림기능(산림청 지도)"] = {"error": str(e)}
+            info["raw"]["산림기능(산림청 정보조회)"] = {"error": str(e)}
+        if not r:
+            try:  # 정보조회가 안 되면 산림청 지도 그림 색으로
+                from . import fgis
+                r = fgis.lookup(info["geometry"])
+                if r:
+                    info["forest_fn"], info["forest_fn_nodata"], info["forest_fn_src"] = r, False, fgis.LABEL + " (색으로 읽음)"
+            except Exception as e:
+                info["raw"]["산림기능(산림청 지도)"] = {"error": str(e)}
+    info["stand"] = None
+    if info["geometry"] and "임" in (info["jimok"] or ""):
+        try:  # 나무지도(대축척 임상도): 산림청 지도 정보조회로 필지 안 수종·영급 등
+            from . import fgis_info
+            info["stand"] = fgis_info.stands(info["geometry"])
+        except Exception as e:
+            info["raw"]["나무지도(산림청 지도)"] = {"error": str(e)}
     return info
 
 
@@ -400,11 +416,20 @@ def dxf_name(parcels: list[dict], epsg: int, radius: int) -> str:
 
 # ---------- 팝업 정보 → 엑셀 (필지별 한 줄) ----------
 XLSX_COLS = ("순번", "필지", "주소", "우편번호", "지목", "면적(㎡)", "면적(ha)", "면적(평)", "면적 출처",
-             "산림기능", "산지 구분", "소유구분", "관리기관", "PNU")
+             "산림기능", "산지 구분", "나무지도", "소유구분", "관리기관", "PNU")
 OWN_COL = XLSX_COLS.index("소유구분") + 1
 
 
 FF_NODATA = "구분도 자료 없는 지역"
+
+
+def stand_line(st) -> str:
+    """나무지도 → '자작나무 74% (활엽수림·1영급·치수·소), …'"""
+    out = []
+    for x in st or []:
+        det = "·".join(v for v in (x.get("임상"), x.get("영급"), x.get("경급"), x.get("밀도")) if v)
+        out.append(f"{x.get('수종') or '?'}" + (f" {x['pct']}%" if x.get("pct", 100) < 100 else "") + (f" ({det})" if det else ""))
+    return ", ".join(out)
 
 
 def ff_text(list_) -> str:
@@ -462,15 +487,16 @@ def export_xlsx(parcels: list[dict]) -> bytes:
         cell.border = Border(left=Side(style="thin", color=PINE), right=Side(style="thin", color=PINE))
     ws.row_dimensions[H].height = 24
 
-    aligns = [center, left, left, center, center, right, right, right, center, left, left, center, center, center]
-    fmts = [None, None, None, "@", None, "#,##0.##", "0.0000", "#,##0", None, None, None, None, None, "@"]
+    aligns = [center, left, left, center, center, right, right, right, center, left, left, left, center, center, center]
+    fmts = [None, None, None, "@", None, "#,##0.##", "0.0000", "#,##0", None, None, None, None, None, None, "@"]
     for i, p in enumerate(parcels, 1):
         a = p.get("area") or {}
         o = p.get("owner") or {}
         own = o.get("kind", "") or ("조회 실패" if "토지소유" in (p.get("failed") or []) else "")
         vals = [i, p.get("name") or p.get("jibun", ""), p.get("addr", ""), p.get("zipcode", ""), p.get("jimok", ""),
                 a.get("m2"), float(a["ha"]) if a.get("ha") else None, a.get("pyeong"), a.get("src", ""),
-                FF_NODATA if p.get("forest_fn_nodata") else ff_text(p.get("forest_fn")), ", ".join(f + ("(추정)" if f == "준보전산지" and p.get("forest_guess") else "") for f in (p.get("forest") or [])), own, o.get("agency", ""), p.get("pnu", "")]
+                FF_NODATA if p.get("forest_fn_nodata") else ff_text(p.get("forest_fn")), ", ".join(f + ("(추정)" if f == "준보전산지" and p.get("forest_guess") else "") for f in (p.get("forest") or [])),
+                stand_line(p.get("stand")), own, o.get("agency", ""), p.get("pnu", "")]
         r = H + i
         fill = PatternFill("solid", fgColor=STRIPE) if i % 2 == 0 else None
         for c, v in enumerate(vals, 1):
@@ -504,7 +530,7 @@ def export_xlsx(parcels: list[dict]) -> bytes:
         cell.border = Border(top=Side(style="medium", color=PINE), bottom=Side(style="medium", color=PINE))
     ws.row_dimensions[T].height = 24
 
-    for col, w in zip(range(1, n + 1), (6, 15, 40, 9, 7, 12, 10, 10, 11, 30, 20, 10, 12, 22)):
+    for col, w in zip(range(1, n + 1), (6, 15, 40, 9, 7, 12, 10, 10, 11, 30, 20, 30, 10, 12, 22)):
         ws.column_dimensions[get_column_letter(col)].width = w
     ws.freeze_panes = ws.cell(H + 1, 3)
     ws.auto_filter.ref = f"A{H}:{last}{H + len(parcels)}"

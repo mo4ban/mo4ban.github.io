@@ -155,6 +155,12 @@
     return p.forest_fn.map((f) => '<span class="pchip ff">' + esc(f.main) + (f.pct < 100 ? ' ' + f.pct + '%' : '') + '</span>' + (f.sub ? '<small> 부: ' + esc(f.sub) + '</small>' : '')).join('<br>') +
       (p.forest_fn_src ? '<br><small class="wait">출처: ' + esc(p.forest_fn_src) + '</small>' : '');
   }
+  function standHtml(p) {  // 나무지도(대축척 임상도): 산림청 지도 정보조회
+    if (!p.stand || !p.stand.length) return (p.raw && p.raw['나무지도(산림청 지도)']) ? '<span class="wait" title="' + esc(p.raw['나무지도(산림청 지도)'].error || '') + '">조회 안 됨</span>' : '';
+    return p.stand.map((x) => '<span class="pchip ff">' + esc(x['수종'] || '?') + (x.pct < 100 ? ' ' + x.pct + '%' : '') + '</span>' +
+      '<small> ' + esc([x['임상'], x['영급'], x['경급'], x['밀도']].filter(Boolean).join(' · ')) + '</small>').join('<br>') +
+      '<br><small class="wait">출처: 산림청 나무지도' + (p.stand[0]['갱신'] ? ' (' + esc(p.stand[0]['갱신']) + ')' : '') + '</small>';
+  }
   async function ffRefresh() {
     try { ST.ff = await fx().api('/api/forestfn/status'); } catch (e) { return null; }
     const st = ST.ff; const el = $('#ffStatus'); const bar = $('#ffBar');
@@ -271,6 +277,7 @@
       row('산림기능', ffHtml(p)) +
       row('용도지역', esc(p.zone || '')) +
       row('산지 구분', forest) +
+      row('나무지도', standHtml(p)) +
       row('소유', own) +
       '</dl><div class="pp-ft"><span class="mono">PNU ' + esc(p.pnu) + '</span><button type="button" class="linkbtn" data-raw>원자료 보기</button></div>' +
       '<pre class="pp-raw" hidden></pre></div>';
@@ -407,7 +414,7 @@
     await Promise.all([...ST.sel.keys()].map(loadDetail));
     await new Promise((res) => { const t = setInterval(() => { if (![...ST.sel.values()].some((x) => x.loading)) { clearInterval(t); res(); } }, 100); });
     return [...ST.sel.values()].map(({ info: p }) => Object.assign({ name: shortName(p), pnu: p.pnu, addr: p.addr, zipcode: p.zipcode, jimok: p.jimok,
-      area: p.area, forest: p.forest, forest_guess: p.forest_guess, zone: p.zone, forest_fn: p.forest_fn, forest_fn_nodata: p.forest_fn_nodata, forest_fn_src: p.forest_fn_src, owner: p.owner, failed: p.failed },
+      area: p.area, forest: p.forest, forest_guess: p.forest_guess, zone: p.zone, stand: p.stand, forest_fn: p.forest_fn, forest_fn_nodata: p.forest_fn_nodata, forest_fn_src: p.forest_fn_src, owner: p.owner, failed: p.failed },
     geom ? { geometry: p.geometry } : {}));
   }
   async function saveBiz() {
