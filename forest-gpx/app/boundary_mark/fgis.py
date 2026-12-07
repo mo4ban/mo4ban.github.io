@@ -29,7 +29,9 @@ BACKOFF = 600      # 연결이 안 되면 10분 동안은 다시 묻지 않는�
 TILE = 256
 MERC0 = 40075016.68 / 256  # 웹 메르카토르 0단계 1화소 크기(m) — 산림청 지도 화면과 같은 값 (scale 이 똑같아야 저장된 타일을 씀)
 COLOR_TOL = 60     # 범례 색과 이 거리 안이면 같은 색으로 본다 (경계의 흐린 화소 걸러냄)
-CAL_SAMPLES = 4    # 범례가 없을 때 기능마다 PC 구분도에서 고를 도형 수
+CAL_SAMPLES = 6    # 범례가 없을 때 기능마다 PC 구분도에서 고를 도형 수
+CAL_SPOTS = 80     # 그 도형을 고를 구분도 안의 흩어진 자리 수
+LEGEND_VER = 2     # 저장한 색 짝 형식 (바뀌면 다시 맞춤)
 CAL_MIN = 300      # 그 도형의 가로·세로 최소 크기(m) — 가운데 점이 경계에서 충분히 떨어지게
 _state: dict = {}
 _lock = threading.Lock()
@@ -141,9 +143,10 @@ def info(fetch=None) -> dict:
             notes.append("범례: 전에 맞춰 둔 색 사용")
         else:
             try:
-                legend = _calibrate(epsg, bounds, fetch)
+                rep: list = []
+                legend = _calibrate(epsg, bounds, fetch, rep)
                 _save_legend(epsg, legend)
-                notes.append(f"범례: PC 산림기능구분도와 색을 맞춤 ({len(legend)}개)")
+                notes.append(f"범례: PC 산림기능구분도와 색을 맞춤 ({len(legend)}개) [색별 표: " + " · ".join(rep) + "]")
             except FgisError as e:
                 notes.append("범례 색 맞추기: " + str(e))
     got = {"epsg": epsg, "left": float(bounds["left"]), "top": float(bounds["top"]), "legend": legend, "notes": notes}
@@ -160,7 +163,7 @@ def _legend_path() -> Path:
 def _saved_legend(epsg: int) -> list:
     try:
         d = json.loads(_legend_path().read_text("utf-8"))
-        if int(d.get("epsg", 0)) == epsg:
+        if int(d.get("epsg", 0)) == epsg and d.get("v") == LEGEND_VER:
             return [(str(n), tuple(int(v) for v in c)) for n, c in d["legend"]]
     except (OSError, ValueError, KeyError, TypeError):
         pass
@@ -171,17 +174,47 @@ def _save_legend(epsg: int, legend: list) -> None:
     try:
         p = _legend_path()
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps({"epsg": epsg, "legend": [[n, list(c)] for n, c in legend],
+        p.write_text(json.dumps({"v": LEGEND_VER, "epsg": epsg, "legend": [[n, list(c)] for n, c in legend],
                                  "made": time.strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False), "utf-8")
     except OSError:
         pass
 
 
-def _calibrate(epsg: int, bounds: dict, fetch=None) -> list:
-    """PC 에 넣어 둔 산림기능구분도에서 기능별 큰 도형 몇 개의 가운데를 산림청 지도에서 읽어 (이름, 색) 짝을 만든다."""
+def _samples(con, lock, unit: float, names) -> dict:
+    """구분도 전체에 고르게 흩어진 큰 도형을 기능별로 CAL_SAMPLES 개까지 (앞쪽 한 지역에 몰리지 않게 여러 곳에서 조금씩)."""
+    import random
+    with lock:
+        top = con.execute("SELECT MAX(id) FROM feat").fetchone()[0] or 0
+    rnd = random.Random(7)
+    starts = sorted({rnd.randint(1, max(top, 1)) for _ in range(CAL_SPOTS)})
+    out: dict = {n: [] for n in names}
+    for st in starts:
+        with lock:
+            rows = con.execute("SELECT f.main, f.wkb FROM feat f JOIN idx i ON i.id = f.id WHERE f.id >= ? "
+                               "AND i.maxx - i.minx > ? AND i.maxy - i.miny > ? ORDER BY f.id LIMIT 30",
+                               (st, CAL_MIN * unit, CAL_MIN * unit)).fetchall()
+        for main, blob in rows:
+            if main in out and len(out[main]) < CAL_SAMPLES:
+                out[main].append(blob)
+                break  # 한 곳에서는 하나만 → 여러 지역에서 고르게
+        if all(len(v) >= CAL_SAMPLES for v in out.values()):
+            break
+    for n in names:  # 드문 기능은 따로 더 찾기
+        if len(out[n]) < 3:
+            with lock:
+                rows = con.execute("SELECT f.wkb FROM feat f JOIN idx i ON i.id = f.id WHERE f.main = ? "
+                                   "AND i.maxx - i.minx > ? AND i.maxy - i.miny > ? LIMIT ?",
+                                   (n, CAL_MIN * unit, CAL_MIN * unit, CAL_SAMPLES)).fetchall()
+            out[n] += [r[0] for r in rows][: CAL_SAMPLES - len(out[n])]
+    return out
+
+
+def _calibrate(epsg: int, bounds: dict, fetch=None, report: list | None = None) -> list:
+    """PC 에 넣어 둔 산림기능구분도에서 기능을 아는 도형 가운데 자리를 산림청 지도에서 읽어 색 → 기능 짝을 만든다.
+    색마다 가장 많이 나온 기능을 고른다 (두 자료의 연도가 달라 몇 곳이 틀려도 다수결)."""
     from shapely import wkb
     from shapely.geometry import box
-    from shapely.ops import transform
+    from shapely.ops import transform  # noqa: F401
 
     from . import forestfn
     from .crs import transformer
@@ -192,30 +225,28 @@ def _calibrate(epsg: int, bounds: dict, fetch=None) -> list:
     t = transformer(src, epsg)
     unit = 1e-5 if src == 4326 else 1.0  # 경위도 파일이면 m 대신 대략의 도
     inf = {"epsg": epsg, "left": float(bounds["left"]), "top": float(bounds["top"])}
-    votes: dict = {}
-    for name in forestfn.NAMES:
-        with forestfn._lock:
-            rows = con.execute("SELECT f.wkb FROM feat f JOIN idx i ON i.id = f.id WHERE f.main = ? "
-                               "AND i.maxx - i.minx > ? AND i.maxy - i.miny > ? LIMIT ?",
-                               (name, CAL_MIN * unit, CAL_MIN * unit, CAL_SAMPLES)).fetchall()
-        for (blob,) in rows:
+    votes: dict = {}  # 색 → {기능: 표}
+    for name, blobs in _samples(con, forestfn._lock, unit, forestfn.NAMES).items():
+        for blob in blobs:
             g = wkb.loads(blob)
             inner = g.buffer(-100 * unit)
             pt = (inner if not inner.is_empty else g).representative_point()
             x, y = t.transform(pt.x, pt.y)
-            cnt, _ = colors(box(x - 15, y - 15, x + 15, y + 15), inf, fetch)
+            try:
+                cnt, _ = colors(box(x - 15, y - 15, x + 15, y + 15), inf, fetch)
+            except FgisError:
+                continue
             if cnt:
                 col = max(cnt, key=cnt.get)
-                votes.setdefault(name, {})[col] = votes.setdefault(name, {}).get(col, 0) + 1
-    best = []  # (표 수, 이름, 색) — 같은 색이 두 기능에 나오면 표가 많은 쪽만
-    for name, v in votes.items():
-        col, n = max(v.items(), key=lambda kv: kv[1])
-        best.append((n, name, col))
-    legend, used = [], set()
-    for n, name, col in sorted(best, reverse=True):
-        if col not in used:
-            used.add(col)
+                v = votes.setdefault(col, {})
+                v[name] = v.get(name, 0) + 1
+    legend = []
+    for col, v in sorted(votes.items(), key=lambda kv: -sum(kv[1].values())):
+        name, n = max(v.items(), key=lambda kv: kv[1])
+        if n * 2 > sum(v.values()) or n >= 2:  # 과반, 또는 2표 이상 1등
             legend.append((name, col))
+        if report is not None:
+            report.append(f"{col}: " + ", ".join(f"{k} {c}" for k, c in sorted(v.items(), key=lambda kv: -kv[1])))
     if not legend:
         raise FgisError("PC 산림기능구분도 도형 자리에서 산림청 지도 색을 읽지 못했습니다.")
     return legend
@@ -335,11 +366,22 @@ def test(lon: float = 127.33, lat: float = 38.16, fetch=None) -> dict:
 
     from .crs import transformer
     _state.clear()
+    try:  # 시험할 때는 저장해 둔 색 짝을 버리고 다시 맞춘다
+        _legend_path().unlink()
+    except OSError:
+        pass
+    try:
+        from . import parcelinfo
+        with parcelinfo._lock:
+            parcelinfo._cache.clear()
+    except Exception:
+        pass
     rep: dict = {"ok": False, "steps": []}
     try:
         inf = info(fetch)
         rep["steps"].append(f"지도 정보: EPSG {inf['epsg']}, 원점 {inf['left']:.0f}, {inf['top']:.0f}")
         rep["steps"].append("범례: " + (", ".join(f"{n} {c}" for n, c in inf["legend"]) or "못 찾음 (" + " / ".join(inf["notes"])[:200] + ")"))
+        rep["steps"] += [n for n in inf["notes"] if n.startswith("범례: PC") or n.startswith("범례 색 맞추기")]
         t = transformer(4326, inf["epsg"])
         d = 0.002
         g = transform(lambda x, y, z=None: t.transform(x, y), box(lon - d, lat - d, lon + d, lat + d))

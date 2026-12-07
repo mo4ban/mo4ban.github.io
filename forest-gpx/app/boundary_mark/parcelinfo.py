@@ -222,7 +222,7 @@ def lookup_point(lon: float, lat: float, fetch=None) -> dict | None:
     if hit and time.time() - hit[0] < CACHE_SEC:
         return dict(hit[1], point=[lon, lat])
     info = build(f, _details(pnu, lon, lat, fetch), lon, lat)
-    if not info["failed"]:
+    if not info["failed"] and not info.get("forest_fn_nodata"):  # 산림기능을 못 찾은 결과는 기억하지 않음 (다음에 다시 물음)
         with _lock:
             _cache[pnu] = (time.time(), info)
     return info
@@ -579,7 +579,7 @@ def detail(pnu: str, lon: float, lat: float, geometry: dict | None = None, fetch
     fetch = fetch or _default_fetch()
     info = build({"id": pnu, "properties": {"pnu": pnu}, "geometry": geometry}, _details(pnu, lon, lat, fetch), lon, lat)
     info["loaded"] = True
-    if not info["failed"]:
+    if not info["failed"] and not info.get("forest_fn_nodata"):  # 산림기능을 못 찾은 결과는 기억하지 않음 (다음에 다시 물음)
         with _lock:
             _cache[pnu] = (time.time(), info)
     return info
