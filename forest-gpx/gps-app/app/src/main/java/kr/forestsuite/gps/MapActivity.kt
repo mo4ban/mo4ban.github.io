@@ -228,9 +228,12 @@ class MapActivity : AppCompatActivity() {
             // 구역 이름은 안 보임. 관리자가 켜 둔 구역 메모만
             t.optString("note").trim().takeIf { it.isNotEmpty() }?.let { nt ->
                 val bright = (Color.red(col) * 299 + Color.green(col) * 587 + Color.blue(col) * 114) / 1000 > 150
-                zoneOverlays += label(BoundingBox.fromGeoPoints(pts).centerWithDateLine, nt, if (bright) Color.rgb(17, 17, 17) else Color.WHITE,
-                    bgColor = Color.argb(225, Color.red(col), Color.green(col), Color.blue(col)))
-                    .also { it.isEnabled = showZones }
+                // 메모는 늘 구역 안쪽에, 구역 크기에 맞춰 (축소하면 같이 작아지고 너무 작으면 숨김)
+                Inside.spot(pts.map { it.latitude to it.longitude })?.let { sp ->
+                    zoneOverlays += NoteOverlay(sp, nt, if (bright) Color.rgb(17, 17, 17) else Color.WHITE,
+                        Color.argb(225, Color.red(col), Color.green(col), Color.blue(col)), resources.displayMetrics.density)
+                        .also { it.isEnabled = showZones }
+                }
             }
         }
         // 구역은 지번·리 경계 위, 내 위치 아래

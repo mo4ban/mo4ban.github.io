@@ -273,6 +273,53 @@
     const closed = t.coords.length > 3 && Math.abs(a[0] - z[0]) < 1e-6 && Math.abs(a[1] - z[1]) < 1e-6;
     return closed ? L.polygon(t.coords, st) : L.polyline(t.coords, st);
   };
+  // 구역 안 가장자리에서 가장 먼 점과 그 거리(m) — 메모 글상자를 늘 구역 안쪽에 넣으려고 (폰 앱 Inside.kt 와 같은 방법)
+  function insideSpot(coords) {
+    if (coords.length < 3) return null;
+    const lat0 = coords.reduce((a, c) => a + c[0], 0) / coords.length, lon0 = coords.reduce((a, c) => a + c[1], 0) / coords.length;
+    const kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
+    const xs = coords.map((c) => (c[1] - lon0) * kx), ys = coords.map((c) => (c[0] - lat0) * ky);
+    const inside = (x, y) => { let c = false; for (let i = 0, j = xs.length - 1; i < xs.length; j = i++) if ((ys[i] > y) !== (ys[j] > y) && x < (xs[j] - xs[i]) * (y - ys[i]) / (ys[j] - ys[i]) + xs[i]) c = !c; return c; };
+    const edge = (x, y) => { let d = Infinity; for (let i = 0, j = xs.length - 1; i < xs.length; j = i++) {
+      const dx = xs[i] - xs[j], dy = ys[i] - ys[j], l = dx * dx + dy * dy;
+      const t = l ? Math.max(0, Math.min(1, ((x - xs[j]) * dx + (y - ys[j]) * dy) / l)) : 0;
+      d = Math.min(d, Math.hypot(x - (xs[j] + t * dx), y - (ys[j] + t * dy))); } return d; };
+    let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), bx = 0, by = 0, best = -1;
+    for (let k = 0; k < 3; k++) {
+      const n = 24, sx = (x1 - x0) / n, sy = (y1 - y0) / n;
+      for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { const x = x0 + i * sx, y = y0 + j * sy; if (!inside(x, y)) continue; const d = edge(x, y); if (d > best) { best = d; bx = x; by = y; } }
+      if (best < 0) return null;
+      const w = Math.max(sx, sy) * 2; x0 = bx - w; x1 = bx + w; y0 = by - w; y1 = by + w;
+    }
+    return { lat: lat0 + by / ky, lon: lon0 + bx / kx, r: best };
+  }
+  const _mctx = document.createElement('canvas').getContext('2d');
+  // 메모 글상자: 구역 안 원(반지름 r)에 들어가는 크기로. 너무 작으면 숨김. 한 줄/두 줄 중 크게 들어가는 쪽
+  function fitNote(m, el, sp, text) {
+    const a = m.latLngToContainerPoint([sp.lat, sp.lon]);
+    const b = m.latLngToContainerPoint([sp.lat, sp.lon + sp.r / (111320 * Math.cos(sp.lat * Math.PI / 180))]);
+    const r = Math.hypot(b.x - a.x, b.y - a.y) * 0.92;
+    _mctx.font = '700 100px sans-serif';
+    const lays = [[text]];
+    if (text.length >= 4) {
+      const mid = text.length / 2; let cut = -1;
+      for (let i = 0; i < text.length; i++) if (text[i] === ' ' && (cut < 0 || Math.abs(i - mid) < Math.abs(cut - mid))) cut = i;
+      if (cut < 0) cut = Math.floor(mid);
+      const l1 = text.slice(0, cut).trim(), l2 = text.slice(cut).trim();
+      if (l1 && l2) lays.push([l1, l2]);
+    }
+    let best = 0, lines = lays[0];
+    lays.forEach((l) => {
+      const w1 = Math.max(...l.map((x) => _mctx.measureText(x).width)) / 100;
+      const bw = w1 + 0.7, bh = l.length * 1.25 + 0.7;
+      const ts = 2 * r / Math.hypot(bw, bh);
+      if (ts > best) { best = ts; lines = l; }
+    });
+    const ts = Math.min(best, 15);
+    el.style.display = ts < 7 ? 'none' : '';
+    el.style.fontSize = ts.toFixed(1) + 'px';
+    el.innerHTML = lines.map(esc).join('<br>');
+  }
   const shortName = (t) => String(t.name || t.key).split(/[_·]/).pop().trim() || t.name;  // '2026년 …_구역11' → '구역11'
 
   // ---- 구역 메모: 구역을 누르고 글 적기 + 폰에 보이기 켜고 끄기 (바로 저장). Ctrl+클릭으로 여러 구역을 골라 한 번에 ----
@@ -302,13 +349,25 @@
     };
     const G = L.featureGroup().addTo(m);
     const shapes = [];
+    const marks = {};   // 구역 key → 메모 글상자 (구역 안쪽, 확대·축소에 맞춰 크기)
+    const spots = {};
+    const fitAll = () => Object.entries(marks).forEach(([k, mk]) => { const el = mk.getElement() && mk.getElement().firstChild; if (el) fitNote(m, el, spots[k], el.dataset.text); });
+    m.on('zoomend', fitAll);
     const paint = (t, sh) => {
       const n = notes[t.key];
       sh.setStyle(style(n, picked.has(t.key)));
       sh.unbindTooltip();
-      sh.bindTooltip(n && n.text ? esc(n.text) + (n.show ? '' : ' (꺼짐)') : esc(shortName(t)), { permanent: true, direction: 'center', className: 'st-ztip' + (n && n.text && n.show ? ' st-znote' : '') });
-      const el = sh.getTooltip() && sh.getTooltip().getElement();
-      if (el && n && n.text && n.show) { el.style.background = colorOf(n); el.style.borderColor = colorOf(n); el.style.color = ink(colorOf(n)); }
+      if (marks[t.key]) { m.removeLayer(marks[t.key]); delete marks[t.key]; }
+      if (!(n && n.text)) { sh.bindTooltip(esc(shortName(t)), { permanent: true, direction: 'center', className: 'st-ztip' }); return; }
+      if (spots[t.key] === undefined) spots[t.key] = insideSpot(t.coords);
+      const sp = spots[t.key];
+      if (!sp) return;
+      const txt = n.show ? n.text : n.text + ' (꺼짐)';
+      const c = n.show ? colorOf(n) : '#9A9A9A';
+      const mk = L.marker([sp.lat, sp.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'st-nlbl', iconSize: [0, 0],
+        html: '<span data-text="' + esc(txt) + '" style="background:' + c + ';color:' + ink(c) + '"></span>' }) }).addTo(m);
+      marks[t.key] = mk;
+      fitNote(m, mk.getElement().firstChild, sp, txt);
     };
     const repaint = () => {
       shapes.forEach(([t, sh]) => paint(t, sh));
