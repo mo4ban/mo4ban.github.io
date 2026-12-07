@@ -27,12 +27,14 @@ def fake_server(split_x, maps=("TB_FGDI_CNMP", "TB_FGDI_FS_IM5000"), fail=False,
         calls.append(url)
         if fail:
             raise G.FgisError("산림청 지도 서버에 연결하지 못했습니다: 막힘")
-        if url == G.ROOT + ".json":
+        path = url.split("?", 1)[0]
+        if path == G.ROOT + ".json":
             if list_blocked:
                 raise G.FgisError("산림청 지도 서버 응답 404: 없음")
             return json.dumps([{"name": n, "path": G.ROOT + "/" + n} for n in maps]).encode()
         for n in maps:
-            if url == G.ROOT + "/" + n + ".json":
+            if path.endswith("/maps/" + n + ".json"):
+                assert "prjCoordSys" in url  # 범위는 웹 지도 좌표(3857)로
                 return json.dumps({"name": n, "bounds": {"left": LEFT, "top": TOP, "right": 1.46e7, "bottom": 3.9e6}}).encode()
         if "/tileImage.png?" not in url:
             raise G.FgisError("산림청 지도 서버 응답 404: 없음")
@@ -85,7 +87,7 @@ def test_stand_map_name_guess_when_list_blocked():
 def test_stand_map_prefers_site_map():
     """산림청 화면이 쓰는 TB_FGDI_IM5000 을 비슷한 이름(TB_FGIS_C5_IM5000)보다 먼저"""
     fetch, _ = fake_server(0, maps=("TB_FGDI_CNMP", "TB_FGIS_C5_IM5000", "TB_FGDI_IM5000"))
-    assert G.stand_base(fetch).endswith("/TB_FGDI_IM5000")
+    assert G.stand_base(fetch) == G.STAND_BASE and "/services/map-TB_FGDI_IM5000/" in G.STAND_BASE
 
 
 def test_low_zoom_and_failure_give_empty_tile():

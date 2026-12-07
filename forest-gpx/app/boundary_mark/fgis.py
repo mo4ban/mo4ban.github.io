@@ -29,6 +29,8 @@ OVERLAY_MIN_Z = 11
 STAND_RE = re.compile(r"IM5000|FS_?IM|FRTP|STAND|임상|나무", re.I)
 # 산림청 화면이 나무지도를 켤 때 부르는 지도 = TB_FGDI_IM5000 (2026-12-07 PC 화면 Network 로 확인). 비슷한 이름 TB_FGIS_C5_IM5000 은 빈 그림
 STAND_MAP = "TB_FGDI_IM5000"
+# 나무지도는 산림기능(map-fdms)과 다른 서비스에 있음: 화면이 부르는 주소 그대로
+STAND_BASE = "https://map.forest.go.kr/gis1/iserver/services/map-TB_FGDI_IM5000/rest/maps/TB_FGDI_IM5000"
 STAND_GUESS = ("TB_FGDI_FS_IM5000", "TB_FGDI_FS_IM5000_A", "FS_IM5000")
 _state: dict = {}
 _lock = threading.Lock()
@@ -62,10 +64,11 @@ def bounds(base: str = BASE, fetch=None) -> tuple[float, float]:
     """산림청 지도의 타일 원점(범위 왼쪽 위, EPSG:3857) — 한 번 알아내면 기억."""
     b = _state.setdefault("bounds", {})
     if base not in b:
-        m = _json(_http(base + ".json", fetch=fetch))
+        prj = "?" + urllib.parse.urlencode({"prjCoordSys": json.dumps({"epsgCode": 3857})})  # 범위를 웹 지도 좌표로 받기
+        m = _json(_http(base + ".json" + prj, fetch=fetch))
         bd = m.get("bounds") if isinstance(m, dict) and isinstance(m.get("bounds"), dict) else None
         if not bd:
-            lay = _json(_http(base + "/layers.json", fetch=fetch))
+            lay = _json(_http(base + "/layers.json" + prj, fetch=fetch))
             if isinstance(lay, list) and lay and isinstance(lay[0].get("bounds"), dict):
                 bd = lay[0]["bounds"]
         if not bd or "left" not in bd:
@@ -86,8 +89,8 @@ def stand_base(fetch=None) -> str:
         pass
     _state["map_names"] = names
     cands = [STAND_MAP] + [n for n in names if STAND_RE.search(n) and n != STAND_MAP] + [n for n in STAND_GUESS if n not in names]
-    for n in cands:
-        base = ROOT + "/" + urllib.parse.quote(n)
+    bases = [STAND_BASE] + [ROOT + "/" + urllib.parse.quote(n) for n in cands]
+    for base in bases:
         try:
             bounds(base, fetch)
         except FgisError:
