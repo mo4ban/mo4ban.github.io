@@ -3,6 +3,7 @@
 - 작업구역: 관리자가 배정(근로자×사업)마다 사업 경계 GPX 의 트랙(구역) 중 몇 개를 고름 → 근로자 앱은 그 구역만 받음.
   고르지 않았으면 사업 경계 전체.
 - 구역 메모: 관리자가 구역마다 글을 적고 켜고 끔 → 켠 메모만 근로자 지도에 (구역 이름은 안 보냄 대신 메모).
+  구역 색도 고름 (노랑 기본, 메모를 꺼도 색은 그대로).
 - 지번(연속지적도)·리 경계: 브이월드. 키는 NAS 의 state 폴더(vworld.key)에만 두고 서버가 붙여 받아 준다
   (근로자 폰에 키가 가지 않음). 받은 것은 NAS 에 30일 보관.
 - 바탕 위성지도(구글 XYZ)는 폰이 직접 받는다 (서버를 거치지 않음).
@@ -159,11 +160,12 @@ class NoteIn(BaseModel):
     key: str = Field(min_length=1, max_length=300)
     text: str = Field("", max_length=200)
     show: bool = True
+    color: str = Field("", pattern=r"^(#[0-9A-Fa-f]{6})?$")   # 구역 색, 비면 기본(노랑)
 
 
 def zone_notes(d: Database, pid: str) -> dict[str, dict]:
-    return {r["track_key"]: {"text": r["text"], "show": bool(r["show"])}
-            for r in d.q("SELECT track_key, text, show FROM zone_notes WHERE project_id=?", (pid,))}
+    return {r["track_key"]: {"text": r["text"], "show": bool(r["show"]), "color": r["color"]}
+            for r in d.q("SELECT track_key, text, show, color FROM zone_notes WHERE project_id=?", (pid,))}
 
 
 @router.get("/api/projects/{pid}/zone-notes")
@@ -176,13 +178,15 @@ def put_note(pid: str, body: NoteIn, user=Depends(current_user), d: Database = D
     if not d.one("SELECT id FROM projects WHERE id=? AND deleted=0", (pid,)):
         raise HTTPException(404, "없는 사업입니다")
     text = body.text.strip()
-    if text:
-        d.x("INSERT INTO zone_notes(project_id,track_key,text,show,updated_at) VALUES(?,?,?,?,?) "
-            "ON CONFLICT(project_id,track_key) DO UPDATE SET text=excluded.text, show=excluded.show, updated_at=excluded.updated_at",
-            (pid, body.key, text, int(body.show), time.time()))
-    else:  # 글을 비우면 메모 지움
+    color = body.color.upper()
+    if text or color:
+        d.x("INSERT INTO zone_notes(project_id,track_key,text,show,color,updated_at) VALUES(?,?,?,?,?,?) "
+            "ON CONFLICT(project_id,track_key) DO UPDATE SET text=excluded.text, show=excluded.show, color=excluded.color, "
+            "updated_at=excluded.updated_at",
+            (pid, body.key, text, int(body.show), color, time.time()))
+    else:  # 글도 색도 비우면 지움
         d.x("DELETE FROM zone_notes WHERE project_id=? AND track_key=?", (pid, body.key))
-    audit(d, user, "구역 메모", pid, f"{body.key}: {text[:40] or '지움'}{'' if body.show else ' (숨김)'}")
+    audit(d, user, "구역 메모", pid, f"{body.key}: {text[:40] or ('색만' if color else '지움')}{'' if body.show else ' (숨김)'} {color}".strip())
     return {"ok": True}
 
 
@@ -211,7 +215,8 @@ def worker_zones(project_id: str, w=Depends(worker_device), d: Database = Depend
     notes = zone_notes(d, project_id)
     shown = lambda k: notes[k]["text"] if k in notes and notes[k]["show"] else ""  # noqa: E731
     return {"project": {"id": project_id, "name": name}, "zone_from": src if limited else "",
-            "tracks": [{"name": t.get("name", ""), "coords": t["coords"], "note": shown(t["key"])} for t in got],
+            "tracks": [{"name": t.get("name", ""), "coords": t["coords"], "note": shown(t["key"]),
+                        "color": notes.get(t["key"], {}).get("color", "")} for t in got],
             "limited": limited, "map_key": _tile_key(d, w), "vworld": bool(load_key()[0])}
 
 

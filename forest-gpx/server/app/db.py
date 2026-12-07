@@ -127,6 +127,7 @@ CREATE TABLE IF NOT EXISTS zone_notes (     -- 구역 메모: 관리자가 경�
   track_key TEXT NOT NULL,
   text TEXT NOT NULL DEFAULT '',
   show INTEGER NOT NULL DEFAULT 1,
+  color TEXT NOT NULL DEFAULT '',          -- 구역 색 (#RRGGBB, 비면 노랑)
   updated_at REAL NOT NULL,
   PRIMARY KEY(project_id, track_key)
 );
@@ -185,6 +186,8 @@ class Database:
             self.conn.execute("ALTER TABLE assignments ADD COLUMN zones TEXT NOT NULL DEFAULT ''")
         if "group_id" not in cols:  # 0.4.1 작업조
             self.conn.execute("ALTER TABLE assignments ADD COLUMN group_id INTEGER")
+        if "color" not in {r[1] for r in self.conn.execute("PRAGMA table_info(zone_notes)")}:  # 0.4.3 구역 색
+            self.conn.execute("ALTER TABLE zone_notes ADD COLUMN color TEXT NOT NULL DEFAULT ''")
 
     @contextmanager
     def _locked(self):

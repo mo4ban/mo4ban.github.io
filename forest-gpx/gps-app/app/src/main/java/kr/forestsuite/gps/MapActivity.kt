@@ -209,15 +209,17 @@ class MapActivity : AppCompatActivity() {
             if (pts.size < 2) continue
             all += pts
             val closed = pts.size > 3 && pts.first().distanceToAsDouble(pts.last()) < 0.5
+            // 구역 색: 관리자가 고른 색, 없으면 노랑
+            val col = runCatching { Color.parseColor(t.optString("color")) }.getOrDefault(Color.rgb(255, 225, 77))
             val shape: Overlay = if (closed) Polygon(map).apply {
                 points = pts
-                fillPaint.color = Color.argb(60, 255, 225, 77)
-                outlinePaint.color = Color.rgb(255, 225, 77)
+                fillPaint.color = Color.argb(60, Color.red(col), Color.green(col), Color.blue(col))
+                outlinePaint.color = col
                 outlinePaint.strokeWidth = 6f
                 infoWindow = null
             } else Polyline(map).apply {
                 setPoints(pts)
-                outlinePaint.color = Color.rgb(255, 225, 77)
+                outlinePaint.color = col
                 outlinePaint.strokeWidth = 6f
                 infoWindow = null
             }
@@ -225,7 +227,9 @@ class MapActivity : AppCompatActivity() {
             zoneOverlays += shape
             // 구역 이름은 안 보임. 관리자가 켜 둔 구역 메모만
             t.optString("note").trim().takeIf { it.isNotEmpty() }?.let { nt ->
-                zoneOverlays += label(BoundingBox.fromGeoPoints(pts).centerWithDateLine, nt, Color.WHITE, bgColor = Color.argb(215, 200, 90, 20))
+                val bright = (Color.red(col) * 299 + Color.green(col) * 587 + Color.blue(col) * 114) / 1000 > 150
+                zoneOverlays += label(BoundingBox.fromGeoPoints(pts).centerWithDateLine, nt, if (bright) Color.rgb(17, 17, 17) else Color.WHITE,
+                    bgColor = Color.argb(225, Color.red(col), Color.green(col), Color.blue(col)))
                     .also { it.isEnabled = showZones }
             }
         }

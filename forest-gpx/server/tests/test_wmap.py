@@ -158,7 +158,7 @@ def test_zone_notes_show_only_when_on(env):
     assert c.put(f"/api/projects/{pid}/zone-notes", headers=h, json={"key": "경계.gpx#1", "text": " 오전 작업 ", "show": True}).status_code == 200
     assert c.put(f"/api/projects/{pid}/zone-notes", headers=h, json={"key": "경계.gpx#2", "text": "급경사 주의", "show": False}).status_code == 200
     notes = {n["key"]: n for n in c.get(f"/api/projects/{pid}/zone-notes", headers=h).json()}
-    assert notes["경계.gpx#1"] == {"key": "경계.gpx#1", "text": "오전 작업", "show": True} and notes["경계.gpx#2"]["show"] is False
+    assert notes["경계.gpx#1"] == {"key": "경계.gpx#1", "text": "오전 작업", "show": True, "color": ""} and notes["경계.gpx#2"]["show"] is False
     r = c.get(f"/api/w/zones?project_id={pid}", headers=wh).json()
     assert [t["note"] for t in r["tracks"]] == ["", "오전 작업", ""]
     c.put(f"/api/projects/{pid}/zone-notes", headers=h, json={"key": "경계.gpx#2", "text": "급경사 주의", "show": True})
@@ -168,3 +168,34 @@ def test_zone_notes_show_only_when_on(env):
     assert len(c.get(f"/api/projects/{pid}/zone-notes", headers=h).json()) == 1
     assert c.put("/api/projects/없는사업/zone-notes", headers=h, json={"key": "a", "text": "b"}).status_code == 404
     assert c.get(f"/api/projects/{pid}/zone-notes").status_code == 401
+
+
+def test_zone_color(env):
+    """구역 색: 메모 없이 색만 줘도 남고, 메모를 꺼도 색은 폰에 감. 이상한 값은 거절"""
+    c, _ = env
+    h, pid, wid = setup(c)
+    wh = enroll(c, h, wid)
+    boundary(c, h, pid)
+    c.post(f"/api/projects/{pid}/assignments", headers=h, json={"worker_id": wid})
+    assert c.put(f"/api/projects/{pid}/zone-notes", headers=h, json={"key": "경계.gpx#0", "text": "", "color": "#ff3b30"}).status_code == 200
+    assert c.put(f"/api/projects/{pid}/zone-notes", headers=h, json={"key": "경계.gpx#1", "text": "급경사", "show": False, "color": "#2F80FF"}).status_code == 200
+    assert c.put(f"/api/projects/{pid}/zone-notes", headers=h, json={"key": "경계.gpx#2", "text": "x", "color": "red"}).status_code == 422
+    r = c.get(f"/api/w/zones?project_id={pid}", headers=wh).json()
+    assert [(t["note"], t["color"]) for t in r["tracks"]] == [("", "#FF3B30"), ("", "#2F80FF"), ("", "")]
+    c.put(f"/api/projects/{pid}/zone-notes", headers=h, json={"key": "경계.gpx#0", "text": "", "color": ""})
+    assert [n["key"] for n in c.get(f"/api/projects/{pid}/zone-notes", headers=h).json()] == ["경계.gpx#1"]
+
+
+def test_zone_notes_old_table_gets_color(tmp_path):
+    """0.4.2 로 만든 zone_notes 표에 color 칸이 없으면 켜질 때 더함"""
+    import sqlite3
+
+    from app.db import Database
+    p = tmp_path / "old.db"
+    con = sqlite3.connect(p)
+    con.execute("CREATE TABLE zone_notes (project_id TEXT NOT NULL, track_key TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', "
+                "show INTEGER NOT NULL DEFAULT 1, updated_at REAL NOT NULL, PRIMARY KEY(project_id, track_key))")
+    con.execute("INSERT INTO zone_notes VALUES('p','k','메모',1,0)")
+    con.commit(); con.close()
+    d = Database(p)
+    assert d.q("SELECT color FROM zone_notes")[0]["color"] == ""
