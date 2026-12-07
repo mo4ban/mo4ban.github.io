@@ -12,9 +12,10 @@ import pytest  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def _no_fgis_network():
+def _no_fgis_network(tmp_path, monkeypatch):
     """시험 중에는 산림청 지도 서버에 실제로 묻지 않는다 (test_fgis 는 가짜 서버로 따로 시험)."""
     from boundary_mark import fgis
+    monkeypatch.setenv("FGIS_LEGEND", str(tmp_path / "fgis_legend.json"))
     fgis._state["fail_until"] = float("inf")
     yield
     fgis._state.clear()

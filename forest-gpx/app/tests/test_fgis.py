@@ -111,3 +111,27 @@ def test_test_report():
     fetch, _ = fake_server(1e9)  # 전부 수원함양
     rep = G.test(fetch=fetch)
     assert rep["ok"] and rep["result"][0]["main"] == "수원함양림" and any("범례" in s for s in rep["steps"])
+
+
+def test_no_legend_calibrates_from_pc_file(tmp_path, monkeypatch):
+    """산림청이 범례를 막아 두면 PC 산림기능구분도의 기능을 아는 자리 색으로 짝을 만들고 저장해 둔다"""
+    from boundary_mark import forestfn as F
+    from tests.test_forestfn import make_zip
+    monkeypatch.setenv("FORESTFN_DB", str(tmp_path / "ff.sqlite"))
+    F._reset_cache()
+    x0, y0 = 250000.0, 560000.0  # 수원함양림 (x0-500 ~ x0+70), 산지재해방지림 (x0+70 ~ x0+600)
+    F.import_file(make_zip(tmp_path / "TB_FGDI_CNMP.zip", x0, y0))
+    split = transformer(5186, 3857).transform(x0 + 70, y0)[0]  # 산림청 지도도 같은 자리에서 색이 바뀜
+    fetch, _ = fake_server(split, "none")
+    lon, lat = transformer(5186, 4326).transform(x0 - 300, y0)
+    r = G.lookup(parcel_at(lon, lat, 0.0005), fetch)
+    assert r[0]["main"] == "수원함양림" and r[0]["pct"] == 100
+    saved = json.loads((tmp_path / "fgis_legend.json").read_text("utf-8"))
+    assert dict((n, tuple(c)) for n, c in saved["legend"]) == {"수원함양림": A, "산지재해방지림": B}
+    # 다음에는 파일 없이도 저장된 짝을 쓴다
+    G._state.clear()
+    monkeypatch.setenv("FORESTFN_DB", str(tmp_path / "none.sqlite"))
+    F._reset_cache()
+    lon2, lat2 = transformer(5186, 4326).transform(x0 + 300, y0)
+    assert G.lookup(parcel_at(lon2, lat2, 0.0005), fetch)[0]["main"] == "산지재해방지림"
+    F._reset_cache()

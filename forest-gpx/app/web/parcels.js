@@ -254,7 +254,10 @@
     const fail = (k) => (p.failed || []).includes(k);
     const area = a ? '<b>' + a.ha + '</b> ha<br><small class="mono">' + num(a.m2) + ' ㎡ · ' + num(a.pyeong) + ' 평' + (a.src !== '공부' ? ' (' + esc(a.src) + ')' : '') + '</small>' : '';
     const own = o && o.kind ? '<span class="pchip ' + (/국유/.test(o.kind) ? 'nat' : /공유/.test(o.kind) ? 'pub' : 'pri') + '">' + esc(o.kind) + '</span>' + (o.agency ? ' ' + esc(o.agency) : '') : (fail('토지소유') ? '<span class="bad">조회 실패</span>' : '');
-    const forest = (p.forest || []).map((n) => '<span class="pchip fn">' + esc(n) + '</span>').join(' ');
+    const forest = (p.forest || []).map((n) => (n === '준보전산지' && p.forest_guess
+      ? '<span class="pchip fn" title="토지이용계획에 보전산지(임업용·공익용) 기록이 없어 준보전산지로 봅니다. 이 필지는 용도지역까지 빠진 자료라 토지이음에서 한 번 확인하세요.">준보전산지 (추정)</span>'
+      : '<span class="pchip fn"' + (n === '준보전산지' ? ' title="토지이용계획에 보전산지(임업용·공익용) 지정이 없는 산지"' : '') + '>' + esc(n) + '</span>')).join(' ') ||
+      (fail('토지이용계획') ? '<span class="bad">조회 실패</span>' : '');
     const wait = '<span class="wait">불러오는 중</span>';
     if (!p.loaded) {
       return '<div class="pp"><div class="pp-hd"><b>' + esc(shortName(p)) + '</b></div><dl>' + row('주소', esc(p.addr)) +
@@ -266,6 +269,7 @@
       row('우편번호', p.zipcode ? '<span class="mono">' + esc(p.zipcode) + '</span>' : (fail('주소') ? '<span class="bad">조회 실패</span>' : '')) +
       row('면적', area || (fail('토지특성') ? '<span class="bad">조회 실패</span>' : '')) +
       row('산림기능', ffHtml(p)) +
+      row('용도지역', esc(p.zone || '')) +
       row('산지 구분', forest) +
       row('소유', own) +
       '</dl><div class="pp-ft"><span class="mono">PNU ' + esc(p.pnu) + '</span><button type="button" class="linkbtn" data-raw>원자료 보기</button></div>' +
@@ -403,7 +407,7 @@
     await Promise.all([...ST.sel.keys()].map(loadDetail));
     await new Promise((res) => { const t = setInterval(() => { if (![...ST.sel.values()].some((x) => x.loading)) { clearInterval(t); res(); } }, 100); });
     return [...ST.sel.values()].map(({ info: p }) => Object.assign({ name: shortName(p), pnu: p.pnu, addr: p.addr, zipcode: p.zipcode, jimok: p.jimok,
-      area: p.area, forest: p.forest, forest_fn: p.forest_fn, forest_fn_nodata: p.forest_fn_nodata, forest_fn_src: p.forest_fn_src, owner: p.owner, failed: p.failed },
+      area: p.area, forest: p.forest, forest_guess: p.forest_guess, zone: p.zone, forest_fn: p.forest_fn, forest_fn_nodata: p.forest_fn_nodata, forest_fn_src: p.forest_fn_src, owner: p.owner, failed: p.failed },
     geom ? { geometry: p.geometry } : {}));
   }
   async function saveBiz() {

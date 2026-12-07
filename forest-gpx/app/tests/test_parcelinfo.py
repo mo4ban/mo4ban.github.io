@@ -204,3 +204,25 @@ def test_basic_then_detail():
     assert d["loaded"] and d["owner"]["kind"] == "국유림" and d["area"]["ha"] == "3.2150"
     again = P.basic_point(127.001, 38.0009, fake())
     assert again["loaded"] and again["owner"]["kind"] == "국유림"  # 상세가 캐시에 있으면 바로
+
+
+def _uses(*names):
+    return {"landUses": {"field": [{"prposAreaDstrcCodeNm": n} for n in names]}}
+
+
+def test_forest_kind_semi_preserved():
+    """임야에 보전산지(임업용·공익용) 기록이 없으면 준보전산지 (산지관리법 제4조)"""
+    feat = {"properties": {"pnu": PNU}, "geometry": SQ}
+    lc = {"landCharacteristicss": {"field": [{"stdrYear": "2026", "lndcgrCodeNm": "임야", "lndpclAr": "58250",
+                                              "prposArea1Nm": "농림지역", "prposArea2Nm": "생산관리지역"}]}}
+    # 잠곡리 산138 실제 응답 모양: 토지이용계획에 제한보호구역만 (용도지역도 빠짐) → 추정
+    r = P.build(feat, {"토지특성": lc, "토지이용계획": _uses("제한보호구역(전방지역:25km)")}, 127.4, 38.1)
+    assert r["forest"] == ["준보전산지"] and r["forest_guess"] is True and r["zone"] == "농림지역, 생산관리지역"
+    r = P.build(feat, {"토지특성": lc, "토지이용계획": _uses("농림지역", "가축사육제한구역")}, 127.4, 38.1)
+    assert r["forest"] == ["준보전산지"] and r["forest_guess"] is False
+    r = P.build(feat, {"토지특성": lc, "토지이용계획": _uses("보전산지", "임업용산지", "농림지역")}, 127.4, 38.1)
+    assert r["forest"] == ["보전산지", "임업용산지"]
+    r = P.build(feat, {"토지특성": lc, "토지이용계획": {"error": "403"}}, 127.4, 38.1)
+    assert r["forest"] == [] and "토지이용계획" in r["failed"]
+    lc2 = {"landCharacteristicss": {"field": [{"stdrYear": "2026", "lndcgrCodeNm": "전"}]}}
+    assert P.build(feat, {"토지특성": lc2, "토지이용계획": _uses("농림지역")}, 127.4, 38.1)["forest"] == []

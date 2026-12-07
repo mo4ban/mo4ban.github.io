@@ -26,6 +26,8 @@ CACHE_SEC = 24 * 3600
 _cache: dict[str, tuple[float, dict]] = {}
 _lock = threading.Lock()
 FOREST_RE = re.compile(r"산지|산림|보안림|임업|자연휴양림|백두대간|수원")
+KEEP_RE = re.compile(r"보전산지|임업용|공익용")  # 준보전산지는 '보전산지' 글자가 들어가도 따로 (아래 build)
+ZONE_RE = re.compile(r"^(?:제[12]종|제3종)?.*(?:주거|상업|공업|녹지|관리|농림|자연환경보전)지역$")
 
 
 def _http(url: str, params: dict) -> dict:
@@ -150,12 +152,22 @@ def build(feature: dict, raw: dict, lon: float, lat: float) -> dict:
         info["owner"] = {"kind": owner_kind(posesn, info["jimok"]), "raw": posesn,
                          "agency": "" if agency in ("-", "해당없음") else agency,
                          "share": po.get("cnrsPsnCo", "")}
-    seen = []
-    for r in _fields(raw.get("토지이용계획", {})):
+    seen, zones = [], False
+    uses = _fields(raw.get("토지이용계획", {}))
+    for r in uses:
         n = r.get("prposAreaDstrcCodeNm", "")
+        if n and ZONE_RE.match(n):
+            zones = True
         if n and FOREST_RE.search(n) and n not in seen:
             seen.append(n)
+    # 산지관리법 제4조: 산지 = 보전산지(임업용·공익용) + 준보전산지(보전산지가 아닌 산지)
+    info["forest_guess"] = False
+    if "토지이용계획" not in info["failed"] and "임야" in (info["jimok"] or "") and not any(KEEP_RE.search(n) for n in seen):
+        seen.append("준보전산지")
+        info["forest_guess"] = not zones  # 용도지역까지 빠진 자료(접경지역 등)면 '추정'
     info["forest"] = seen
+    if lc:
+        info["zone"] = ", ".join(z for z in (lc.get("prposArea1Nm"), lc.get("prposArea2Nm")) if z and z not in ("지정되지않음", "-"))
     try:
         addr = raw.get("주소", {})
         res = _ok(addr) if "response" in addr else {}
@@ -458,7 +470,7 @@ def export_xlsx(parcels: list[dict]) -> bytes:
         own = o.get("kind", "") or ("조회 실패" if "토지소유" in (p.get("failed") or []) else "")
         vals = [i, p.get("name") or p.get("jibun", ""), p.get("addr", ""), p.get("zipcode", ""), p.get("jimok", ""),
                 a.get("m2"), float(a["ha"]) if a.get("ha") else None, a.get("pyeong"), a.get("src", ""),
-                FF_NODATA if p.get("forest_fn_nodata") else ff_text(p.get("forest_fn")), ", ".join(p.get("forest") or []), own, o.get("agency", ""), p.get("pnu", "")]
+                FF_NODATA if p.get("forest_fn_nodata") else ff_text(p.get("forest_fn")), ", ".join(f + ("(추정)" if f == "준보전산지" and p.get("forest_guess") else "") for f in (p.get("forest") or [])), own, o.get("agency", ""), p.get("pnu", "")]
         r = H + i
         fill = PatternFill("solid", fgColor=STRIPE) if i % 2 == 0 else None
         for c, v in enumerate(vals, 1):
