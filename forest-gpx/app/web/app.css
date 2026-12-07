@@ -785,3 +785,8 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
   .st-split, .st-track { grid-template-columns: 1fr; }
   .st-mapwrap { min-height: 420px; }
 }
+.st-acc { max-width: 980px; }
+.st-card { border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--sheet); padding: 16px 18px; }
+.st-card .st-dacts { margin-top: 14px; }
+.st-tip-box { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--caution); background: var(--caution-bg); border-radius: var(--r-2); font-size: 14px; line-height: 1.55; }
+.st-acts .st-danger { color: var(--boundary); }

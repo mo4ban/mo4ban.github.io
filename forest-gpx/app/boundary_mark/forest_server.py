@@ -157,6 +157,11 @@ _GPS_PATHS = [
     (r"assignments/\d+", {"DELETE"}),
     (r"gps/(sessions|today)", {"GET"}),
     (r"gps/sessions/[\w-]{8,64}/points", {"GET"}),
+    # 계정 (직원 계정 관리는 서버가 관리자만 허용)
+    (r"me", {"GET"}),
+    (r"me/password", {"POST"}),
+    (r"admin/users", {"GET", "POST"}),
+    (r"admin/users/\d+", {"PATCH"}),
 ]
 _GPS_QUERY = {"day", "project_id", "worker_id", "session"}
 

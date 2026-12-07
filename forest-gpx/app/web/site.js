@@ -7,7 +7,7 @@
   const GAP_MS = 5 * 60 * 1000;          // 5분 넘게 비면 선을 끊음 (서버 GPX 와 같은 기준)
   const LATE_MS = 45 * 60 * 1000;        // 기록 중인데 45분 넘게 못 받으면 '갱신 지연' (30분 묶음 + 여유)
   const COLORS = ['#E8B931', '#4FB3E8', '#F07B55', '#9B7BE0', '#4CC38A', '#E86FB0', '#C9D04A', '#5C8DF0'];
-  const TABS = [['workers', '근로자'], ['assign', '배정'], ['track', '동선 보기']];
+  const TABS = [['workers', '근로자'], ['assign', '배정'], ['track', '동선 보기'], ['accounts', '계정']];
   const ST = { conn: null, tab: 'track', workers: [], projects: [], day: '', pid: '', wid: '', only: null,
     sessions: [], pts: {}, map: null, layer: null, timer: null, q: '', apid: '' };
   try { ST.tab = localStorage.getItem('fx.siteTab') || 'track'; ST.pid = localStorage.getItem('fx.sitePid') || ''; } catch (e) { /* 무시 */ }
@@ -59,7 +59,7 @@
     ST.tab = k; try { localStorage.setItem('fx.siteTab', k); } catch (e) { /* 무시 */ }
     root().querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === k ? 'page' : 'false'));
     ST.map = null;
-    ({ workers: renderWorkers, assign: renderAssign, track: renderTrack })[k]();
+    ({ workers: renderWorkers, assign: renderAssign, track: renderTrack, accounts: renderAccounts })[k]();
   }
   async function reloadWorkers() { ST.workers = await call('/api/site/workers'); }
 
@@ -365,6 +365,96 @@
     const q = new URLSearchParams({ day: ST.day, worker_id: wid, name });
     if (ST.pid) q.set('project_id', ST.pid);
     const a = document.createElement('a'); a.href = '/api/site/gpx?' + q; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  // ========================= 계정 (사무실 직원) =========================
+  const pwOk = (p) => p.length >= 8 && !/^\d+$/.test(p) && !/^[^\d]+$/.test(p);
+  async function renderAccounts() {
+    let me, users = null;
+    try { me = await call('/api/site/me'); } catch (e) { return onErr(e); }
+    if (me.role === 'admin') { try { users = await call('/api/site/admin/users'); } catch (e) { return onErr(e); } }
+    const isDefault = me.username === 'admin';
+    const otherAdmin = users && users.some((u) => u.role === 'admin' && u.active && u.username !== 'admin');
+    const adminRow = users && users.find((u) => u.username === 'admin');
+    let tip = '';
+    if (users && adminRow && adminRow.active) {
+      tip = isDefault
+        ? (otherAdmin
+          ? '<div class="st-tip-box"><b>다음 단계:</b> 지금은 공용 <b>admin</b> 으로 연결돼 있습니다. 아래 <b>내 이름 계정으로 다시 연결</b> 을 누르고 본인 계정으로 연결한 뒤, 이 화면에서 admin 을 <b>사용 중지</b> 하세요.</div>'
+          : '<div class="st-tip-box"><b>보안 권장:</b> 공용 아이디 <b>admin</b> 대신 본인 이름 관리자 계정을 쓰세요. ① <b>+ 계정 추가</b> (역할: 관리자) → ② 그 계정으로 다시 연결 → ③ admin 사용 중지.</div>')
+        : '<div class="st-tip-box"><b>마지막 단계:</b> 공용 아이디 <b>admin</b> 이 아직 켜져 있습니다. 아래 목록에서 admin 을 <b>사용 중지</b> 하세요.</div>';
+    }
+    $('#stBody').innerHTML = '<div class="st-acc">' +
+      '<section class="st-card"><h2 class="st-h">내 계정</h2><dl class="bz-rows"><div><dt>이름</dt><dd>' + esc(me.display_name) + '</dd></div>' +
+      '<div><dt>아이디</dt><dd>' + esc(me.username) + '</dd></div><div><dt>역할</dt><dd>' + (me.role === 'admin' ? '관리자' : '직원') + '</dd></div>' +
+      '<div><dt>이 PC</dt><dd>' + esc((ST.conn.url || '').replace(/^https?:\/\//, '')) + '</dd></div></dl>' +
+      '<div class="st-dacts"><button class="ghost" type="button" id="stMyPw">내 비밀번호 바꾸기</button><button class="ghost" type="button" id="stRelog">' + (isDefault ? '내 이름 계정으로 다시 연결' : '다른 계정으로 다시 연결') + '</button></div></section>' +
+      (users ? tip + '<div class="st-bar" style="margin-top:18px"><h2 class="st-h" style="margin:0">사무실 계정 ' + users.filter((u) => u.active).length + '개</h2>' +
+        '<button class="primary narrow" type="button" id="stUAdd">+ 계정 추가</button></div>' +
+        '<div class="st-tblwrap"><table class="st-tbl"><thead><tr><th>이름</th><th>아이디</th><th>역할</th><th>상태</th><th></th></tr></thead><tbody>' +
+        users.map((u) => '<tr class="' + (u.active ? '' : 'st-off') + '"><td><b>' + esc(u.display_name) + '</b>' + (u.id === me.id ? ' <span class="facts">(나)</span>' : '') + '</td><td>' + esc(u.username) + '</td>' +
+          '<td>' + (u.role === 'admin' ? '관리자' : '직원') + '</td><td>' + (u.active ? '<span class="st-chip ok">사용 중</span>' : '<span class="st-chip off">사용 중지</span>') + '</td>' +
+          '<td class="st-acts"><button class="ghost" data-uedit="' + u.id + '">고치기</button>' +
+          (u.id === me.id ? '' : u.active ? '<button class="ghost st-danger" data-uoff="' + u.id + '">사용 중지</button>' : '<button class="ghost" data-uon="' + u.id + '">다시 사용</button>') + '</td></tr>').join('') +
+        '</tbody></table></div><p class="facts st-note">PC 마다 각자 계정으로 연결하면 누가 사업·파일을 고쳤는지 기록에 남습니다. 직원은 사업·현장관리를 쓰고, 관리자는 계정 관리도 합니다. 그만둔 사람·잃어버린 PC 는 <b>사용 중지</b> → 그 계정 연결이 모두 바로 끊깁니다.</p>'
+        : '<p class="facts st-note">계정 추가·중지는 관리자 계정에서 합니다.</p>') + '</div>';
+    $('#stMyPw').addEventListener('click', () => pwDialog(me));
+    $('#stRelog').addEventListener('click', async () => {
+      if (!confirm('지금 연결을 끊고 사업 메뉴의 연결 화면으로 갑니다. 다른 계정 아이디·비밀번호로 연결하세요.')) return;
+      try { await call('/api/biz/logout', json('POST')); } catch (e) { /* 무시 */ }
+      ST.conn = null; location.hash = '#/biz';
+    });
+    if (!users) return;
+    $('#stUAdd').addEventListener('click', () => userDialog(null, me));
+    $('#stBody').querySelectorAll('[data-uedit]').forEach((b) => b.addEventListener('click', () => userDialog(users.find((u) => u.id === +b.dataset.uedit), me)));
+    const setActive = async (id, on) => {
+      const u = users.find((x) => x.id === id);
+      if (!on && !confirm(u.display_name + ' (' + u.username + ') 계정을 사용 중지할까요? 그 계정으로 연결된 PC 가 모두 바로 끊깁니다.')) return;
+      try { await call('/api/site/admin/users/' + id, json('PATCH', { active: on })); renderAccounts(); fx().toast(on ? '다시 사용합니다' : '사용 중지했습니다'); } catch (e) { onErr(e); }
+    };
+    $('#stBody').querySelectorAll('[data-uoff]').forEach((b) => b.addEventListener('click', () => setActive(+b.dataset.uoff, false)));
+    $('#stBody').querySelectorAll('[data-uon]').forEach((b) => b.addEventListener('click', () => setActive(+b.dataset.uon, true)));
+  }
+
+  function userDialog(u, me) {
+    const d = dialog('<form method="dialog" id="stUF"><h2>' + (u ? '계정 고치기' : '계정 추가') + '</h2>' +
+      '<p class="facts">비밀번호는 8자 이상, 숫자와 문자를 섞어서.' + (u ? ' 비워 두면 그대로.' : '') + '</p>' +
+      '<label class="field">이름<input id="stUN" required maxlength="40" value="' + esc(u ? u.display_name : '') + '" placeholder="예: 홍길동"></label>' +
+      (u ? '' : '<label class="field">아이디<input id="stUI" required minlength="2" maxlength="40" autocomplete="off" spellcheck="false" placeholder="예: hong"></label>') +
+      '<label class="field">' + (u ? '새 비밀번호 (바꿀 때만)' : '비밀번호') + '<input id="stUP" type="password" autocomplete="new-password"' + (u ? '' : ' required') + '></label>' +
+      '<label class="field">역할<select id="stUR"' + (u && u.id === me.id ? ' disabled' : '') + '><option value="staff">직원 — 사업·현장관리</option><option value="admin">관리자 — 계정 관리까지</option></select></label>' +
+      '<p class="also" id="stUMsg" role="status"></p>' +
+      '<div class="st-dacts"><span style="flex:1"></span><button class="ghost" type="button" data-close>취소</button><button class="primary narrow" type="submit">' + (u ? '저장' : '추가') + '</button></div></form>');
+    $('#stUR').value = u ? u.role : (me.username === 'admin' ? 'admin' : 'staff');
+    $('#stUF').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pw = $('#stUP').value;
+      if ((pw || !u) && !pwOk(pw)) { $('#stUMsg').textContent = '비밀번호는 8자 이상, 숫자와 문자를 섞어 주세요'; return; }
+      const body = { display_name: $('#stUN').value.trim() };
+      if (!(u && u.id === me.id)) body.role = $('#stUR').value;
+      if (pw) body.password = pw;
+      try {
+        if (u) await call('/api/site/admin/users/' + u.id, json('PATCH', body));
+        else await call('/api/site/admin/users', json('POST', Object.assign(body, { username: $('#stUI').value.trim() })));
+        d.close(); renderAccounts();
+        fx().toast(u ? '저장했습니다' + (pw ? ' (그 계정의 연결은 끊겨 새 비밀번호로 다시 연결)' : '') : '계정을 만들었습니다');
+      } catch (er) { $('#stUMsg').textContent = er.message; }
+    });
+  }
+
+  function pwDialog() {
+    const d = dialog('<form method="dialog" id="stPF"><h2>내 비밀번호 바꾸기</h2><p class="facts">8자 이상, 숫자와 문자를 섞어서. 이 PC 연결은 그대로, 다른 PC 연결은 끊깁니다.</p>' +
+      '<label class="field">지금 비밀번호<input id="stP0" type="password" required autocomplete="current-password"></label>' +
+      '<label class="field">새 비밀번호<input id="stP1" type="password" required autocomplete="new-password"></label>' +
+      '<label class="field">한 번 더<input id="stP2" type="password" required autocomplete="new-password"></label>' +
+      '<p class="also" id="stPMsg" role="status"></p><div class="st-dacts"><span style="flex:1"></span><button class="ghost" type="button" data-close>취소</button><button class="primary narrow" type="submit">바꾸기</button></div></form>');
+    $('#stPF').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const a = $('#stP1').value;
+      if (a !== $('#stP2').value) { $('#stPMsg').textContent = '두 새 비밀번호가 다릅니다'; return; }
+      if (!pwOk(a)) { $('#stPMsg').textContent = '8자 이상, 숫자와 문자를 섞어 주세요'; return; }
+      try { await call('/api/site/me/password', json('POST', { current: $('#stP0').value, new: a })); d.close(); fx().toast('비밀번호를 바꿨습니다'); } catch (er) { $('#stPMsg').textContent = er.message; }
+    });
   }
 
   window.FXSite = { open, stop: stopTimer };
