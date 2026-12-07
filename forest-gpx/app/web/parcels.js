@@ -107,7 +107,7 @@
       clear(); ST.rbox = b; ST.rz = z;
       const grp = L.layerGroup();
       L.geoJSON(g.lines || g, { interactive: false, style: { color: '#FFFFFF', weight: z >= 14 ? 4 : 3, opacity: 1, dashArray: '12 8', lineCap: 'butt', fill: false } }).addTo(grp);
-      const fs = z >= 16 ? 38 : z >= 14 ? 32 : z >= 13 ? 26 : 20;  // 확대할수록 크게
+      const fs = z >= 16 ? 22 : z >= 14 ? 18 : z >= 13 ? 15 : 13;  // 확대할수록 조금 크게 (위성 지도를 가리지 않게)
       g.features.forEach((f) => {
         const [x, y] = f.properties.label;
         L.marker([y, x], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'rilabel', iconSize: [0, 0], html: '<span style="font-size:' + fs + 'px">' + esc(f.properties.name || '') + '</span>' }) }).addTo(grp);

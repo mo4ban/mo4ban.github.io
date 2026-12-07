@@ -38,11 +38,10 @@ def _name(props: dict) -> tuple[str, str]:
     return name, full
 
 
-def _fetch_cell(cx: int, cy: int, get) -> list[dict]:
-    """칸 하나의 리 [{code, name, full, geometry(GeoJSON, 경위도)}]."""
+def _fetch(geom_filter: str, get) -> list[dict]:
+    """geomFilter(BOX·POINT)에 걸리는 리 [{code, name, full, geometry(GeoJSON, 경위도)}]."""
     from shapely.geometry import mapping, shape
-    w, s = cx * CELL, cy * CELL
-    box = f"BOX({w:.4f},{s:.4f},{w + CELL:.4f},{s + CELL:.4f})"
+    box = geom_filter
     out = []
     page = 1
     while True:
@@ -64,22 +63,85 @@ def _fetch_cell(cx: int, cy: int, get) -> list[dict]:
     return out
 
 
-def _cell(cx: int, cy: int, get) -> list[dict]:
-    p = _cache_dir() / f"{cx}_{cy}.json"
-    if p.exists() and time.time() - p.stat().st_mtime < CACHE_DAYS * 86400:
-        try:
-            return json.loads(p.read_text("utf-8"))
-        except Exception:
-            pass
-    feats = _fetch_cell(cx, cy, get)
+def _cache_file(cx: int, cy: int) -> Path:
+    # v2: 예전(1.5.5~1.6.1)에 빈 결과까지 30일 저장한 것은 버리고 새로 받음
+    return _cache_dir() / f"v2_{cx}_{cy}.json"
+
+
+def _load(cx: int, cy: int):
+    p = _cache_file(cx, cy)
+    if not p.exists():
+        return None
+    try:
+        d = json.loads(p.read_text("utf-8"))
+    except Exception:
+        return None
+    feats = d.get("features", [])
+    missed = [m for m in d.get("missed", []) if time.time() - m[2] < 86400]  # 빈 자리로 확인한 점 [경도, 위도, 시각]
+    age = time.time() - p.stat().st_mtime
+    # 빈 칸(바다·휴전선 북쪽 또는 브이월드가 잠깐 비워 준 것)은 하루만 믿음
+    if age > (CACHE_DAYS if feats else 1) * 86400:
+        return None
+    return {"features": feats, "missed": missed}
+
+
+def _save(cx: int, cy: int, feats: list[dict], missed: list | None = None):
+    p = _cache_file(cx, cy)
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".part")
-        tmp.write_text(json.dumps(feats, ensure_ascii=False), "utf-8")
+        tmp.write_text(json.dumps({"features": feats, "missed": missed or []}, ensure_ascii=False), "utf-8")
         os.replace(tmp, p)
     except OSError:
         pass
+
+
+def _cell(cx: int, cy: int, get) -> list[dict]:
+    c = _load(cx, cy)
+    if c is not None:
+        return c["features"]
+    feats = _fetch(f"BOX({cx * CELL:.4f},{cy * CELL:.4f},{(cx + 1) * CELL:.4f},{(cy + 1) * CELL:.4f})", get)
+    _save(cx, cy, feats)
     return feats
+
+
+GAP_MIN = 0.0025 ** 2   # 이보다 작은 빈틈(약 6ha)은 무시
+GAP_MAX_ASK = 8         # 한 번에 다시 물어볼 빈틈 수
+
+
+def _fill_gaps(bounds, seen: dict, get):
+    """받은 리들 사이에 빈 곳이 있으면(브이월드가 칸 경계에 걸친 리를 빠뜨린 경우) 그 자리 점으로 다시 물어봄.
+    찾으면 그 칸 저장 파일에 더하고, 없으면(바다·휴전선 북쪽) 하루 동안 다시 묻지 않음."""
+    from shapely.geometry import Point, box, shape
+    from shapely.ops import unary_union
+    polys = []
+    for f in seen.values():
+        try:
+            polys.append(shape(f["geometry"]).buffer(0))
+        except Exception:
+            pass
+    gap = box(*bounds)
+    if polys:
+        gap = gap.difference(unary_union(polys))
+    pieces = sorted((g for g in getattr(gap, "geoms", [gap]) if g.area > GAP_MIN), key=lambda g: -g.area)
+    asked = 0
+    for piece in pieces:
+        if asked >= GAP_MAX_ASK:
+            break
+        pt = piece.representative_point()
+        if any(shape(f["geometry"]).buffer(0).contains(pt) for f in seen.values()):
+            continue  # 앞에서 찾은 리가 이미 채움
+        cx, cy = math.floor(pt.x / CELL), math.floor(pt.y / CELL)
+        c = _load(cx, cy) or {"features": _cell(cx, cy, get), "missed": []}
+        if any(piece.contains(Point(m[0], m[1])) for m in c["missed"]):
+            continue  # 하루 안에 이미 물어봤는데 없던 자리
+        asked += 1
+        found = [f for f in _fetch(f"POINT({pt.x:.6f} {pt.y:.6f})", get) if f["code"] not in seen]
+        for f in found:
+            seen[f["code"]] = f
+        have = {f["code"] for f in c["features"]}
+        _save(cx, cy, c["features"] + [f for f in found if f["code"] not in have],
+              c["missed"] + ([] if found else [[round(pt.x, 6), round(pt.y, 6), time.time()]]))
 
 
 def _center(g):
@@ -118,6 +180,7 @@ def geojson(bounds: tuple[float, float, float, float], zoom: int, get=None) -> d
         for cy in ys:
             for f in _cell(cx, cy, get):
                 seen.setdefault(f["code"], f)
+    _fill_gaps((w, s, e, n), seen, get)
     feats = []
     for f in seen.values():
         g = shape(f["geometry"])
