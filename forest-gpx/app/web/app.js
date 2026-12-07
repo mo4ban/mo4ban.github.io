@@ -1347,7 +1347,7 @@
     const sel = $('#baseSel');
     sel.innerHTML = Object.keys(geo.bases).map((n) => '<option>' + esc(n) + '</option>').join('');
     let pick = null; try { pick = localStorage.getItem('fx.base'); } catch (e) { /* 무시 */ }
-    const first = Object.keys(geo.bases).find((n) => /구글 위성/.test(n)) || Object.keys(geo.bases)[0];
+    const first = (Object.keys(geo.bases).find((n) => /구글 위성 \(XYZ\)/.test(n)) || Object.keys(geo.bases).find((n) => /구글 위성/.test(n)) || Object.keys(geo.bases)[0]);
     sel.value = geo.bases[pick] ? pick : first;
     sel.addEventListener('change', () => { setBase(sel.value); try { localStorage.setItem('fx.base', sel.value); } catch (e) { /* 무시 */ } });
     geo.map = m; setBase(sel.value);

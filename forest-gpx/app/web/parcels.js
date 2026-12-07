@@ -43,7 +43,7 @@
     const sel = $('#pcBase');
     sel.innerHTML = Object.keys(ST.bases).map((n) => '<option>' + esc(n) + '</option>').join('');
     let pick = null; try { pick = localStorage.getItem('fx.base'); } catch (e) { /* 무시 */ }
-    sel.value = ST.bases[pick] ? pick : (Object.keys(ST.bases).find((n) => /구글 위성/.test(n)) || Object.keys(ST.bases)[0]);
+    sel.value = ST.bases[pick] ? pick : (Object.keys(ST.bases).find((n) => /구글 위성 \(XYZ\)/.test(n)) || Object.keys(ST.bases).find((n) => /구글 위성/.test(n)) || Object.keys(ST.bases)[0]);
     sel.addEventListener('change', () => setBase(sel.value));
     ST.map = m; setBase(sel.value);
     ST.layer = L.featureGroup().addTo(m);

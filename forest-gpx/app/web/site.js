@@ -244,7 +244,7 @@
     L.control.zoom({ position: 'topright' }).addTo(m);
     L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(m);
     const ly = await fx().mapLayers(S);
-    const bn = Object.keys(ly.bases).find((n) => /위성/.test(n)) || Object.keys(ly.bases)[0];
+    const bn = (Object.keys(ly.bases).find((n) => /구글 위성 \(XYZ\)/.test(n)) || Object.keys(ly.bases).find((n) => /구글 위성/.test(n)) || Object.keys(ly.bases)[0]);  // 위성은 구글 XYZ (사용자 지시)
     if (ly.bases[bn]) ly.bases[bn].addTo(m);
     if (S.has_key) L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?labels=1&v=3', { minZoom: 15, maxNativeZoom: 19, maxZoom: 21, zIndex: 6 }).addTo(m);
     m.setView([37.9, 127.6], 9);
@@ -264,11 +264,14 @@
       const a = t.coords[0], z = t.coords[t.coords.length - 1];
       const closed = t.coords.length > 3 && Math.abs(a[0] - z[0]) < 1e-6 && Math.abs(a[1] - z[1]) < 1e-6;
       const sh = (closed ? L.polygon(t.coords, style(sel.has(t.key))) : L.polyline(t.coords, style(sel.has(t.key)))).addTo(G);
-      sh.bindTooltip(esc(t.name || t.key), { permanent: true, direction: 'center', className: 'st-ztip' });
+      const short = String(t.name || t.key).split(/[_·]/).pop().trim() || t.name;  // '2026년 …_구역11' → '구역11'
+      sh.bindTooltip(esc(short), { permanent: true, direction: 'center', className: 'st-ztip' });
+      sh.bindPopup(esc(t.name || t.key));
       sh.on('click', () => { if (sel.has(t.key)) sel.delete(t.key); else sel.add(t.key); sh.setStyle(style(sel.has(t.key))); note(); });
       shapes.push([t, sh]);
     });
-    const b = G.getBounds(); if (b.isValid()) m.fitBounds(b.pad(0.1));
+    m.invalidateSize();
+    const b = G.getBounds(); if (b.isValid()) m.fitBounds(b.pad(0.1), { maxZoom: 18 });
     note();
     $('#stZAll').addEventListener('click', () => { sel.clear(); shapes.forEach(([t, sh]) => sh.setStyle(style(false))); note(); });
     $('#stZS').addEventListener('click', async () => {
@@ -334,7 +337,7 @@
     const sel = $('#stBase');
     sel.innerHTML = Object.keys(ly.bases).map((n) => '<option>' + esc(n) + '</option>').join('');
     let pickB = null; try { pickB = localStorage.getItem('fx.base'); } catch (e) { /* 무시 */ }
-    sel.value = ly.bases[pickB] ? pickB : (Object.keys(ly.bases).find((n) => /위성/.test(n)) || Object.keys(ly.bases)[0]);
+    sel.value = ly.bases[pickB] ? pickB : (Object.keys(ly.bases).find((n) => /구글 위성 \(XYZ\)/.test(n)) || Object.keys(ly.bases).find((n) => /구글 위성/.test(n)) || Object.keys(ly.bases)[0]);
     let base = null;
     const setBase = (n) => {
       if (base) m.removeLayer(base);

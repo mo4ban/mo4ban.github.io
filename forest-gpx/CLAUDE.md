@@ -5,3 +5,5 @@
   (`forest-gpx/prototype/` 에 저장).
 - 서버(`server/`)를 바꾸면 항상 새 `산림사업_서버.zip` 과 **`서버_교체_안내.txt`(회사 PC Claude 에 붙여 넣을 안내, 실행할 명령어까지 그대로 포함)**
   두 파일을 함께 첨부해서 준다. 서버 VERSION(`server/app/config.py`)도 올린다.
+- 위성지도는 모두 **구글 XYZ 타일**(`https://mt{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}`, 목록 이름 '구글 위성 (XYZ)')을 기본으로 쓴다.
+  사용자가 따로 말하지 않으면 새 지도·기존 지도 모두 이것으로 (브이월드 위성 기본값 금지).
