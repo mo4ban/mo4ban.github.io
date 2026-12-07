@@ -31,6 +31,8 @@ def _is_acl_attr(name: str) -> bool:
 
 def _acl_of(p: Path) -> dict:
     acl = {}
+    if not hasattr(os, "listxattr"):  # 윈도우(프로그램 시험용)에는 없음. NAS(리눅스)에서만 읽음
+        return acl
     try:
         for name in os.listxattr(p):
             if _is_acl_attr(name):
@@ -114,7 +116,7 @@ def fit_permissions(path: Path):
         return
     try:
         os.chown(path, st.st_uid, st.st_gid)
-    except OSError:
+    except (OSError, AttributeError):  # 윈도우에는 chown 없음
         pass
     try:
         os.chmod(path, _mode_for(stat.S_IMODE(st.st_mode), path.is_dir()))
