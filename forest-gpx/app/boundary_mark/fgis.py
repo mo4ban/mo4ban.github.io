@@ -25,13 +25,9 @@ TILE = 256
 MERC0 = 40075016.68 / 256  # 웹 메르카토르 0단계 1화소 크기(m) — 산림청 지도 화면과 같은 값 (scale 이 똑같아야 저장된 타일을 씀)
 WORLD = 20037508.342789244
 OVERLAY_MIN_Z = 11
-# 나무지도(대축척 임상도) 지도 이름 — 지도 목록(maps.json)에서 찾고, 목록이 막혀 있으면 아래 이름들을 차례로 시험
-STAND_RE = re.compile(r"IM5000|FS_?IM|FRTP|STAND|임상|나무", re.I)
-# 산림청 화면이 나무지도를 켤 때 부르는 지도 = TB_FGDI_IM5000 (2026-12-07 PC 화면 Network 로 확인). 비슷한 이름 TB_FGIS_C5_IM5000 은 빈 그림
-STAND_MAP = "TB_FGDI_IM5000"
-# 나무지도는 산림기능(map-fdms)과 다른 서비스에 있음: 화면이 부르는 주소 그대로
+# 나무지도 = 산림청 화면이 부르는 TB_FGDI_IM5000 (2026-12-07 PC 화면 Network 로 확인). 산림기능(map-fdms)과 다른 서비스.
+# 비슷한 이름 TB_FGIS_C5_IM5000 은 빈 그림
 STAND_BASE = "https://map.forest.go.kr/gis1/iserver/services/map-TB_FGDI_IM5000/rest/maps/TB_FGDI_IM5000"
-STAND_GUESS = ("TB_FGDI_FS_IM5000", "TB_FGDI_FS_IM5000_A", "FS_IM5000")
 _state: dict = {}
 _lock = threading.Lock()
 
@@ -78,26 +74,11 @@ def bounds(base: str = BASE, fetch=None) -> tuple[float, float]:
 
 
 def stand_base(fetch=None) -> str:
-    """나무지도 지도 주소 — 지도 목록에서 이름으로 찾는다."""
-    if "stand_base" in _state:
-        return _state["stand_base"]
-    names: list[str] = []
-    try:
-        lst = _json(_http(ROOT + ".json", fetch=fetch))
-        names = [str(m.get("name") or "") for m in lst if isinstance(m, dict)] if isinstance(lst, list) else []
-    except FgisError:
-        pass
-    _state["map_names"] = names
-    cands = [STAND_MAP] + [n for n in names if STAND_RE.search(n) and n != STAND_MAP] + [n for n in STAND_GUESS if n not in names]
-    bases = [STAND_BASE] + [ROOT + "/" + urllib.parse.quote(n) for n in cands]
-    for base in bases:
-        try:
-            bounds(base, fetch)
-        except FgisError:
-            continue
-        _state["stand_base"] = base
-        return base
-    raise FgisError("산림청 나무지도 지도 이름을 찾지 못했습니다." + (" 지도 목록: " + ", ".join(names[:20]) if names else " (지도 목록이 막혀 있음)"))
+    """나무지도 지도 주소 (산림청 화면이 부르는 주소 그대로) — 범위를 읽을 수 있는지 한 번 확인"""
+    if "stand_base" not in _state:
+        bounds(STAND_BASE, fetch)
+        _state["stand_base"] = STAND_BASE
+    return STAND_BASE
 
 
 # ---------- 타일 ----------

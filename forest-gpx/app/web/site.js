@@ -181,7 +181,6 @@
     let groups = [];
     try { rows = await call('/api/site/projects/' + encodeURIComponent(p.id) + '/assignments'); } catch (e) { return onErr(e); }
     try { groups = await call('/api/site/projects/' + encodeURIComponent(p.id) + '/groups'); } catch (e) { groups = null; }  // 옛 서버(0.4.0 이하)면 작업조 없음
-    const gname = (id) => ((groups || []).find((g) => g.id === id) || {}).name || '';
     const zoneTxt = (r) => {
       if ((r.zones || []).length) return '개인 ' + r.zones.length + '개';
       const g = (groups || []).find((x) => x.id === r.group_id);

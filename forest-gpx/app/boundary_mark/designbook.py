@@ -501,16 +501,7 @@ def read_designbook(path: str | list[str], progress=None) -> DesignBook:
         book.parcels, book.parcel_sheet = t["parcels"], t["sheet"]
         others = [x["sheet"] for x in book.parcel_tables if x is not t]
         book.notes.append(f"필지조서: '{t['sheet']}' 시트, {len(t['parcels'])}필지, 사업면적 {t['work_ha']}ha"
-                          + (f" (다른 필지표 {len(others)}개는 도면과 대조해 고를 수 있음)" if others else ""))
+                          + (f" (다른 필지표 {len(others)}개도 있음)" if others else ""))
     else:
         book.notes.append("필지조서(지번·면적 표)를 찾지 못했습니다.")
     return book
-
-
-def use_parcel_table(book: DesignBook, drawing_jibun: set[str]) -> str | None:
-    """도면 지번과 가장 맞는 필지표로 바꾼다. 바뀐 시트 이름을 돌려준다."""
-    t = pick_parcel_table(book.parcel_tables, drawing_jibun, book.site)
-    if t and t["sheet"] != book.parcel_sheet:
-        book.parcels, book.parcel_sheet = t["parcels"], t["sheet"]
-        return t["sheet"]
-    return None

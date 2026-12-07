@@ -23,10 +23,6 @@ def ha_trunc(m2: float | Decimal) -> Decimal:
     return (_m2(m2) / M2_PER_HA).quantize(HA_STEP, rounding=ROUND_DOWN)
 
 
-def fmt_ha(m2: float | Decimal) -> str:
-    return f"{ha_trunc(m2)}ha"
-
-
 def truncation_tolerance_ha(n_parts: int) -> Decimal:
     """지번별로 버림한 값의 합과 전체 버림 값의 최대 차이 (0.01ha × 지번 수 미만)."""
     return HA_STEP * max(n_parts, 1)

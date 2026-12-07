@@ -39,11 +39,6 @@ def _is_template(nm: str) -> bool:
     return bool(TEMPLATE_SHEET.search(nm.strip()))
 
 
-def _fnum(v):
-    n = _num(v)
-    return float(n) if n is not None else None
-
-
 def _schedule(sheets) -> dict:
     """예정공정표: 공종(작업 단계)과 인원 × 일수, 사업기간."""
     procs, days = [], None

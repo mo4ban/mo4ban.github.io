@@ -228,7 +228,7 @@ DXF에는 좌표계 정보가 없으므로 **좌표 값으로 추정**합니다.
 
 ## 7. 디자인 방향
 
-설치한 디자인 스킬(`.claude/skills/`) 기준으로 정리한 방향입니다. 시안: [`prototype/index.html`](prototype/index.html)
+설치한 디자인 스킬(`.claude/skills/`) 기준으로 정리한 방향입니다.
 
 ### 7.1 주제에서 끌어온 콘셉트 (frontend-design)
 **"측량 도면 위의 작업대"** — 산림 설계도면의 재료를 그대로 화면 언어로 사용.
@@ -276,7 +276,7 @@ ui-ux-pro-max의 GIS/데이터 도구 권장(틸 계열 기본색, 지도 위 �
 ```
 forest-gpx/
 ├── PLAN.md                  ← 이 문서
-├── prototype/index.html     ← 화면 시안 (정적, 예시 데이터)
+├── prototype/               ← 화면 사진 (기능별)
 ├── app/
 │   ├── main.py              FastAPI 진입점, 브라우저 자동 실행
 │   ├── convert_dwg.py       ODA File Converter 호출

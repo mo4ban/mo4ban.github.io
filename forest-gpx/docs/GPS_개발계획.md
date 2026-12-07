@@ -143,7 +143,7 @@ flowchart LR
 
 ## 6. 단계별 개발
 
-### 0단계 — 화면 설계 (목업 확인) — `prototype/gps-app-mockup.png`, `prototype/site-mgmt-mockup.png`
+### 0단계 — 화면 설계 (목업 확인, 끝남)
 - 근로자 앱: 처음 등록 / 기본 화면(기록 상태·전송 상태 분리) / 지도 보기
 - 통합 프로그램 '현장관리': 사업 / 근로자(등록코드) / 배정 / 동선 보기·GPX
 - `forest-gpx/prototype/` 에 HTML 목업 + 화면 사진 → **확인 받고** 1단계

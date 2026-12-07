@@ -55,10 +55,6 @@ class Store private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "track.db"
         "SELECT $cols FROM session WHERE ended_at IS NULL ORDER BY started_at DESC LIMIT 1", null
     ).use { if (it.moveToFirst()) session(it) else null }
 
-    fun sessionsSince(t: Long): List<Session> = readableDatabase.rawQuery(
-        "SELECT $cols FROM session WHERE COALESCE(last_t, started_at) >= ? ORDER BY started_at", arrayOf(t.toString())
-    ).use { c -> buildList { while (c.moveToNext()) add(session(c)) } }
-
     fun startSession(projectId: String?, projectName: String, now: Long): String {
         val id = UUID.randomUUID().toString()
         writableDatabase.insertOrThrow("session", null, ContentValues().apply {

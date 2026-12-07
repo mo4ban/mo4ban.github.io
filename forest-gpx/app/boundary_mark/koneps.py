@@ -273,9 +273,6 @@ def _paged(base: str, op: str, params: dict, key: str, rows_per: int = 100, max_
 
 
 # ---------- 참가 가능 지역 · 업종(면허) 제한: 조달청 목록 검색이 시·군 이름을 못 받으므로 PC 에서 거른다 ----------
-SIDO_WORDS = ("특별자치도", "특별자치시", "특별시", "광역시", "도")
-
-
 def _region_stem(region: str) -> str:
     """'강원특별자치도 철원군' → '철원', '철원군' → '철원', '강원' → '강원'."""
     t = [w for w in region.replace(",", " ").split() if w]

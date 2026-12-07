@@ -204,7 +204,6 @@
   }
 
   // ---------- 산림기능구분도 (PC 에 넣어 둔 자료) ----------
-  function ffText(list) { return (list || []).map((f) => f.main + (f.pct < 100 ? ' ' + f.pct + '%' : '') + (f.sub ? ' (부: ' + f.sub + ')' : '')).join(', '); }
   function ffHtml(p) {
     if (p.forest_fn === null || p.forest_fn === undefined) return ST.ff && !ST.ff.ready ? '<button type="button" class="linkbtn" data-ffopen>자료 넣기</button>' : '';
     if (p.forest_fn_nodata) return '<span class="wait" title="산림기능구분도 파일에 이 지역 도형이 없습니다. 접경지역 등 공개 자료에서 빠진 곳일 수 있습니다.">구분도 자료 없는 지역</span>';

@@ -19,7 +19,7 @@ def fresh():
     G._state.clear()
 
 
-def fake_server(split_x, maps=("TB_FGDI_CNMP", "TB_FGDI_FS_IM5000"), fail=False, list_blocked=False):
+def fake_server(split_x, maps=("TB_FGDI_CNMP", "TB_FGDI_IM5000"), fail=False):
     """split_x(지도 좌표) 서쪽은 빨강, 동쪽은 파랑인 가짜 산림청 지도."""
     calls = []
 
@@ -28,10 +28,6 @@ def fake_server(split_x, maps=("TB_FGDI_CNMP", "TB_FGDI_FS_IM5000"), fail=False,
         if fail:
             raise G.FgisError("산림청 지도 서버에 연결하지 못했습니다: 막힘")
         path = url.split("?", 1)[0]
-        if path == G.ROOT + ".json":
-            if list_blocked:
-                raise G.FgisError("산림청 지도 서버 응답 404: 없음")
-            return json.dumps([{"name": n, "path": G.ROOT + "/" + n} for n in maps]).encode()
         for n in maps:
             if path.endswith("/maps/" + n + ".json"):
                 assert "prjCoordSys" in url  # 범위는 웹 지도 좌표(3857)로
@@ -71,7 +67,7 @@ def test_overlay_aligned_to_web_tiles(kind):
     edge = next(c for c in range(256) if row[c] == BLUE)
     assert abs(edge - col) <= 1 and row[0] == RED and row[255] == BLUE
     if kind == "stand":
-        assert G._state["stand_base"].endswith("/TB_FGDI_FS_IM5000")
+        assert G._state["stand_base"] == G.STAND_BASE
     n = len(calls)
     G.overlay_tile(kind, z, tx, ty, fetch)
     assert len(calls) == n  # 지도 정보·타일은 기억해 둔 것을 쓴다
@@ -79,15 +75,13 @@ def test_overlay_aligned_to_web_tiles(kind):
     assert abs(0.0254 / (96 * G.MERC0 / 2 ** 14) - 0.00002769163996099252) < 1e-15
 
 
-def test_stand_map_name_guess_when_list_blocked():
-    fetch, _ = fake_server(0, maps=("TB_FGDI_CNMP", "TB_FGDI_FS_IM5000"), list_blocked=True)
-    assert G.stand_base(fetch).endswith("/TB_FGDI_FS_IM5000")
-
-
-def test_stand_map_prefers_site_map():
-    """산림청 화면이 쓰는 TB_FGDI_IM5000 을 비슷한 이름(TB_FGIS_C5_IM5000)보다 먼저"""
-    fetch, _ = fake_server(0, maps=("TB_FGDI_CNMP", "TB_FGIS_C5_IM5000", "TB_FGDI_IM5000"))
+def test_stand_map_is_site_address():
+    """나무지도는 산림청 화면이 부르는 주소 그대로, 범위를 못 읽으면 오류"""
+    fetch, _ = fake_server(0)
     assert G.stand_base(fetch) == G.STAND_BASE and "/services/map-TB_FGDI_IM5000/" in G.STAND_BASE
+    G._state.clear()
+    with pytest.raises(G.FgisError):
+        G.stand_base(fake_server(0, fail=True)[0])
 
 
 def test_low_zoom_and_failure_give_empty_tile():
@@ -106,7 +100,7 @@ def test_test_report():
     assert rep["ok"] is False and all("안 됨" in s for s in rep["steps"])
     fetch, _ = fake_server(1e9)
     rep = G.test(fetch=fetch)
-    assert rep["steps"][0].startswith("산림기능 지도 그림: 받음") and "TB_FGDI_FS_IM5000" in rep["steps"][1]
+    assert rep["steps"][0].startswith("산림기능 지도 그림: 받음") and "TB_FGDI_IM5000" in rep["steps"][1]
 
 
 def test_partial_tile_not_marked_complete():
