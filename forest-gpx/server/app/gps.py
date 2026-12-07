@@ -170,7 +170,7 @@ def _check_dates(*vals):
 
 @router.get("/api/projects/{pid}/assignments")
 def list_assignments(pid: str, user=Depends(current_user), d: Database = Depends(get_db)):
-    rows = d.q("SELECT a.id, a.worker_id, w.name, w.phone, w.active, a.start_date, a.end_date, a.zones FROM assignments a "
+    rows = d.q("SELECT a.id, a.worker_id, w.name, w.phone, w.active, a.start_date, a.end_date, a.zones, a.group_id FROM assignments a "
                "JOIN workers w ON w.id=a.worker_id WHERE a.project_id=? ORDER BY w.name", (pid,))
     from .wmap import load_zones
     for r in rows:

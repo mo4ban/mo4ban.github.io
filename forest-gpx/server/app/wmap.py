@@ -2,6 +2,7 @@
 
 - 작업구역: 관리자가 배정(근로자×사업)마다 사업 경계 GPX 의 트랙(구역) 중 몇 개를 고름 → 근로자 앱은 그 구역만 받음.
   고르지 않았으면 사업 경계 전체.
+- 구역 메모: 관리자가 구역마다 글을 적고 켜고 끔 → 켠 메모만 근로자 지도에 (구역 이름은 안 보냄 대신 메모).
 - 지번(연속지적도)·리 경계: 브이월드. 키는 NAS 의 state 폴더(vworld.key)에만 두고 서버가 붙여 받아 준다
   (근로자 폰에 키가 가지 않음). 받은 것은 NAS 에 30일 보관.
 - 바탕 위성지도(구글 XYZ)는 폰이 직접 받는다 (서버를 거치지 않음).
@@ -81,17 +82,136 @@ def set_zones(aid: int, body: ZonesIn, user=Depends(current_user), d: Database =
     return {"ok": True, "zones": zones}
 
 
+# ---- 작업조: 근로자 여러 명을 묶어 같은 구역. 개인 구역을 따로 주면 그 사람은 개인 구역이 먼저 ----
+class GroupIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+
+
+class GroupPatch(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=40)
+    zones: list[str] | None = Field(None, max_length=200)
+
+
+class GroupSet(BaseModel):
+    group_id: int | None = None
+
+
+def _group(d: Database, gid: int):
+    g = d.one("SELECT * FROM work_groups WHERE id=?", (gid,))
+    if not g:
+        raise HTTPException(404, "없는 작업조입니다")
+    return g
+
+
+@router.get("/api/projects/{pid}/groups")
+def list_groups(pid: str, user=Depends(current_user), d: Database = Depends(get_db)):
+    rows = d.q("SELECT id, name, zones FROM work_groups WHERE project_id=? ORDER BY name, id", (pid,))
+    for r in rows:
+        r["zones"] = load_zones(r["zones"])
+        r["members"] = [m["worker_id"] for m in d.q("SELECT worker_id FROM assignments WHERE group_id=?", (r["id"],))]
+    return rows
+
+
+@router.post("/api/projects/{pid}/groups")
+def add_group(pid: str, body: GroupIn, user=Depends(current_user), d: Database = Depends(get_db)):
+    if not d.one("SELECT id FROM projects WHERE id=? AND deleted=0", (pid,)):
+        raise HTTPException(404, "없는 사업입니다")
+    gid = d.x("INSERT INTO work_groups(project_id,name,created_at) VALUES(?,?,?)", (pid, body.name.strip(), time.time()))
+    audit(d, user, "작업조 추가", pid, body.name)
+    return {"id": gid}
+
+
+@router.patch("/api/groups/{gid}")
+def patch_group(gid: int, body: GroupPatch, user=Depends(current_user), d: Database = Depends(get_db)):
+    g = _group(d, gid)
+    if body.name is not None:
+        d.x("UPDATE work_groups SET name=? WHERE id=?", (body.name.strip(), gid))
+    if body.zones is not None:
+        d.x("UPDATE work_groups SET zones=? WHERE id=?", (json.dumps([z[:300] for z in body.zones], ensure_ascii=False), gid))
+    audit(d, user, "작업조 변경", g["project_id"], f"{gid}")
+    return {"ok": True}
+
+
+@router.delete("/api/groups/{gid}")
+def delete_group(gid: int, user=Depends(current_user), d: Database = Depends(get_db)):
+    g = _group(d, gid)
+    with d.tx():
+        d.x("UPDATE assignments SET group_id=NULL WHERE group_id=?", (gid,))
+        d.x("DELETE FROM work_groups WHERE id=?", (gid,))
+    audit(d, user, "작업조 지움", g["project_id"], g["name"])
+    return {"ok": True}
+
+
+@router.put("/api/assignments/{aid}/group")
+def set_group(aid: int, body: GroupSet, user=Depends(current_user), d: Database = Depends(get_db)):
+    a = d.one("SELECT * FROM assignments WHERE id=?", (aid,))
+    if not a:
+        raise HTTPException(404, "없는 배정입니다")
+    if body.group_id is not None and _group(d, body.group_id)["project_id"] != a["project_id"]:
+        raise HTTPException(400, "다른 사업의 작업조입니다")
+    d.x("UPDATE assignments SET group_id=? WHERE id=?", (body.group_id, aid))
+    audit(d, user, "작업조 배치", a["project_id"], f"{a['worker_id']} → {body.group_id or '없음'}")
+    return {"ok": True}
+
+
+# ---- 구역 메모: 관리자가 구역마다 글을 적고 폰 지도에 보일지 켜고 끔 ----
+class NoteIn(BaseModel):
+    key: str = Field(min_length=1, max_length=300)
+    text: str = Field("", max_length=200)
+    show: bool = True
+
+
+def zone_notes(d: Database, pid: str) -> dict[str, dict]:
+    return {r["track_key"]: {"text": r["text"], "show": bool(r["show"])}
+            for r in d.q("SELECT track_key, text, show FROM zone_notes WHERE project_id=?", (pid,))}
+
+
+@router.get("/api/projects/{pid}/zone-notes")
+def list_notes(pid: str, user=Depends(current_user), d: Database = Depends(get_db)):
+    return [{"key": k, **v} for k, v in zone_notes(d, pid).items()]
+
+
+@router.put("/api/projects/{pid}/zone-notes")
+def put_note(pid: str, body: NoteIn, user=Depends(current_user), d: Database = Depends(get_db)):
+    if not d.one("SELECT id FROM projects WHERE id=? AND deleted=0", (pid,)):
+        raise HTTPException(404, "없는 사업입니다")
+    text = body.text.strip()
+    if text:
+        d.x("INSERT INTO zone_notes(project_id,track_key,text,show,updated_at) VALUES(?,?,?,?,?) "
+            "ON CONFLICT(project_id,track_key) DO UPDATE SET text=excluded.text, show=excluded.show, updated_at=excluded.updated_at",
+            (pid, body.key, text, int(body.show), time.time()))
+    else:  # 글을 비우면 메모 지움
+        d.x("DELETE FROM zone_notes WHERE project_id=? AND track_key=?", (pid, body.key))
+    audit(d, user, "구역 메모", pid, f"{body.key}: {text[:40] or '지움'}{'' if body.show else ' (숨김)'}")
+    return {"ok": True}
+
+
+def effective_zones(d: Database, a: dict) -> tuple[list[str], str]:
+    """(고른 구역, 어디서) — 개인 구역 → 작업조 구역 → 전체"""
+    own = load_zones(a.get("zones"))
+    if own:
+        return own, "개인"
+    if a.get("group_id"):
+        g = d.one("SELECT name, zones FROM work_groups WHERE id=?", (a["group_id"],))
+        if g and load_zones(g["zones"]):
+            return load_zones(g["zones"]), g["name"]
+    return [], ""
+
+
 @router.get("/api/w/zones")
 def worker_zones(project_id: str, w=Depends(worker_device), d: Database = Depends(get_db)):
     """근로자 앱 지도: 이 사업에서 내게 지정된 구역만 + 지도 타일 열쇠"""
-    a = d.one("SELECT a.zones FROM assignments a JOIN projects p ON p.id=a.project_id "
+    a = d.one("SELECT a.zones, a.group_id FROM assignments a JOIN projects p ON p.id=a.project_id "
               "WHERE a.worker_id=? AND a.project_id=? AND p.deleted=0", (w["id"], project_id))
     if not a:
         raise HTTPException(403, "배정되지 않은 사업입니다")
     name, tracks = zone_tracks(d, project_id)
-    got, limited = pick(tracks, load_zones(a["zones"]))
-    return {"project": {"id": project_id, "name": name},
-            "tracks": [{"name": t.get("name", ""), "coords": t["coords"]} for t in got],
+    zones, src = effective_zones(d, a)
+    got, limited = pick(tracks, zones)
+    notes = zone_notes(d, project_id)
+    shown = lambda k: notes[k]["text"] if k in notes and notes[k]["show"] else ""  # noqa: E731
+    return {"project": {"id": project_id, "name": name}, "zone_from": src if limited else "",
+            "tracks": [{"name": t.get("name", ""), "coords": t["coords"], "note": shown(t["key"])} for t in got],
             "limited": limited, "map_key": _tile_key(d, w), "vworld": bool(load_key()[0])}
 
 

@@ -178,20 +178,34 @@
   async function drawAssign() {
     const p = ST.projects.find((x) => x.id === ST.apid);
     let rows;
+    let groups = [];
     try { rows = await call('/api/site/projects/' + encodeURIComponent(p.id) + '/assignments'); } catch (e) { return onErr(e); }
+    try { groups = await call('/api/site/projects/' + encodeURIComponent(p.id) + '/groups'); } catch (e) { groups = null; }  // 옛 서버(0.4.0 이하)면 작업조 없음
+    const gname = (id) => ((groups || []).find((g) => g.id === id) || {}).name || '';
+    const zoneTxt = (r) => {
+      if ((r.zones || []).length) return '개인 ' + r.zones.length + '개';
+      const g = (groups || []).find((x) => x.id === r.group_id);
+      return g && g.zones.length ? esc(g.name) + ' 구역 ' + g.zones.length + '개' : '전체';
+    };
     const have = new Set(rows.map((r) => r.worker_id));
     const free = ST.workers.filter((w) => w.active && !have.has(w.id));
     const t = today();
     const on = (r) => (!r.start_date || r.start_date <= t) && (!r.end_date || r.end_date >= t);
     $('#stAsg').innerHTML = '<h2 class="st-h">' + esc(p.name) + '</h2><p class="facts">배정된 근로자의 폰 앱에서 그 기간에 이 사업을 고를 수 있습니다. 기간을 비우면 계속.</p>' +
       '<p class="facts st-keyline" id="stKey" hidden></p>' +
-      '<table class="st-tbl"><thead><tr><th>근로자</th><th>휴대폰</th><th>시작일</th><th>끝날</th><th>오늘</th><th>작업구역</th><th></th></tr></thead><tbody>' +
+      '<p class="facts"><button type="button" class="ghost" id="stNotes">구역 메모</button> 구역마다 근로자 폰 지도에 보일 글을 적고 켜고 끕니다 (폰 지도에는 구역 이름 대신 켠 메모만 보임)</p>' +
+      (groups ? '<div class="st-groups"><b>작업조</b>' + groups.map((g) => '<span class="st-grp"><b>' + esc(g.name) + '</b> ' + g.members.length + '명 · ' + (g.zones.length ? '구역 ' + g.zones.length + '개' : '구역 전체') +
+        ' <button type="button" class="linkish" data-gz="' + g.id + '">구역 지정</button> <button type="button" class="linkish" data-gdel="' + g.id + '">지우기</button></span>').join('') +
+        '<button type="button" class="ghost" id="stGAdd">+ 작업조 만들기</button>' +
+        '<span class="facts">조에 구역을 주면 조원 모두 그 구역. 한 사람만 다르게 하려면 그 줄의 \'개인 지정\'.</span></div>' : '') +
+      '<table class="st-tbl"><thead><tr><th>근로자</th><th>휴대폰</th><th>시작일</th><th>끝날</th><th>오늘</th>' + (groups ? '<th>작업조</th>' : '') + '<th>작업구역</th><th></th></tr></thead><tbody>' +
       (rows.length ? rows.map((r) => '<tr data-a="' + r.id + '" data-w="' + r.worker_id + '"><td><b>' + esc(r.name) + '</b>' + (r.active ? '' : ' <span class="st-chip off">중지</span>') + '</td><td>' + esc(phone(r.phone)) + '</td>' +
         '<td><input type="date" class="st-d" data-k="start_date" value="' + esc(r.start_date) + '"></td><td><input type="date" class="st-d" data-k="end_date" value="' + esc(r.end_date) + '"></td>' +
         '<td>' + (on(r) ? '<span class="st-chip ok">작업 가능</span>' : '<span class="st-chip none">기간 밖</span>') + '</td>' +
-        '<td><button type="button" class="ghost st-zbtn" data-z="' + r.id + '" title="지도에서 이 사람이 일할 구역 고르기">' + ((r.zones || []).length ? '구역 ' + r.zones.length + '개' : '전체') + ' · 지정</button></td>' +
+        (groups ? '<td><select class="st-gsel" data-ga="' + r.id + '"><option value="">없음</option>' + groups.map((g) => '<option value="' + g.id + '"' + (g.id === r.group_id ? ' selected' : '') + '>' + esc(g.name) + '</option>').join('') + '</select></td>' : '') +
+        '<td><span class="st-zt">' + zoneTxt(r) + '</span> <button type="button" class="ghost st-zbtn" data-z="' + r.id + '" title="이 사람만 따로 구역 고르기 (조 구역보다 먼저)">개인 지정</button></td>' +
         '<td class="st-acts"><button class="ghost" data-del="' + r.id + '">빼기</button></td></tr>').join('')
-        : '<tr><td colspan="7" class="st-empty">아직 배정된 근로자가 없습니다</td></tr>') +
+        : '<tr><td colspan="' + (groups ? 8 : 7) + '" class="st-empty">아직 배정된 근로자가 없습니다</td></tr>') +
       '</tbody></table><div id="stZone"></div>' +
       '<form class="st-addrow" id="stAF"><label class="st-f">근로자<select id="stAW" required><option value="">고르세요</option>' +
       free.map((w) => '<option value="' + w.id + '">' + esc(w.name) + ' (' + esc(phone(w.phone)) + ')</option>').join('') + '</select></label>' +
@@ -208,8 +222,115 @@
     $('#stAsg').querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
       try { await call('/api/site/assignments/' + b.dataset.del, json('DELETE')); await reloadWorkers(); renderAssign(); } catch (e) { onErr(e); }
     }));
-    $('#stAsg').querySelectorAll('[data-z]').forEach((b) => b.addEventListener('click', () => openZones(p, rows.find((r) => String(r.id) === b.dataset.z))));
+    $('#stAsg').querySelectorAll('[data-z]').forEach((b) => b.addEventListener('click', () => {
+      const r = rows.find((x) => String(x.id) === b.dataset.z);
+      const g = (groups || []).find((x) => x.id === r.group_id);
+      openZones(p, { title: r.name + ' 님 개인 작업구역', zones: r.zones || [],
+        hint: g && g.zones.length ? '안 고르면 ' + g.name + ' 구역을 따름' : '안 고르면 ' + (g ? g.name + ' 구역(지금은 전체)' : '사업 경계 전체'),
+        save: (keep) => call('/api/site/assignments/' + r.id + '/zones', json('PUT', { zones: keep })) });
+    }));
+    $('#stAsg').querySelectorAll('[data-gz]').forEach((b) => b.addEventListener('click', () => {
+      const g = groups.find((x) => String(x.id) === b.dataset.gz);
+      openZones(p, { title: g.name + ' 작업구역 (조원 ' + g.members.length + '명)', zones: g.zones, hint: '안 고르면 사업 경계 전체',
+        save: (keep) => call('/api/site/groups/' + g.id, json('PATCH', { zones: keep })) });
+    }));
+    $('#stAsg').querySelectorAll('[data-gdel]').forEach((b) => b.addEventListener('click', async () => {
+      const g = groups.find((x) => String(x.id) === b.dataset.gdel);
+      if (!confirm(g.name + ' 을(를) 지울까요? 조원은 조 없음이 됩니다 (개인 구역은 그대로).')) return;
+      try { await call('/api/site/groups/' + g.id, json('DELETE')); drawAssign(); } catch (e) { onErr(e); }
+    }));
+    const ga = $('#stGAdd');
+    if (ga) ga.addEventListener('click', async () => {
+      const name = (prompt('작업조 이름', (groups.length + 1) + '조') || '').trim();
+      if (!name) return;
+      try { await call('/api/site/projects/' + encodeURIComponent(p.id) + '/groups', json('POST', { name })); drawAssign(); } catch (e) { onErr(e); }
+    });
+    $('#stAsg').querySelectorAll('[data-ga]').forEach((sel) => sel.addEventListener('change', async () => {
+      try { await call('/api/site/assignments/' + sel.dataset.ga + '/group', json('PUT', { group_id: sel.value ? +sel.value : null })); drawAssign(); } catch (e) { onErr(e); }
+    }));
+    $('#stNotes').addEventListener('click', () => openNotes(p));
     keyLine();
+  }
+
+  // 작업구역 지도 바탕 (구글 XYZ + 지번) + 사업 경계 트랙
+  async function zoneMap(p, el) {
+    let S = {}; try { S = await fx().api('/api/settings'); } catch (e) { /* 무시 */ }
+    const m = L.map(el, { zoomControl: false, zoomSnap: 0.25, maxZoom: 21, minZoom: 6 });
+    m.attributionControl.setPrefix(false);
+    L.control.zoom({ position: 'topright' }).addTo(m);
+    L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(m);
+    const ly = await fx().mapLayers(S);
+    const bn = (Object.keys(ly.bases).find((n) => /구글 위성 \(XYZ\)/.test(n)) || Object.keys(ly.bases).find((n) => /구글 위성/.test(n)) || Object.keys(ly.bases)[0]);  // 위성은 구글 XYZ (사용자 지시)
+    if (ly.bases[bn]) ly.bases[bn].addTo(m);
+    if (S.has_key) L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?labels=1&v=3', { minZoom: 15, maxNativeZoom: 19, maxZoom: 21, zIndex: 6 }).addTo(m);
+    m.setView([37.9, 127.6], 9);
+    let tracks = [];
+    try { tracks = (await call('/api/biz/projects/' + encodeURIComponent(p.id) + '/boundary')).tracks || []; } catch (e) { fx().toast(e.message); }
+    return { m, tracks };
+  }
+  const trackShape = (t, st) => {
+    const a = t.coords[0], z = t.coords[t.coords.length - 1];
+    const closed = t.coords.length > 3 && Math.abs(a[0] - z[0]) < 1e-6 && Math.abs(a[1] - z[1]) < 1e-6;
+    return closed ? L.polygon(t.coords, st) : L.polyline(t.coords, st);
+  };
+  const shortName = (t) => String(t.name || t.key).split(/[_·]/).pop().trim() || t.name;  // '2026년 …_구역11' → '구역11'
+
+  // ---- 구역 메모: 구역을 누르고 글 적기 + 폰에 보이기 켜고 끄기 (바로 저장) ----
+  async function openNotes(p) {
+    const box = $('#stZone');
+    box.innerHTML = '<div class="st-zone"><div class="st-zhead"><b>구역 메모</b>' +
+      '<span class="facts">구역을 눌러 메모를 적으세요. 주황 = 폰에 보임, 회색 = 꺼 둠</span><span class="st-btns">' +
+      '<button type="button" class="ghost" id="stNOn">모두 켜기</button><button type="button" class="ghost" id="stNOff">모두 끄기</button>' +
+      '<button type="button" class="ghost" id="stZX">닫기</button></span></div><div id="stZMap" class="st-zmap"></div></div>';
+    box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    $('#stZX').addEventListener('click', () => { box.innerHTML = ''; });
+    const { m, tracks } = await zoneMap(p, 'stZMap');
+    const notes = {};
+    try { (await call('/api/site/projects/' + encodeURIComponent(p.id) + '/zone-notes')).forEach((n) => { notes[n.key] = n; }); }
+    catch (e) { fx().toast(/404/.test(e.message) ? 'NAS 서버를 0.4.2 로 올려야 구역 메모를 쓸 수 있습니다' : e.message); }
+    const style = (n) => (n && n.show ? { color: '#FF8A1F', weight: 4, fillColor: '#FF8A1F', fillOpacity: 0.25, dashArray: null }
+      : n ? { color: '#B8B8B8', weight: 3, fillColor: '#B8B8B8', fillOpacity: 0.12, dashArray: null }
+        : { color: '#FFFFFF', weight: 2, fillColor: '#FFFFFF', fillOpacity: 0.06, dashArray: '6 6' });
+    const G = L.featureGroup().addTo(m);
+    const shapes = [];
+    const paint = (t, sh) => {
+      const n = notes[t.key];
+      sh.setStyle(style(n));
+      sh.unbindTooltip();
+      sh.bindTooltip(n ? esc(n.text) + (n.show ? '' : ' (꺼짐)') : esc(shortName(t)), { permanent: true, direction: 'center', className: 'st-ztip' + (n && n.show ? ' st-znote' : '') });
+    };
+    const put = async (t, text, show) => {
+      await call('/api/site/projects/' + encodeURIComponent(p.id) + '/zone-notes', json('PUT', { key: t.key, text, show }));
+      if (text.trim()) notes[t.key] = { key: t.key, text: text.trim(), show }; else delete notes[t.key];
+    };
+    tracks.forEach((t) => {
+      const sh = trackShape(t, style(notes[t.key])).addTo(G);
+      paint(t, sh);
+      sh.on('click', () => {
+        const n = notes[t.key] || { text: '', show: true };
+        const div = document.createElement('div');
+        div.className = 'st-nform';
+        div.innerHTML = '<div class="facts">' + esc(t.name || t.key) + '</div><textarea maxlength="200" rows="3" placeholder="예) 오전 작업, 급경사 주의">' + esc(n.text) + '</textarea>' +
+          '<label><input type="checkbox"' + (n.show ? ' checked' : '') + '> 폰 지도에 보이기</label><div class="st-btns"><button type="button" class="ghost" data-x>지우기</button><button type="button" class="primary narrow" data-s>저장</button></div>';
+        const pop = L.popup({ minWidth: 240 }).setLatLng(sh.getBounds().getCenter()).setContent(div).openOn(m);
+        const go = async (text) => {
+          try { await put(t, text, div.querySelector('input').checked); paint(t, sh); m.closePopup(pop); } catch (e) { onErr(e); }
+        };
+        div.querySelector('[data-s]').addEventListener('click', () => go(div.querySelector('textarea').value));
+        div.querySelector('[data-x]').addEventListener('click', () => go(''));
+      });
+      shapes.push([t, sh]);
+    });
+    m.invalidateSize();
+    const b = G.getBounds(); if (b.isValid()) m.fitBounds(b.pad(0.1), { maxZoom: 18 });
+    const all = async (show) => {
+      try {
+        for (const [t, sh] of shapes) { const n = notes[t.key]; if (n && n.show !== show) { await put(t, n.text, show); paint(t, sh); } }
+        fx().toast(show ? '메모를 모두 켰습니다' : '메모를 모두 껐습니다');
+      } catch (e) { onErr(e); }
+    };
+    $('#stNOn').addEventListener('click', () => all(true));
+    $('#stNOff').addEventListener('click', () => all(false));
   }
 
   // ---- 근로자 앱 지번·리 경계: NAS 서버에 브이월드 키가 있어야 함 (관리자만 확인 가능) ----
@@ -232,40 +353,26 @@
     if (!r) return;
     const box = $('#stZone');
     const sel = new Set(r.zones || []);
-    box.innerHTML = '<div class="st-zone"><div class="st-zhead"><b>' + esc(r.name) + ' 님 작업구역</b>' +
+    box.innerHTML = '<div class="st-zone"><div class="st-zhead"><b>' + esc(r.title) + '</b>' +
       '<span class="facts" id="stZN"></span><span class="st-btns"><button type="button" class="ghost" id="stZAll">모두 해제 (전체)</button>' +
       '<button type="button" class="ghost" id="stZX">닫기</button><button type="button" class="primary narrow" id="stZS">저장</button></span></div>' +
       '<div id="stZMap" class="st-zmap"></div></div>';
     box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     $('#stZX').addEventListener('click', () => { box.innerHTML = ''; });
-    let S = {}; try { S = await fx().api('/api/settings'); } catch (e) { /* 무시 */ }
-    const m = L.map('stZMap', { zoomControl: false, zoomSnap: 0.25, maxZoom: 21, minZoom: 6 });
-    m.attributionControl.setPrefix(false);
-    L.control.zoom({ position: 'topright' }).addTo(m);
-    L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(m);
-    const ly = await fx().mapLayers(S);
-    const bn = (Object.keys(ly.bases).find((n) => /구글 위성 \(XYZ\)/.test(n)) || Object.keys(ly.bases).find((n) => /구글 위성/.test(n)) || Object.keys(ly.bases)[0]);  // 위성은 구글 XYZ (사용자 지시)
-    if (ly.bases[bn]) ly.bases[bn].addTo(m);
-    if (S.has_key) L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?labels=1&v=3', { minZoom: 15, maxNativeZoom: 19, maxZoom: 21, zIndex: 6 }).addTo(m);
-    m.setView([37.9, 127.6], 9);
-    let tracks = [];
-    try { tracks = (await call('/api/biz/projects/' + encodeURIComponent(p.id) + '/boundary')).tracks || []; } catch (e) { fx().toast(e.message); }
+    const { m, tracks } = await zoneMap(p, 'stZMap');
     const note = () => {
       const n = tracks.filter((t) => sel.has(t.key)).length;
       $('#stZN').textContent = !tracks.length ? '이 사업에 저장된 경계가 없습니다 — 경계추출 결과를 사업에 저장하면 고를 수 있습니다'
         : n ? '구역 ' + tracks.length + '개 중 ' + n + '개 고름 — 폰 지도에는 고른 구역만 보입니다'
-          : '구역을 눌러 고르세요. 아무것도 안 고르면 경계 ' + tracks.length + '개가 모두 보입니다';
+          : '구역을 눌러 고르세요. ' + (r.hint || '안 고르면 경계 ' + tracks.length + '개가 모두 보입니다');
     };
     const G = L.featureGroup().addTo(m);
     const style = (on) => (on ? { color: '#FFE14D', weight: 4, fillColor: '#FFE14D', fillOpacity: 0.3, dashArray: null }
       : { color: '#FFFFFF', weight: 2, fillColor: '#FFFFFF', fillOpacity: 0.06, dashArray: '6 6' });
     const shapes = [];
     tracks.forEach((t) => {
-      const a = t.coords[0], z = t.coords[t.coords.length - 1];
-      const closed = t.coords.length > 3 && Math.abs(a[0] - z[0]) < 1e-6 && Math.abs(a[1] - z[1]) < 1e-6;
-      const sh = (closed ? L.polygon(t.coords, style(sel.has(t.key))) : L.polyline(t.coords, style(sel.has(t.key)))).addTo(G);
-      const short = String(t.name || t.key).split(/[_·]/).pop().trim() || t.name;  // '2026년 …_구역11' → '구역11'
-      sh.bindTooltip(esc(short), { permanent: true, direction: 'center', className: 'st-ztip' });
+      const sh = trackShape(t, style(sel.has(t.key))).addTo(G);
+      sh.bindTooltip(esc(shortName(t)), { permanent: true, direction: 'center', className: 'st-ztip' });
       sh.bindPopup(esc(t.name || t.key));
       sh.on('click', () => { if (sel.has(t.key)) sel.delete(t.key); else sel.add(t.key); sh.setStyle(style(sel.has(t.key))); note(); });
       shapes.push([t, sh]);
@@ -277,8 +384,8 @@
     $('#stZS').addEventListener('click', async () => {
       const keep = tracks.filter((t) => sel.has(t.key)).map((t) => t.key);
       try {
-        await call('/api/site/assignments/' + r.id + '/zones', json('PUT', { zones: keep }));
-        fx().toast(r.name + ' 님 작업구역을 저장했습니다' + (keep.length ? ' (' + keep.length + '개)' : ' (전체)'));
+        await r.save(keep);
+        fx().toast(r.title + ' 저장했습니다' + (keep.length ? ' (' + keep.length + '개)' : ''));
         drawAssign();
       } catch (e) { onErr(e); }
     });

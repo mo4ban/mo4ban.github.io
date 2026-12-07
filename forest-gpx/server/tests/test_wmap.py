@@ -108,3 +108,63 @@ def test_ri_cells(env, monkeypatch):
     assert len(calls) == n
     assert c.get("/api/w/ri?bbox=126,37,128,39", headers=wh).status_code == 400  # 너무 넓음
     assert c.get("/api/w/ri?bbox=127.29,38.09,127.33,38.13").status_code == 401
+
+
+def test_groups_and_personal_zone(env):
+    """작업조에 구역을 주면 조원 모두 그 구역, 개인 구역을 따로 주면 그 사람만 개인 구역"""
+    c, _ = env
+    h, pid, wid = setup(c)
+    wid2 = c.post("/api/workers", headers=h, json={"name": "박나무", "phone": "010-2222-3333"}).json()["id"]
+    wh = enroll(c, h, wid)
+    wh2 = enroll(c, h, wid2, "01022223333")
+    boundary(c, h, pid)
+    for w in (wid, wid2):
+        c.post(f"/api/projects/{pid}/assignments", headers=h, json={"worker_id": w})
+    rows = {r["worker_id"]: r for r in c.get(f"/api/projects/{pid}/assignments", headers=h).json()}
+    gid = c.post(f"/api/projects/{pid}/groups", headers=h, json={"name": "1조"}).json()["id"]
+    assert c.patch(f"/api/groups/{gid}", headers=h, json={"zones": ["경계.gpx#0", "경계.gpx#1"]}).status_code == 200
+    for w in (wid, wid2):
+        assert c.put(f"/api/assignments/{rows[w]['id']}/group", headers=h, json={"group_id": gid}).status_code == 200
+    g = c.get(f"/api/projects/{pid}/groups", headers=h).json()
+    assert g[0]["name"] == "1조" and sorted(g[0]["members"]) == sorted([wid, wid2]) and g[0]["zones"] == ["경계.gpx#0", "경계.gpx#1"]
+    for x in (wh, wh2):
+        r = c.get(f"/api/w/zones?project_id={pid}", headers=x).json()
+        assert [t["name"] for t in r["tracks"]] == ["구역 1", "구역 2"] and r["zone_from"] == "1조"
+    # 박나무만 개인 구역
+    c.put(f"/api/assignments/{rows[wid2]['id']}/zones", headers=h, json={"zones": ["경계.gpx#2"]})
+    r2 = c.get(f"/api/w/zones?project_id={pid}", headers=wh2).json()
+    assert [t["name"] for t in r2["tracks"]] == ["구역 3"] and r2["zone_from"] == "개인"
+    assert len(c.get(f"/api/w/zones?project_id={pid}", headers=wh).json()["tracks"]) == 2
+    # 개인 구역을 비우면 다시 조 구역
+    c.put(f"/api/assignments/{rows[wid2]['id']}/zones", headers=h, json={"zones": []})
+    assert c.get(f"/api/w/zones?project_id={pid}", headers=wh2).json()["zone_from"] == "1조"
+    # 다른 사업의 조는 못 넣음, 조를 지우면 조원은 전체
+    pid2 = c.post("/api/projects", headers=h, json={"name": "다른 사업", "year": 2026}).json()["id"]
+    gid2 = c.post(f"/api/projects/{pid2}/groups", headers=h, json={"name": "남의 조"}).json()["id"]
+    assert c.put(f"/api/assignments/{rows[wid]['id']}/group", headers=h, json={"group_id": gid2}).status_code == 400
+    assert c.delete(f"/api/groups/{gid}", headers=h).status_code == 200
+    r = c.get(f"/api/w/zones?project_id={pid}", headers=wh).json()
+    assert len(r["tracks"]) == 3 and r["limited"] is False
+    assert c.get(f"/api/projects/{pid}/assignments", headers=h).json()[0]["group_id"] is None
+
+
+def test_zone_notes_show_only_when_on(env):
+    """관리자 구역 메모: 켠 것만 근로자 지도에, 끄면 안 보임, 글을 비우면 지워짐"""
+    c, _ = env
+    h, pid, wid = setup(c)
+    wh = enroll(c, h, wid)
+    boundary(c, h, pid)
+    c.post(f"/api/projects/{pid}/assignments", headers=h, json={"worker_id": wid})
+    assert c.put(f"/api/projects/{pid}/zone-notes", headers=h, json={"key": "경계.gpx#1", "text": " 오전 작업 ", "show": True}).status_code == 200
+    assert c.put(f"/api/projects/{pid}/zone-notes", headers=h, json={"key": "경계.gpx#2", "text": "급경사 주의", "show": False}).status_code == 200
+    notes = {n["key"]: n for n in c.get(f"/api/projects/{pid}/zone-notes", headers=h).json()}
+    assert notes["경계.gpx#1"] == {"key": "경계.gpx#1", "text": "오전 작업", "show": True} and notes["경계.gpx#2"]["show"] is False
+    r = c.get(f"/api/w/zones?project_id={pid}", headers=wh).json()
+    assert [t["note"] for t in r["tracks"]] == ["", "오전 작업", ""]
+    c.put(f"/api/projects/{pid}/zone-notes", headers=h, json={"key": "경계.gpx#2", "text": "급경사 주의", "show": True})
+    c.put(f"/api/projects/{pid}/zone-notes", headers=h, json={"key": "경계.gpx#1", "text": ""})
+    r = c.get(f"/api/w/zones?project_id={pid}", headers=wh).json()
+    assert [t["note"] for t in r["tracks"]] == ["", "", "급경사 주의"]
+    assert len(c.get(f"/api/projects/{pid}/zone-notes", headers=h).json()) == 1
+    assert c.put("/api/projects/없는사업/zone-notes", headers=h, json={"key": "a", "text": "b"}).status_code == 404
+    assert c.get(f"/api/projects/{pid}/zone-notes").status_code == 401

@@ -198,6 +198,10 @@ _GPS_PATHS = [
     (r"projects/[\w-]{1,64}/assignments", {"GET", "POST"}),
     (r"assignments/\d+", {"DELETE"}),
     (r"assignments/\d+/zones", {"PUT"}),          # 작업구역 (서버 0.4.0)
+    (r"assignments/\d+/group", {"PUT"}),          # 작업조 (서버 0.4.1)
+    (r"projects/[\w-]{1,64}/groups", {"GET", "POST"}),
+    (r"groups/\d+", {"PATCH", "DELETE"}),
+    (r"projects/[\w-]{1,64}/zone-notes", {"GET", "PUT"}),  # 구역 메모 (서버 0.4.2)
     (r"admin/vworld-key", {"GET"}),               # NAS 에 브이월드 키가 있는지만 (키 값은 안 옴)
     (r"gps/(sessions|today)", {"GET"}),
     (r"gps/sessions/[\w-]{8,64}/points", {"GET"}),

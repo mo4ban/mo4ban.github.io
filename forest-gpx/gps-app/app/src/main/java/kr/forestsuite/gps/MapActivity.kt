@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -76,6 +77,7 @@ class MapActivity : AppCompatActivity() {
             osmdroidTileCache = File(cacheDir, "osmdroid/tiles")
         }
         setContentView(R.layout.activity_map)
+        padSystemBars()
         pid = intent.getStringExtra("project_id").orEmpty()
         pname = intent.getStringExtra("project_name").orEmpty()
 
@@ -220,16 +222,20 @@ class MapActivity : AppCompatActivity() {
             }
             shape.isEnabled = showZones
             zoneOverlays += shape
-            t.optString("name").takeIf { it.isNotEmpty() }?.let { nm ->
-                zoneOverlays += label(BoundingBox.fromGeoPoints(pts).centerWithDateLine, nm, Color.rgb(255, 225, 77)).also { it.isEnabled = showZones }
+            // 구역 이름은 안 보임. 관리자가 켜 둔 구역 메모만
+            t.optString("note").trim().takeIf { it.isNotEmpty() }?.let { nt ->
+                zoneOverlays += label(BoundingBox.fromGeoPoints(pts).centerWithDateLine, nt, Color.WHITE, bgColor = Color.argb(215, 200, 90, 20))
+                    .also { it.isEnabled = showZones }
             }
         }
         // 구역은 지번·리 경계 위, 내 위치 아래
         val at = map.overlays.indexOf(myLoc).coerceAtLeast(0)
         map.overlays.addAll(at, zoneOverlays)
         val limited = r.optBoolean("limited")
+        val from = r.optString("zone_from")   // "개인" 또는 작업조 이름
         findViewById<TextView>(R.id.mTitle).text = pname.ifEmpty { "사업 미지정" } +
-            if (tracks.length() == 0) " · 경계 없음" else " · 구역 ${tracks.length()}개" + if (limited) " (내 구역)" else ""
+            if (tracks.length() == 0) " · 경계 없음"
+            else " · 구역 ${tracks.length()}개" + when { !limited -> ""; from == "개인" || from.isEmpty() -> " (내 구역)"; else -> " ($from)" }
         if (fit && all.isNotEmpty()) map.post { map.zoomToBoundingBox(BoundingBox.fromGeoPoints(all).increaseByScale(1.2f), false) }
         setCad()
         loadRi()
@@ -237,17 +243,24 @@ class MapActivity : AppCompatActivity() {
         map.invalidate()
     }
 
-    // 지도 위 글자 (구역 이름·리 이름)
-    private fun label(at: GeoPoint, text: String, color: Int): Marker {
+    // 지도 위 글자. plain = 바탕 없이 하얀 글자 + 검은 테두리 (리 이름, PC 와 같게) / 아니면 둥근 바탕 (구역 메모)
+    private fun label(at: GeoPoint, text: String, color: Int, plain: Boolean = false, bgColor: Int = Color.argb(170, 20, 28, 24)): Marker {
         val d = resources.displayMetrics.density
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 13 * d; this.color = color; isFakeBoldText = true }
-        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = Color.argb(170, 20, 28, 24) }
-        val w = (p.measureText(text) + 12 * d).toInt()
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = (if (plain) 15 else 13) * d; this.color = color; isFakeBoldText = true }
+        val pad = if (plain) 4 * d else 6 * d
+        val w = (p.measureText(text) + pad * 2).toInt()
         val h = (p.textSize + 8 * d).toInt()
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         Canvas(bmp).apply {
-            drawRoundRect(0f, 0f, w.toFloat(), h.toFloat(), 4 * d, 4 * d, bg)
-            drawText(text, 6 * d, h - 6 * d, p)
+            if (plain) {
+                val edge = Paint(p).apply {
+                    this.color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 3 * d; strokeJoin = Paint.Join.ROUND
+                }
+                drawText(text, pad, h - 6 * d, edge)
+            } else {
+                drawRoundRect(0f, 0f, w.toFloat(), h.toFloat(), 4 * d, 4 * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = bgColor })
+            }
+            drawText(text, pad, h - 6 * d, p)
         }
         return Marker(map).apply {
             position = at
@@ -303,13 +316,16 @@ class MapActivity : AppCompatActivity() {
                 if (pts.size > biggest.size) biggest = pts
                 riOverlays += Polyline(map).apply {
                     setPoints(pts)
-                    outlinePaint.color = Color.rgb(196, 160, 255)
-                    outlinePaint.strokeWidth = 4f
+                    // PC 와 같게 하얀 점선
+                    outlinePaint.color = Color.WHITE
+                    outlinePaint.strokeWidth = 3 * resources.displayMetrics.density
+                    outlinePaint.strokeCap = Paint.Cap.BUTT
+                    outlinePaint.pathEffect = DashPathEffect(floatArrayOf(12f, 8f).map { it * resources.displayMetrics.density }.toFloatArray(), 0f)
                     infoWindow = null
                 }
             }
             val nm = f.optString("name")
-            if (nm.isNotEmpty() && biggest.isNotEmpty()) riOverlays += label(BoundingBox.fromGeoPoints(biggest).centerWithDateLine, nm, Color.rgb(220, 200, 255))
+            if (nm.isNotEmpty() && biggest.isNotEmpty()) riOverlays += label(BoundingBox.fromGeoPoints(biggest).centerWithDateLine, nm, Color.WHITE, plain = true)
         }
         // 리 경계는 지번 위, 작업구역 아래
         val at = (if (cadOverlay != null) map.overlays.indexOf(cadOverlay) + 1 else 0).coerceAtLeast(0)
@@ -327,11 +343,11 @@ class MapActivity : AppCompatActivity() {
 
 /** 구글 위성 (XYZ, 키 없음) — PC 프로그램의 '구글 위성 (XYZ)'와 같은 주소 */
 object GoogleSat : OnlineTileSourceBase(
-    "GoogleSatXyz", 0, 21, 256, ".jpg",
+    "GoogleSatXyz2x", 0, 21, 256, ".jpg",
     arrayOf("https://mt0.google.com", "https://mt1.google.com", "https://mt2.google.com", "https://mt3.google.com")
 ) {
     override fun getTileURLString(i: Long): String =
-        "$baseUrl/vt/lyrs=s&x=${MapTileIndex.getX(i)}&y=${MapTileIndex.getY(i)}&z=${MapTileIndex.getZoom(i)}"
+        "$baseUrl/vt/lyrs=s&x=${MapTileIndex.getX(i)}&y=${MapTileIndex.getY(i)}&z=${MapTileIndex.getZoom(i)}&scale=2"  // 512px (폰 화면에서 또렷하게)
 }
 
 /** 지번 (NAS 서버가 브이월드 연속지적도를 받아 줌). 받은 그림의 필지 바탕색은 지우고 선·지번만 남김 */

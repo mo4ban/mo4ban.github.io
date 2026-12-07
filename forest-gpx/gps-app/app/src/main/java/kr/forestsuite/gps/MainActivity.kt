@@ -42,6 +42,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         setContentView(R.layout.activity_main)
+        padSystemBars()
         prefs = Prefs(this)
         store = Store.get(this)
         TrackingService.channels(this)

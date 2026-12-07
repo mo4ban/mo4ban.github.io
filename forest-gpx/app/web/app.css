@@ -747,6 +747,10 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .st-tbl td { padding: 9px 12px; border-top: 1px solid var(--grid); vertical-align: middle; }
 .st-keyline { margin: 0 0 10px; }
 .st-zbtn { white-space: nowrap; }
+.st-zt { white-space: nowrap; font-size: 13px; }
+.st-groups { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--sheet); }
+.st-grp { padding: 4px 10px; border-radius: 14px; background: var(--paper-2); font-size: 13px; }
+.st-gsel { padding: 4px 6px; }
 .st-zone { margin-top: 16px; border: 1px solid var(--rule); border-radius: var(--r-2); overflow: hidden; }
 .st-zhead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px; background: var(--paper-2); }
 .st-zhead .st-btns { margin-left: auto; display: flex; gap: 6px; }
@@ -860,3 +864,9 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .ph-row input, .ph-row select { padding: 7px 9px; border: 1px solid var(--rule); border-radius: var(--r-1); background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; min-width: 150px; }
 .ph-bad, tr.ph-bad td { color: var(--boundary); }
 .ph-card .st-tbl td { white-space: nowrap; }
+
+/* 구역 메모 */
+.st-ztip.st-znote { background: #C85A14; color: #fff; border-color: #C85A14; }
+.st-nform { display: grid; gap: 6px; }
+.st-nform textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
+.st-nform label { display: flex; gap: 6px; align-items: center; }

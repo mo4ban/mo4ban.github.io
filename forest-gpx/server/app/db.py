@@ -111,8 +111,24 @@ CREATE TABLE IF NOT EXISTS assignments (
   end_date TEXT NOT NULL DEFAULT '',
   created_by INTEGER REFERENCES users(id),
   created_at REAL NOT NULL,
-  zones TEXT NOT NULL DEFAULT '',          -- 작업구역: 고른 경계 트랙 key JSON 목록 (비면 전체)
+  zones TEXT NOT NULL DEFAULT '',          -- 개인 작업구역: 고른 경계 트랙 key JSON 목록 (비면 조 구역 → 없으면 전체)
+  group_id INTEGER,                        -- 작업조 (없으면 NULL)
   UNIQUE(worker_id, project_id)
+);
+CREATE TABLE IF NOT EXISTS work_groups (    -- 작업조: 사업마다 근로자를 묶어 같은 작업구역
+  id INTEGER PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  name TEXT NOT NULL,
+  zones TEXT NOT NULL DEFAULT '',          -- 고른 경계 트랙 key JSON 목록 (비면 전체)
+  created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS zone_notes (     -- 구역 메모: 관리자가 경계 트랙(구역)에 적는 글, 근로자 폰 지도에 보임 (show=1 일 때만)
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  track_key TEXT NOT NULL,
+  text TEXT NOT NULL DEFAULT '',
+  show INTEGER NOT NULL DEFAULT 1,
+  updated_at REAL NOT NULL,
+  PRIMARY KEY(project_id, track_key)
 );
 CREATE TABLE IF NOT EXISTS gps_sessions (
   uuid TEXT PRIMARY KEY,                   -- 폰이 만든 번호 (같은 세션을 여러 번 보내도 하나)
@@ -167,6 +183,8 @@ class Database:
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(assignments)")}
         if "zones" not in cols:  # 0.4.0 작업구역 (고른 경계 트랙 key 목록 JSON, 비면 전체)
             self.conn.execute("ALTER TABLE assignments ADD COLUMN zones TEXT NOT NULL DEFAULT ''")
+        if "group_id" not in cols:  # 0.4.1 작업조
+            self.conn.execute("ALTER TABLE assignments ADD COLUMN group_id INTEGER")
 
     @contextmanager
     def _locked(self):

@@ -7,7 +7,9 @@ def test_gps_allowlist():
           ("DELETE", "assignments/9"), ("GET", "gps/sessions"), ("GET", "gps/today"),
           ("GET", "gps/sessions/e2e-session-0001/points"), ("GET", "me"), ("POST", "me/password"),
           ("GET", "admin/users"), ("POST", "admin/users"), ("PATCH", "admin/users/2"),
-          ("PUT", "assignments/9/zones"), ("GET", "admin/vworld-key")]
+          ("PUT", "assignments/9/zones"), ("GET", "admin/vworld-key"),
+          ("PUT", "assignments/9/group"), ("GET", "projects/ab-12/groups"), ("POST", "projects/ab-12/groups"), ("PATCH", "groups/3"), ("DELETE", "groups/3"),
+          ("GET", "projects/ab-12/zone-notes"), ("PUT", "projects/ab-12/zone-notes")]
     bad = [("DELETE", "workers/3"), ("GET", "users"), ("POST", "projects"), ("DELETE", "projects/ab"),
            ("GET", "workers/../users"), ("GET", "gps/sessions/x/points"), ("POST", "w/batch"), ("DELETE", "admin/users/2"), ("GET", "admin/audit"),
            ("PUT", "admin/vworld-key"), ("PUT", "assignments/9")]
