@@ -577,9 +577,15 @@ def parse_boundary_gpx(data: bytes) -> list[dict]:
 
 @app.get("/api/projects/{pid}/boundary")
 def project_boundary(pid: str, user=Depends(current_user), d: Database = Depends(get_db)):
-    """사업 경계 = 사업 파일 중 종류 '경계'인 GPX (관리자 휴대폰 지도·작업구역 고르기). 트랙마다 key = 파일#번호"""
-    from .wmap import zone_tracks
+    """사업 경계 = 사업 파일 중 종류 '경계'인 GPX (관리자 휴대폰 지도·작업구역 고르기). 트랙마다 key = 파일#번호.
+    바꾼 구역 이름(구역 메모)·색도 사업 전체 것을 다 붙임: note = 폰에 보이기로 켠 이름, color = 구역 색 (비면 기본)"""
+    from .wmap import zone_notes, zone_tracks
     name, tracks = zone_tracks(d, pid)
+    notes = zone_notes(d, pid)
+    for t in tracks:
+        n = notes.get(t["key"], {})
+        t["note"] = n.get("text", "") if n.get("show") else ""
+        t["color"] = n.get("color", "")
     return {"name": name, "tracks": tracks}
 
 

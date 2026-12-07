@@ -88,3 +88,7 @@ dl.kv dd { margin: 0; font-weight: 600; word-break: break-all; }
 .toast { position: fixed; left: 50%; bottom: calc(var(--tabh) + var(--safe-b) + 14px); transform: translateX(-50%); z-index: 1100; background: #1F2A24; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: 92vw; }
 .toast.on { opacity: 1; }
 .search { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); margin-bottom: 10px; font-size: 16px; }
+/* 바꾼 구역 이름 (구역 안쪽, 크기 맞춤) */
+.nlbl { background: none; border: 0; }
+.nlbl span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; text-align: center; font-weight: 700; line-height: 1.25;
+  padding: 0.35em; border-radius: 0.35em; pointer-events: none; box-shadow: 0 1px 3px rgba(0,0,0,.35); }

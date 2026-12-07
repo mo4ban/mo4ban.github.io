@@ -176,7 +176,9 @@
     m.attributionControl.setPrefix(false);
     let base = BASES[S.base]().addTo(m);
     m.setView([37.9, 127.6], 9);
+    m.on('zoomend', fitNotes);
     S.map = m; S.blay = L.featureGroup().addTo(m); S.lay = L.featureGroup().addTo(m); S.bkey = null;
+    S.bcache = {};  // 지도 탭을 열 때마다 경계·구역 이름 새로 (PC 에서 바꾼 이름이 보이게)
     $('#ml').addEventListener('click', () => {
       S.base = S.base === 'sat' ? 'osm' : 'sat'; save('fm.base', S.base);
       m.removeLayer(base); base = BASES[S.base]().addTo(m); base.bringToBack();
@@ -233,6 +235,55 @@
     if (!S.sel && S.blay.getLayers().length) b.extend(S.blay.getBounds());
     if (b.isValid()) m.fitBounds(b, { paddingTopLeft: [24, 70], paddingBottomRight: [70, 60], maxZoom: S.sel ? 18 : 17 });
   }
+  // 구역 안 가장자리에서 가장 먼 점과 그 거리(m) — 메모 글상자를 늘 구역 안쪽에 넣으려고 (폰 앱 Inside.kt·PC 프로그램과 같은 방법)
+  function insideSpot(coords) {
+    if (coords.length < 3) return null;
+    const lat0 = coords.reduce((a, c) => a + c[0], 0) / coords.length, lon0 = coords.reduce((a, c) => a + c[1], 0) / coords.length;
+    const kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
+    const xs = coords.map((c) => (c[1] - lon0) * kx), ys = coords.map((c) => (c[0] - lat0) * ky);
+    const inside = (x, y) => { let c = false; for (let i = 0, j = xs.length - 1; i < xs.length; j = i++) if ((ys[i] > y) !== (ys[j] > y) && x < (xs[j] - xs[i]) * (y - ys[i]) / (ys[j] - ys[i]) + xs[i]) c = !c; return c; };
+    const edge = (x, y) => { let d = Infinity; for (let i = 0, j = xs.length - 1; i < xs.length; j = i++) {
+      const dx = xs[i] - xs[j], dy = ys[i] - ys[j], l = dx * dx + dy * dy;
+      const t = l ? Math.max(0, Math.min(1, ((x - xs[j]) * dx + (y - ys[j]) * dy) / l)) : 0;
+      d = Math.min(d, Math.hypot(x - (xs[j] + t * dx), y - (ys[j] + t * dy))); } return d; };
+    let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), bx = 0, by = 0, best = -1;
+    for (let k = 0; k < 3; k++) {
+      const n = 24, sx = (x1 - x0) / n, sy = (y1 - y0) / n;
+      for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { const x = x0 + i * sx, y = y0 + j * sy; if (!inside(x, y)) continue; const d = edge(x, y); if (d > best) { best = d; bx = x; by = y; } }
+      if (best < 0) return null;
+      const w = Math.max(sx, sy) * 2; x0 = bx - w; x1 = bx + w; y0 = by - w; y1 = by + w;
+    }
+    return { lat: lat0 + by / ky, lon: lon0 + bx / kx, r: best };
+  }
+  const _mctx = document.createElement('canvas').getContext('2d');
+  // 메모 글상자: 구역 안 원(반지름 r)에 들어가는 크기로. 너무 작으면 숨김. 한 줄/두 줄 중 크게 들어가는 쪽
+  function fitNote(m, el, sp, text) {
+    const a = m.latLngToContainerPoint([sp.lat, sp.lon]);
+    const b = m.latLngToContainerPoint([sp.lat, sp.lon + sp.r / (111320 * Math.cos(sp.lat * Math.PI / 180))]);
+    const r = Math.hypot(b.x - a.x, b.y - a.y) * 0.92;
+    _mctx.font = '700 100px sans-serif';
+    const lays = [[text]];
+    if (text.length >= 4) {
+      const mid = text.length / 2; let cut = -1;
+      for (let i = 0; i < text.length; i++) if (text[i] === ' ' && (cut < 0 || Math.abs(i - mid) < Math.abs(cut - mid))) cut = i;
+      if (cut < 0) cut = Math.floor(mid);
+      const l1 = text.slice(0, cut).trim(), l2 = text.slice(cut).trim();
+      if (l1 && l2) lays.push([l1, l2]);
+    }
+    let best = 0, lines = lays[0];
+    lays.forEach((l) => {
+      const w1 = Math.max(...l.map((x) => _mctx.measureText(x).width)) / 100;
+      const bw = w1 + 0.7, bh = l.length * 1.25 + 0.7;
+      const ts = 2 * r / Math.hypot(bw, bh);
+      if (ts > best) { best = ts; lines = l; }
+    });
+    const ts = Math.min(best, 15);
+    el.style.display = ts < 7 ? 'none' : '';
+    el.style.fontSize = ts.toFixed(1) + 'px';
+    el.innerHTML = lines.map(esc).join('<br>');
+  }
+  const NOTE_INK = (c) => { const v = parseInt(c.slice(1), 16); return ((v >> 16) * 299 + ((v >> 8) & 255) * 587 + (v & 255) * 114) / 1000 > 150 ? '#111' : '#fff'; };
+  function fitNotes() { (S.nlab || []).forEach(([mk, sp, txt]) => { const el = mk.getElement() && mk.getElement().firstChild; if (el) fitNote(S.map, el, sp, txt); }); }
   async function drawBounds() {
     const pids = S.pid ? [S.pid] : [...new Set(S.sessions.map((s) => s.project_id).filter(Boolean))].slice(0, 12);
     const key = pids.join(',');
@@ -244,12 +295,23 @@
     }));
     if (key !== S.bkey || !S.blay) return;
     S.blay.clearLayers();
+    S.nlab = [];
     got.forEach((r, i) => {
       if (!r.tracks || !r.tracks.length) return;
       const c = BCOL[i % BCOL.length]; const grp = L.featureGroup().addTo(S.blay);
       r.tracks.forEach((t) => {
         L.polyline(t.coords, { color: '#000', weight: 6, opacity: 0.45, interactive: false }).addTo(grp);
-        L.polyline(t.coords, { color: c, weight: 3, interactive: false }).addTo(grp);
+        L.polyline(t.coords, { color: t.color || (t.note ? '#FFE14D' : c), weight: 3, interactive: false }).addTo(grp);
+        // 바꾼 구역 이름(구역 메모, 사업 전체): 근로자 폰처럼 구역 안쪽에 크기 맞춰
+        if (t.note) {
+          const sp = insideSpot(t.coords);
+          if (!sp) return;
+          const bg = t.color || '#FFE14D';
+          const mk = L.marker([sp.lat, sp.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'nlbl', iconSize: [0, 0],
+            html: '<span style="background:' + bg + ';color:' + NOTE_INK(bg) + '"></span>' }) }).addTo(grp);
+          S.nlab.push([mk, sp, t.note]);
+          fitNote(S.map, mk.getElement().firstChild, sp, t.note);
+        }
       });
       const b = grp.getBounds();
       if (b.isValid()) L.tooltip({ permanent: true, direction: 'top', className: 'bname', interactive: false }).setLatLng([b.getNorth(), b.getCenter().lng]).setContent(esc(r.name || '')).addTo(grp);

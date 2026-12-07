@@ -199,3 +199,14 @@ def test_zone_notes_old_table_gets_color(tmp_path):
     con.commit(); con.close()
     d = Database(p)
     assert d.q("SELECT color FROM zone_notes")[0]["color"] == ""
+
+
+def test_boundary_has_all_zone_names(env):
+    """관리 페이지 지도용 사업 경계: 근로자 배정과 상관없이 사업 전체의 바꾼 이름(켠 것만)·색"""
+    c, _ = env
+    h, pid, wid = setup(c)
+    boundary(c, h, pid)
+    c.put(f"/api/projects/{pid}/zone-notes", headers=h, json={"key": "경계.gpx#0", "text": "오전 작업", "color": "#FF3B30"})
+    c.put(f"/api/projects/{pid}/zone-notes", headers=h, json={"key": "경계.gpx#2", "text": "숨김", "show": False})
+    r = c.get(f"/api/projects/{pid}/boundary", headers=h).json()
+    assert [(t["note"], t["color"]) for t in r["tracks"]] == [("오전 작업", "#FF3B30"), ("", ""), ("", "")]
