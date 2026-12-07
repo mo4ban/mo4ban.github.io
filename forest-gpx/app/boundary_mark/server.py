@@ -999,6 +999,18 @@ def biz_create(body: dict):
     return dict(proj, photo_note=note)
 
 
+@app.post("/api/biz/parse-start")
+async def biz_parse_start(file: UploadFile = File(...)):
+    """착수계(엑셀·PDF·한글)에서 새 사업 정보 읽기"""
+    from . import startdoc
+    try:
+        return startdoc.read(file.filename or "", await file.read())
+    except startdoc.StartDocError as e:
+        raise HTTPException(400, str(e)) from e
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, f"착수계를 읽지 못했습니다: {e}") from e
+
+
 @app.post("/api/biz/projects/{pid}/photo-site")
 def biz_photo_site(pid: str):
     """예전에 만든 사업: 준공사진 현장 만들어 연결"""

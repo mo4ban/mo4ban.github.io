@@ -11,7 +11,7 @@ if os.path.isdir("node"):  # 빌드 때 받아둔 node 실행 파일
 datas += collect_data_files("pyproj") + collect_data_files("ezdxf") + collect_data_files("matplotlib")
 
 a = Analysis(["run_app.py"], pathex=["."], datas=datas,
-             hiddenimports=collect_submodules("uvicorn") + ["multipart", "python_multipart", "shapefile", "contourpy"],
+             hiddenimports=collect_submodules("uvicorn") + ["multipart", "python_multipart", "shapefile", "contourpy", "pypdf", "olefile"],
              excludes=["tkinter", "pytest"])
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="산림사업통합", console=False,

@@ -808,3 +808,14 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .st-xl .facts { margin-left: auto; }
 .st-xm { border: 0; padding: 0; margin: 14px 0 0; display: grid; gap: 6px; font-size: 14px; }
 .st-xm legend { font-weight: 600; margin-bottom: 4px; }
+/* 새 사업: 착수계 올리기 */
+.bz-drop { display: grid; gap: 4px; place-items: center; text-align: center; margin: 4px 0 6px; padding: 18px 14px; border: 1.5px dashed var(--pine); border-radius: var(--r-2); background: var(--pass-bg); color: var(--ink); cursor: pointer; transition: background .15s var(--ease-out), border-color .15s var(--ease-out); }
+.bz-drop b { font-size: 15px; }
+.bz-drop span { font-size: 13px; color: var(--ink-2); }
+.bz-drop:hover, .bz-drop.over { background: var(--sheet); border-style: solid; }
+.bz-drop:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.bz-found { font-size: 13.5px; margin: 0 0 8px; color: var(--ink-2); }
+.bz-found:empty { display: none; }
+.bz-found.ok { padding: 8px 12px; background: var(--pass-bg); color: var(--ink); border-radius: var(--r-1); }
+.bz-found.bad { padding: 8px 12px; background: var(--caution-bg); color: var(--ink); border-radius: var(--r-1); }
+#bzDialog .bz-auto { background: var(--pass-bg); }

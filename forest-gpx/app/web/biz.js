@@ -82,9 +82,9 @@
       years.map((y) => '<option value="' + y.year + '">' + y.year + '년 (' + y.projects + ')</option>').join('') + '</select>' +
       '<select id="bzStatus" aria-label="상태"><option value="">전체 상태</option>' + STATUSES.map((s) => '<option>' + s + '</option>').join('') + '</select>' +
       '<input id="bzQ" type="search" placeholder="사업명·지역·발주처 검색" value="' + esc(ST.q) + '">' +
-      '<button class="primary narrow" type="button" id="bzNew">+ 새 사업</button></div></div>' +
+      '<button class="primary narrow" type="button" id="bzNew">+ 새 사업 (착수계 올리기)</button></div></div>' +
       '<div class="bz-grid">' + (ST.list.length ? ST.list.map(card).join('') :
-        '<p class="facts bz-empty">사업이 없습니다. <b>+ 새 사업</b>으로 만들거나, 사업분석·경계추출 결과에서 \'이 사업에 저장\'을 누르세요.</p>') + '</div>' +
+        '<p class="facts bz-empty">사업이 없습니다. <b>+ 새 사업</b>에 착수계를 올려 만들거나(목록에 끌어다 놓아도 됨), 사업분석·경계추출 결과에서 \'이 사업에 저장\'을 누르세요.</p>') + '</div>' +
       '<p class="facts bz-conn">연결: <b>' + esc(u.display_name || u.username || '') + '</b> · ' + esc(ST.conn.url) +
       ' <button class="linkish" type="button" id="bzOut">연결 끊기</button></p>';
     $('#bzYear').value = ST.year; $('#bzStatus').value = ST.status;
@@ -271,10 +271,46 @@
   }
 
   // --- 새 사업 / 정보 고치기 ---
-  function editDialog(p) {
+  // 착수계(엑셀·PDF·한글) → 새 사업 칸 채우기
+  const START_LABELS = { name: '사업명', year: '연도', region: '지역', client: '발주처', start_date: '시작일', end_date: '끝날' };
+  async function readStart(file, st) {
+    const box = $('#bzFound');
+    box.className = 'bz-found'; box.textContent = '\'' + file.name + '\' 읽는 중';
+    const fd = new FormData(); fd.append('file', file, file.name);
+    let r;
+    try { r = await call('/api/biz/parse-start', { method: 'POST', body: fd }); } catch (e) {
+      box.className = 'bz-found bad'; box.textContent = e.message; st.file = null; return;
+    }
+    st.file = file;
+    const form = $('#bzEditForm');
+    const got = [], miss = [];
+    Object.keys(START_LABELS).forEach((k) => {
+      const el = form.elements[k];
+      if (r[k]) { el.value = r[k]; el.classList.add('bz-auto'); got.push(START_LABELS[k]); } else miss.push(START_LABELS[k]);
+    });
+    if (r.memo) { const m = form.elements.memo; m.value = m.value.trim() ? m.value.trim() + '\n' + r.memo : r.memo; m.classList.add('bz-auto'); m.rows = Math.min(8, m.value.split('\n').length + 1); }
+    box.className = 'bz-found ok';
+    box.innerHTML = '<b>\'' + esc(file.name) + '\'에서 ' + got.length + '칸을 채웠습니다.</b> 맞는지 보고 \'만들기\'를 누르세요. 착수계 파일은 사업에 같이 올라갑니다.' +
+      (miss.length ? '<br>못 찾은 칸: ' + miss.map(esc).join(', ') + ' (직접 적어 주세요)' : '');
+  }
+  function startDrop(st) {
+    const z = $('#bzDrop'); const inp = $('#bzStartFile');
+    z.addEventListener('click', () => inp.click());
+    z.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inp.click(); } });
+    inp.addEventListener('change', () => { if (inp.files[0]) readStart(inp.files[0], st); inp.value = ''; });
+    z.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); z.classList.add('over'); });
+    z.addEventListener('dragleave', () => z.classList.remove('over'));
+    z.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); z.classList.remove('over'); if (e.dataTransfer.files[0]) readStart(e.dataTransfer.files[0], st); });
+  }
+
+  function editDialog(p, firstFile) {
     const d = $('#bzDialog');
     const v = p || { name: '', year: new Date().getFullYear(), region: '', client: '', start_date: '', end_date: '', status: '진행 중', memo: '', links: {} };
+    const st = { file: null };
     d.innerHTML = '<form method="dialog" id="bzEditForm"><h2>' + (p ? '사업 정보 고치기' : '새 사업') + '</h2>' +
+      (p ? '' : '<div class="bz-drop" id="bzDrop" role="button" tabindex="0"><b>착수계 파일을 여기에 끌어다 놓거나 눌러서 고르세요</b>' +
+        '<span>엑셀·PDF·한글(hwp) → 사업명·기간·발주처·지역·계약금액을 알아서 채웁니다</span>' +
+        '<input type="file" id="bzStartFile" hidden accept=".xlsx,.xlsm,.xls,.pdf,.hwp,.hwpx"></div><div id="bzFound" class="bz-found" role="status" aria-live="polite"></div>') +
       '<label class="field">사업명<input name="name" required maxlength="120" value="' + esc(v.name) + '"></label>' +
       '<div class="bz-2"><label class="field">연도<input name="year" type="number" min="2000" max="2100" required value="' + esc(v.year) + '"></label>' +
       '<label class="field">상태<select name="status">' + STATUSES.map((s) => '<option' + (s === v.status ? ' selected' : '') + '>' + s + '</option>').join('') + '</select></label></div>' +
@@ -288,6 +324,7 @@
       '<div class="dialog-actions"><button class="ghost" type="button" value="cancel" id="bzCancel">닫기</button><button class="primary narrow" type="submit" id="bzSave">' + (p ? '저장' : '만들기') + '</button></div></form>';
     d.showModal();
     $('#bzCancel').addEventListener('click', () => d.close());
+    if (!p) { startDrop(st); if (firstFile) readStart(firstFile, st); }
     let force = false;
     $('#bzEditForm').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -300,6 +337,10 @@
         let r;
         if (p) r = await call('/api/biz/projects/' + encodeURIComponent(p.id), json('PATCH', Object.assign(body, { rev: p.rev })));
         else r = await call('/api/biz/projects', json('POST', Object.assign(body, { force })));
+        if (!p && st.file) {
+          const fd = new FormData(); fd.append('files', st.file, st.file.name);
+          try { await call('/api/biz/projects/' + encodeURIComponent(r.id) + '/files?kind=' + encodeURIComponent('기타') + '&source=' + encodeURIComponent('착수계'), { method: 'POST', body: fd }); } catch (x) { r.photo_note = (r.photo_note || '') + ' 착수계 파일은 올리지 못했습니다: ' + x.message; }
+        }
         d.close(); fx().toast(p ? '저장했습니다' : ('만들었습니다. ' + (r.photo_note || '')), p ? undefined : 8000);
         if (p) openProject(r.id); else location.hash = '#/biz/' + r.id;
       } catch (err) {
@@ -325,8 +366,12 @@
   document.addEventListener('DOMContentLoaded', () => {
     const v = $('#view-biz');
     if (!v) return;
-    v.addEventListener('dragover', (e) => { if (ST.cur && /^#\/biz\//.test(location.hash)) { e.preventDefault(); e.stopPropagation(); } });
-    v.addEventListener('drop', (e) => { if (ST.cur && /^#\/biz\//.test(location.hash)) { e.preventDefault(); e.stopPropagation(); upload(e.dataTransfer.files); } });
+    const onList = () => /^#\/biz\/?$/.test(location.hash) && ST.conn && ST.conn.logged_in && !$('#bzDialog').open;
+    v.addEventListener('dragover', (e) => { if ((ST.cur && /^#\/biz\//.test(location.hash)) || onList()) { e.preventDefault(); e.stopPropagation(); } });
+    v.addEventListener('drop', (e) => {
+      if (ST.cur && /^#\/biz\//.test(location.hash)) { e.preventDefault(); e.stopPropagation(); upload(e.dataTransfer.files); }
+      else if (onList() && e.dataTransfer.files[0]) { e.preventDefault(); e.stopPropagation(); editDialog(null, e.dataTransfer.files[0]); }  // 사업 목록에 착수계를 놓으면 새 사업
+    });
   });
 
   window.FXBiz = { open, call, saveTo };

@@ -13,3 +13,5 @@ pywebview>=5.3; sys_platform == "win32"
 pillow>=10
 pyshp>=2.3
 contourpy>=1.2
+pypdf>=4.0
+olefile>=0.46
