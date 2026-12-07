@@ -78,7 +78,13 @@ def test_overlay_aligned_to_web_tiles(kind):
 
 
 def test_stand_map_name_guess_when_list_blocked():
-    fetch, _ = fake_server(0, maps=("TB_FGDI_CNMP", "TB_FGDI_IM5000"), list_blocked=True)
+    fetch, _ = fake_server(0, maps=("TB_FGDI_CNMP", "TB_FGDI_FS_IM5000"), list_blocked=True)
+    assert G.stand_base(fetch).endswith("/TB_FGDI_FS_IM5000")
+
+
+def test_stand_map_prefers_site_map():
+    """산림청 화면이 쓰는 TB_FGDI_IM5000 을 비슷한 이름(TB_FGIS_C5_IM5000)보다 먼저"""
+    fetch, _ = fake_server(0, maps=("TB_FGDI_CNMP", "TB_FGIS_C5_IM5000", "TB_FGDI_IM5000"))
     assert G.stand_base(fetch).endswith("/TB_FGDI_IM5000")
 
 

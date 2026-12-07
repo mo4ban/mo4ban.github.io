@@ -27,7 +27,9 @@ WORLD = 20037508.342789244
 OVERLAY_MIN_Z = 11
 # 나무지도(대축척 임상도) 지도 이름 — 지도 목록(maps.json)에서 찾고, 목록이 막혀 있으면 아래 이름들을 차례로 시험
 STAND_RE = re.compile(r"IM5000|FS_?IM|FRTP|STAND|임상|나무", re.I)
-STAND_GUESS = ("TB_FGDI_FS_IM5000", "TB_FGDI_IM5000", "TB_FGDI_FS_IM5000_A", "FS_IM5000")
+# 산림청 화면이 나무지도를 켤 때 부르는 지도 = TB_FGDI_IM5000 (2026-12-07 PC 화면 Network 로 확인). 비슷한 이름 TB_FGIS_C5_IM5000 은 빈 그림
+STAND_MAP = "TB_FGDI_IM5000"
+STAND_GUESS = ("TB_FGDI_FS_IM5000", "TB_FGDI_FS_IM5000_A", "FS_IM5000")
 _state: dict = {}
 _lock = threading.Lock()
 
@@ -83,7 +85,8 @@ def stand_base(fetch=None) -> str:
     except FgisError:
         pass
     _state["map_names"] = names
-    for n in [n for n in names if STAND_RE.search(n)] + [n for n in STAND_GUESS if n not in names]:
+    cands = [STAND_MAP] + [n for n in names if STAND_RE.search(n) and n != STAND_MAP] + [n for n in STAND_GUESS if n not in names]
+    for n in cands:
         base = ROOT + "/" + urllib.parse.quote(n)
         try:
             bounds(base, fetch)
