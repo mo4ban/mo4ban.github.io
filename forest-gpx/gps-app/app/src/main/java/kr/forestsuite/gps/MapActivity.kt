@@ -75,6 +75,7 @@ class MapActivity : AppCompatActivity() {
             userAgentValue = BuildConfig.APPLICATION_ID + "/" + BuildConfig.VERSION_NAME
             osmdroidBasePath = File(cacheDir, "osmdroid")
             osmdroidTileCache = File(cacheDir, "osmdroid/tiles")
+            expirationOverrideDuration = 30L * 24 * 3600 * 1000  // 받은 지도 타일 30일 보관 (같은 현장 다시 볼 때 안 받음)
         }
         setContentView(R.layout.activity_map)
         padSystemBars()

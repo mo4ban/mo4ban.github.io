@@ -7,8 +7,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
@@ -16,6 +18,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.FusedLocationProviderClient
@@ -39,6 +42,8 @@ class TrackingService : Service() {
     private var sid: String? = null
     private var startedAt = 0L
     private var warned = false
+    private var screenOn = true
+    private var screenRx: BroadcastReceiver? = null
 
     private val cb = object : LocationCallback() {
         override fun onLocationResult(r: LocationResult) {
@@ -65,7 +70,7 @@ class TrackingService : Service() {
                 lastSyncAt = now
                 SyncWorker.now(this@TrackingService)
             }
-            updateNotification()
+            if (screenOn) updateNotification()   // 화면 꺼져 있을 때는 알림 글 안 고침 (배터리)
             h.postDelayed(this, 60_000)
         }
     }
@@ -97,6 +102,8 @@ class TrackingService : Service() {
         if (Build.VERSION.SDK_INT >= 29) startForeground(NOTI_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         else startForeground(NOTI_ID, n)
         running = true
+        screenOn = getSystemService(PowerManager::class.java).isInteractive
+        watchScreen()
         requestUpdates()
         h.removeCallbacks(tick)
         h.post(tick)
@@ -110,13 +117,34 @@ class TrackingService : Service() {
             return
         }
         val ms = Prefs(this).intervalSec * 1000L
+        // 좌표는 늘 5초(설정)마다 정확도 높음으로. 받는 횟수만: 화면 켜짐 = 바로, 꺼짐 = 3분씩 모아서 (배터리, 2026-12-07 측정)
         val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, ms)
             .setMinUpdateIntervalMillis(ms)
-            .setMaxUpdateDelayMillis(60_000)   // 화면 꺼져 있으면 1분씩 모아서 받음 (배터리)
+            .setMaxUpdateDelayMillis(if (screenOn) 0 else BATCH_SCREEN_OFF_MS)
             .setWaitForAccurateLocation(false)
             .build()
         fused.removeLocationUpdates(cb)
         fused.requestLocationUpdates(req, cb, Looper.getMainLooper())
+    }
+
+    // 화면 켜고 끌 때: 모아 받기 간격 바꾸기, 켜면 모아 둔 좌표를 바로 받고 알림도 새로
+    private fun watchScreen() {
+        if (screenRx != null) return
+        screenRx = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                val on = i.action == Intent.ACTION_SCREEN_ON
+                if (on == screenOn || sid == null) return
+                screenOn = on
+                requestUpdates()
+                if (on) { fused.flushLocations(); updateNotification() }
+            }
+        }
+        registerReceiver(screenRx, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF) })
+    }
+
+    private fun unwatchScreen() {
+        screenRx?.let { runCatching { unregisterReceiver(it) } }
+        screenRx = null
     }
 
     private fun stopWork(reason: String) {
@@ -125,6 +153,7 @@ class TrackingService : Service() {
         else Store.get(this).openSession()?.let { Store.get(this).endSession(it.uuid, System.currentTimeMillis(), reason) }
         sid = null
         fused.removeLocationUpdates(cb)
+        unwatchScreen()
         h.removeCallbacks(tick)
         running = false
         SyncWorker.now(this)
@@ -135,6 +164,7 @@ class TrackingService : Service() {
     override fun onDestroy() {
         // 시스템이 서비스를 죽였으면 세션은 열린 채로 남김 → 화면에서 '기록이 끊겼습니다' 로 알려 줌
         fused.removeLocationUpdates(cb)
+        unwatchScreen()
         h.removeCallbacks(tick)
         running = false
         super.onDestroy()
@@ -190,6 +220,7 @@ class TrackingService : Service() {
         const val CH_ALERT = "alert"
         const val NOTI_ID = 1
         const val NOTI_WARN = 2
+        const val BATCH_SCREEN_OFF_MS = 3 * 60_000L
         @Volatile var running = false
         @Volatile var lastFix = 0L
         @Volatile private var lastSyncAt = 0L
