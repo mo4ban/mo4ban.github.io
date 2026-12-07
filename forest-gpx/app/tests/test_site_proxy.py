@@ -6,9 +6,11 @@ def test_gps_allowlist():
           ("POST", "workers/3/disconnect"), ("GET", "projects/ab-12/assignments"), ("POST", "projects/ab-12/assignments"),
           ("DELETE", "assignments/9"), ("GET", "gps/sessions"), ("GET", "gps/today"),
           ("GET", "gps/sessions/e2e-session-0001/points"), ("GET", "me"), ("POST", "me/password"),
-          ("GET", "admin/users"), ("POST", "admin/users"), ("PATCH", "admin/users/2")]
+          ("GET", "admin/users"), ("POST", "admin/users"), ("PATCH", "admin/users/2"),
+          ("PUT", "assignments/9/zones"), ("GET", "admin/vworld-key")]
     bad = [("DELETE", "workers/3"), ("GET", "users"), ("POST", "projects"), ("DELETE", "projects/ab"),
-           ("GET", "workers/../users"), ("GET", "gps/sessions/x/points"), ("POST", "w/batch"), ("DELETE", "admin/users/2"), ("GET", "admin/audit")]
+           ("GET", "workers/../users"), ("GET", "gps/sessions/x/points"), ("POST", "w/batch"), ("DELETE", "admin/users/2"), ("GET", "admin/audit"),
+           ("PUT", "admin/vworld-key"), ("PUT", "assignments/9")]
     assert all(fs.gps_allowed(m, p) for m, p in ok)
     assert not any(fs.gps_allowed(m, p) for m, p in bad)
 

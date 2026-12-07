@@ -739,6 +739,14 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .st-tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .st-tbl th { text-align: left; font-weight: 500; font-size: 12.5px; color: var(--ink-2); background: var(--paper-2); padding: 9px 12px; white-space: nowrap; }
 .st-tbl td { padding: 9px 12px; border-top: 1px solid var(--grid); vertical-align: middle; }
+.st-keyline { margin: 0 0 10px; }
+.st-zbtn { white-space: nowrap; }
+.st-zone { margin-top: 16px; border: 1px solid var(--rule); border-radius: var(--r-2); overflow: hidden; }
+.st-zhead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px; background: var(--paper-2); }
+.st-zhead .st-btns { margin-left: auto; display: flex; gap: 6px; }
+.st-zmap { height: 460px; }
+.st-ztip { background: rgba(20, 28, 24, .75); color: #fff; border: 0; box-shadow: none; font-size: 12px; padding: 2px 6px; }
+.st-ztip::before { display: none; }
 .st-tbl tr.st-off td { color: var(--ink-2); }
 .st-acts { white-space: nowrap; text-align: right; }
 .st-acts .ghost { padding: 5px 10px; font-size: 13px; }

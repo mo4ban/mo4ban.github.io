@@ -52,6 +52,7 @@ class MainActivity : AppCompatActivity() {
         v<Button>(R.id.cFix).setOnClickListener { fixSettings() }
         v<Button>(R.id.bResume).setOnClickListener { startTracking() }
         v<Button>(R.id.bEnd).setOnClickListener { TrackingService.stop(this); render() }
+        v<Button>(R.id.hMap).setOnClickListener { openMap() }
         v<EditText>(R.id.eServer).setText(prefs.server)
     }
 
@@ -140,6 +141,16 @@ class MainActivity : AppCompatActivity() {
         if (!hasLocation()) { askPermissions(); return }
         TrackingService.start(this)
         h.postDelayed({ render() }, 500)
+    }
+
+    // ── 지도 (기록 중이면 그 사업, 아니면 고른 사업) ──
+    private fun openMap() {
+        val open = store.openSession()
+        val p = if (open != null) open.projectId?.let { it to open.projectName }
+                else projects.getOrNull(v<Spinner>(R.id.hProject).selectedItemPosition)
+        if (p == null) { toast("배정된 사업을 고르면 그 사업의 작업구역이 지도에 보입니다"); }
+        startActivity(Intent(this, MapActivity::class.java)
+            .putExtra("project_id", p?.first ?: "").putExtra("project_name", p?.second ?: ""))
     }
 
     // ── 화면 ──

@@ -50,5 +50,13 @@ object Api {
 
     fun me(base: String, token: String): JSONObject = call(base, "GET", "/api/w/me", token, null)
 
+    /** 지도: 이 사업에서 내 작업구역 (관리자가 고른 것만) + 지번 지도 열쇠 */
+    fun zones(base: String, token: String, projectId: String): JSONObject =
+        call(base, "GET", "/api/w/zones?project_id=" + java.net.URLEncoder.encode(projectId, "UTF-8"), token, null)
+
+    /** 지도: 보이는 범위의 리 경계 (서,남,동,북) */
+    fun ri(base: String, token: String, w: Double, s: Double, e: Double, n: Double): JSONObject =
+        call(base, "GET", "/api/w/ri?bbox=%.4f,%.4f,%.4f,%.4f".format(java.util.Locale.US, w, s, e, n), token, null)
+
     fun batch(base: String, token: String, body: JSONObject): JSONObject = call(base, "POST", "/api/w/batch", token, body, gzip = true)
 }

@@ -124,7 +124,8 @@ class LoginIn(BaseModel):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "name": config.NAME, "version": config.VERSION}
+    from .wmap import load_key
+    return {"ok": True, "name": config.NAME, "version": config.VERSION, "map_key": bool(load_key()[0])}
 
 
 @app.post("/api/login")
@@ -576,17 +577,10 @@ def parse_boundary_gpx(data: bytes) -> list[dict]:
 
 @app.get("/api/projects/{pid}/boundary")
 def project_boundary(pid: str, user=Depends(current_user), d: Database = Depends(get_db)):
-    """사업 경계 = 사업 파일 중 종류 '경계'인 GPX (관리자 휴대폰 지도)"""
-    row = _get_project(d, pid)
-    tracks = []
-    for f in d.q("SELECT name FROM project_files WHERE project_id=? AND kind='경계' AND deleted=0 "
-                 "AND lower(name) LIKE '%.gpx' ORDER BY created_at DESC LIMIT 10", (pid,)):
-        path = _project_dir(row) / "경계" / f["name"]
-        try:
-            tracks += [dict(t, file=f["name"]) for t in parse_boundary_gpx(path.read_bytes())]
-        except Exception:  # noqa: BLE001  지워졌거나 깨진 파일은 건너뜀
-            continue
-    return {"name": row["name"], "tracks": tracks}
+    """사업 경계 = 사업 파일 중 종류 '경계'인 GPX (관리자 휴대폰 지도·작업구역 고르기). 트랙마다 key = 파일#번호"""
+    from .wmap import zone_tracks
+    name, tracks = zone_tracks(d, pid)
+    return {"name": name, "tracks": tracks}
 
 
 @app.delete("/api/projects/{pid}/files/{fid}")
@@ -612,3 +606,8 @@ app.include_router(gps.router)
 from . import mobile  # noqa: E402
 
 app.include_router(mobile.router)
+
+# ---- 근로자 앱 지도 (작업구역·지번·리 경계) ----
+from . import wmap  # noqa: E402
+
+app.include_router(wmap.router)

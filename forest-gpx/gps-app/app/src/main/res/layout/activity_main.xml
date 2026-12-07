@@ -64,6 +64,8 @@
                 android:textColor="@color/ink2"/>
 
             <Button android:id="@+id/hToggle" style="@style/BigBtn" android:text="작업 시작"/>
+            <!-- 지도는 누를 때만 (지도를 닫거나 화면을 끄면 위치 기록만 계속) -->
+            <Button android:id="@+id/hMap" style="@style/LineBtn" android:text="지도 보기 (내 작업구역)"/>
         </LinearLayout>
 
         <!-- 보내기 상태는 기록 상태와 따로 -->

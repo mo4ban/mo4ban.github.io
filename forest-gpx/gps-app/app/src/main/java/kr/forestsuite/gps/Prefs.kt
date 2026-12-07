@@ -31,6 +31,17 @@ class Prefs(ctx: Context) {
         get() = p.getInt("interval", 5)
         set(v) = p.edit().putInt("interval", v).apply()
 
+    /** 지도: 지번·리 경계 켜기 */
+    var mapCad: Boolean
+        get() = p.getBoolean("map_cad", true)
+        set(v) = p.edit().putBoolean("map_cad", v).apply()
+    var mapRi: Boolean
+        get() = p.getBoolean("map_ri", true)
+        set(v) = p.edit().putBoolean("map_ri", v).apply()
+    /** 지도: 사업별 마지막으로 받은 작업구역 (산속에서 통신이 안 돼도 보이게) */
+    fun zonesCache(pid: String): String = p.getString("zones_$pid", "") ?: ""
+    fun setZonesCache(pid: String, json: String) = p.edit().putString("zones_$pid", json).apply()
+
     val enrolled get() = token.isNotEmpty() && !revoked
 
     companion object {

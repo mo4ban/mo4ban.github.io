@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS assignments (
   end_date TEXT NOT NULL DEFAULT '',
   created_by INTEGER REFERENCES users(id),
   created_at REAL NOT NULL,
+  zones TEXT NOT NULL DEFAULT '',          -- 작업구역: 고른 경계 트랙 key JSON 목록 (비면 전체)
   UNIQUE(worker_id, project_id)
 );
 CREATE TABLE IF NOT EXISTS gps_sessions (
@@ -162,7 +163,10 @@ class Database:
         self.lock = threading.RLock()
 
     def _upgrade(self):
-        """예전 버전 데이터베이스에 새 칸 추가 (지금은 없음)"""
+        """예전 버전 데이터베이스에 새 칸 추가"""
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(assignments)")}
+        if "zones" not in cols:  # 0.4.0 작업구역 (고른 경계 트랙 key 목록 JSON, 비면 전체)
+            self.conn.execute("ALTER TABLE assignments ADD COLUMN zones TEXT NOT NULL DEFAULT ''")
 
     @contextmanager
     def _locked(self):

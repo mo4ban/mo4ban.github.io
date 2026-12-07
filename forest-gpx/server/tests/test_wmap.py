@@ -1,0 +1,110 @@
+"""근로자 앱 지도: 작업구역(배정마다 고른 경계 트랙)·브이월드 키·지번 타일·리 경계"""
+import json
+
+import pytest
+
+from conftest import login
+from test_gps import enroll, setup
+
+
+def trk(name, lat):
+    return (f'<trk><name>{name}</name><trkseg><trkpt lat="{lat}" lon="127.3"/><trkpt lat="{lat}" lon="127.31"/>'
+            f'<trkpt lat="{lat + 0.01}" lon="127.31"/><trkpt lat="{lat}" lon="127.3"/></trkseg></trk>')
+
+
+def boundary(c, h, pid):
+    gpx = ('<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1">' + trk("구역 1", 38.1) + trk("구역 2", 38.2)
+           + trk("구역 3", 38.3) + '</gpx>').encode()
+    assert c.post(f"/api/projects/{pid}/files", headers=h, files={"file": ("경계.gpx", gpx)}, data={"kind": "경계"}).status_code == 200
+
+
+def test_zones_assign_and_worker_sees_only_them(env):
+    c, _ = env
+    h, pid, wid = setup(c)
+    wh = enroll(c, h, wid)
+    boundary(c, h, pid)
+    assert c.get(f"/api/w/zones?project_id={pid}", headers=wh).status_code == 403  # 배정 전
+    c.post(f"/api/projects/{pid}/assignments", headers=h, json={"worker_id": wid})
+    keys = [t["key"] for t in c.get(f"/api/projects/{pid}/boundary", headers=h).json()["tracks"]]
+    assert keys == ["경계.gpx#0", "경계.gpx#1", "경계.gpx#2"]
+    r = c.get(f"/api/w/zones?project_id={pid}", headers=wh).json()
+    assert len(r["tracks"]) == 3 and r["limited"] is False and r["map_key"] and r["vworld"] is False  # 안 고르면 전체
+    aid = c.get(f"/api/projects/{pid}/assignments", headers=h).json()[0]["id"]
+    assert c.put(f"/api/assignments/{aid}/zones", headers=h, json={"zones": ["경계.gpx#1", "경계.gpx#2"]}).status_code == 200
+    a = c.get(f"/api/projects/{pid}/assignments", headers=h).json()[0]
+    assert a["zones"] == ["경계.gpx#1", "경계.gpx#2"]
+    r = c.get(f"/api/w/zones?project_id={pid}", headers=wh).json()
+    assert [t["name"] for t in r["tracks"]] == ["구역 2", "구역 3"] and r["limited"]
+    # 기간을 바꿔 다시 배정해도 구역은 그대로
+    c.post(f"/api/projects/{pid}/assignments", headers=h, json={"worker_id": wid, "start_date": "2026-01-01"})
+    assert c.get(f"/api/projects/{pid}/assignments", headers=h).json()[0]["zones"] == ["경계.gpx#1", "경계.gpx#2"]
+    # 경계 파일이 바뀌어 고른 구역이 없어지면 전체
+    c.put(f"/api/assignments/{aid}/zones", headers=h, json={"zones": ["옛경계.gpx#0"]})
+    assert len(c.get(f"/api/w/zones?project_id={pid}", headers=wh).json()["tracks"]) == 3
+    assert c.put(f"/api/assignments/{aid}/zones", json={"zones": []}).status_code == 401
+
+
+def test_vworld_key_admin_only_and_never_returned(env):
+    c, tmp = env
+    h = login(c)
+    assert c.get("/api/admin/vworld-key", headers=h).json() == {"set": False, "domain": ""}
+    assert c.get("/api/health").json()["map_key"] is False
+    assert c.put("/api/admin/vworld-key", headers=h, json={"key": "AB12CD34-EF56-7890", "domain": "http://localhost"}).status_code == 200
+    r = c.get("/api/admin/vworld-key", headers=h)
+    assert r.json() == {"set": True, "domain": "http://localhost"} and "AB12" not in r.text
+    assert c.get("/api/health").json()["map_key"] is True
+    assert c.put("/api/admin/vworld-key", headers=h, json={"key": "<script>alert(1)</script>"}).status_code == 400
+    c.post("/api/admin/users", headers=h, json={"username": "staff1", "display_name": "직원", "password": "staff-pass-123"})
+    sh = login(c, "staff1", "staff-pass-123")
+    assert c.put("/api/admin/vworld-key", headers=sh, json={"key": "ZZZZZZZZZZ"}).status_code == 403
+
+
+def test_cad_tile_needs_device_key_and_caches(env, monkeypatch):
+    c, tmp = env
+    h, pid, wid = setup(c)
+    wh = enroll(c, h, wid)
+    c.post(f"/api/projects/{pid}/assignments", headers=h, json={"worker_id": wid})
+    k = c.get(f"/api/w/zones?project_id={pid}", headers=wh).json()["map_key"]
+    assert c.get("/api/w/tiles/cad/17/111700/50400.png?k=wrong").status_code == 401
+    assert c.get(f"/api/w/tiles/cad/17/111700/50400.png?k={k}").status_code == 503  # 키 없음
+    c.put("/api/admin/vworld-key", headers=login(c), json={"key": "AB12CD34EF56", "domain": "http://localhost"})
+    from app import wmap
+    calls = []
+    png = b"\x89PNG\r\n\x1a\nfake"
+
+    def fake_get(url, headers=None):
+        calls.append(url)
+        assert "lp_pa_cbnd_bubun" in url and "key=AB12CD34EF56" in url
+        return png, "image/png"
+    monkeypatch.setattr(wmap, "_get", fake_get)
+    r = c.get(f"/api/w/tiles/cad/17/111700/50400.png?k={k}")
+    assert r.status_code == 200 and r.content == png
+    c.get(f"/api/w/tiles/cad/17/111700/50400.png?k={k}")
+    assert len(calls) == 1  # 두 번째는 NAS 보관분
+    assert c.get(f"/api/w/tiles/cad/12/3490/1575.png?k={k}").status_code == 404  # 너무 넓은 단계
+    c.post(f"/api/workers/{wid}/disconnect", headers=h)
+    assert c.get(f"/api/w/tiles/cad/17/111700/50400.png?k={k}").status_code == 401  # 연결 끊긴 폰
+
+
+def test_ri_cells(env, monkeypatch):
+    c, tmp = env
+    h, pid, wid = setup(c)
+    wh = enroll(c, h, wid)
+    c.put("/api/admin/vworld-key", headers=login(c), json={"key": "AB12CD34EF56", "domain": ""})
+    from app import wmap
+    calls = []
+
+    def fake_get(url, headers=None):
+        calls.append(url)
+        ring = [[127.30, 38.10], [127.32, 38.10], [127.32, 38.12], [127.30, 38.12], [127.30, 38.10]]
+        f = {"properties": {"li_cd": "4278025021", "li_kor_nm": "잠곡리", "full_nm": "강원특별자치도 철원군 근남면 잠곡리"},
+             "geometry": {"type": "MultiPolygon", "coordinates": [[ring]]}}
+        return json.dumps({"response": {"status": "OK", "page": {"total": "1"}, "result": {"featureCollection": {"features": [f]}}}}).encode(), "application/json"
+    monkeypatch.setattr(wmap, "_get", fake_get)
+    r = c.get("/api/w/ri?bbox=127.29,38.09,127.33,38.13", headers=wh).json()["features"]
+    assert len(r) == 1 and r[0]["name"] == "잠곡리" and r[0]["rings"][0][0] == [38.1, 127.3]
+    n = len(calls)
+    c.get("/api/w/ri?bbox=127.29,38.09,127.33,38.13", headers=wh)
+    assert len(calls) == n
+    assert c.get("/api/w/ri?bbox=126,37,128,39", headers=wh).status_code == 400  # 너무 넓음
+    assert c.get("/api/w/ri?bbox=127.29,38.09,127.33,38.13").status_code == 401

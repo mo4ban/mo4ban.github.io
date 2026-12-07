@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 근로자 지도: 구글 위성 + 지번·리 경계 + 내 작업구역. 이 화면이 보일 때만 지도·위치 표시가 움직임 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+
+    <org.osmdroid.views.MapView android:id="@+id/map"
+        android:layout_width="match_parent" android:layout_height="match_parent"/>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:background="#E6F7F9F5" android:paddingBottom="8dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="52dp"
+            android:orientation="horizontal" android:gravity="center_vertical">
+            <Button android:id="@+id/mBack" android:layout_width="52dp" android:layout_height="52dp"
+                android:background="@android:color/transparent" android:text="←" android:textSize="22sp"
+                android:textColor="@color/ink" android:contentDescription="돌아가기"/>
+            <TextView android:id="@+id/mTitle" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:textSize="17sp" android:textStyle="bold"
+                android:textColor="@color/ink" android:singleLine="true" android:ellipsize="end"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:paddingStart="12dp" android:paddingEnd="12dp">
+            <TextView android:id="@+id/mCad" style="@style/Chip" android:text="지번"/>
+            <TextView android:id="@+id/mRi" style="@style/Chip" android:layout_marginStart="8dp" android:text="리 경계"/>
+            <TextView android:id="@+id/mZone" style="@style/Chip" android:layout_marginStart="8dp" android:text="작업구역"/>
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView android:id="@+id/mNote" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start" android:layout_marginStart="12dp" android:layout_marginEnd="92dp"
+        android:layout_marginBottom="28dp" android:background="#B3141C18" android:textColor="#FFFFFF"
+        android:textSize="13sp" android:paddingStart="10dp" android:paddingEnd="10dp"
+        android:paddingTop="5dp" android:paddingBottom="5dp" android:visibility="gone"/>
+
+    <ImageButton android:id="@+id/mGps" android:layout_width="60dp" android:layout_height="60dp"
+        android:layout_gravity="bottom|end" android:layout_margin="20dp" android:elevation="6dp"
+        android:background="@drawable/btn_round" android:src="@drawable/ic_my_location"
+        android:contentDescription="현재 위치"/>
+</FrameLayout>

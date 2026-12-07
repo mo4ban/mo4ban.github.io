@@ -1117,11 +1117,18 @@ def site_gpx_export(day: str, workers: str, mode: str = "one", project_id: str =
     return Response(data, media_type=ctype, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fn)}"})
 
 
-@app.api_route("/api/site/{path:path}", methods=["GET", "POST", "PATCH", "DELETE"])
+@app.post("/api/site-mapkey")
+def site_mapkey():
+    """근로자 앱 지도: 이 PC 의 브이월드 키를 NAS 서버에 저장"""
+    from . import forest_server as fs
+    return _fs(fs.push_map_key)
+
+
+@app.api_route("/api/site/{path:path}", methods=["GET", "POST", "PATCH", "PUT", "DELETE"])
 async def site_proxy(path: str, request: Request):
     from . import forest_server as fs
     body = None
-    if request.method in ("POST", "PATCH"):
+    if request.method in ("POST", "PATCH", "PUT"):
         raw = await request.body()
         try:
             body = json.loads(raw or b"{}")

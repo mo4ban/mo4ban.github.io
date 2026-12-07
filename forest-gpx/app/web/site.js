@@ -184,13 +184,15 @@
     const t = today();
     const on = (r) => (!r.start_date || r.start_date <= t) && (!r.end_date || r.end_date >= t);
     $('#stAsg').innerHTML = '<h2 class="st-h">' + esc(p.name) + '</h2><p class="facts">배정된 근로자의 폰 앱에서 그 기간에 이 사업을 고를 수 있습니다. 기간을 비우면 계속.</p>' +
-      '<table class="st-tbl"><thead><tr><th>근로자</th><th>휴대폰</th><th>시작일</th><th>끝날</th><th>오늘</th><th></th></tr></thead><tbody>' +
+      '<p class="facts st-keyline" id="stKey" hidden></p>' +
+      '<table class="st-tbl"><thead><tr><th>근로자</th><th>휴대폰</th><th>시작일</th><th>끝날</th><th>오늘</th><th>작업구역</th><th></th></tr></thead><tbody>' +
       (rows.length ? rows.map((r) => '<tr data-a="' + r.id + '" data-w="' + r.worker_id + '"><td><b>' + esc(r.name) + '</b>' + (r.active ? '' : ' <span class="st-chip off">중지</span>') + '</td><td>' + esc(phone(r.phone)) + '</td>' +
         '<td><input type="date" class="st-d" data-k="start_date" value="' + esc(r.start_date) + '"></td><td><input type="date" class="st-d" data-k="end_date" value="' + esc(r.end_date) + '"></td>' +
         '<td>' + (on(r) ? '<span class="st-chip ok">작업 가능</span>' : '<span class="st-chip none">기간 밖</span>') + '</td>' +
+        '<td><button type="button" class="ghost st-zbtn" data-z="' + r.id + '" title="지도에서 이 사람이 일할 구역 고르기">' + ((r.zones || []).length ? '구역 ' + r.zones.length + '개' : '전체') + ' · 지정</button></td>' +
         '<td class="st-acts"><button class="ghost" data-del="' + r.id + '">빼기</button></td></tr>').join('')
-        : '<tr><td colspan="6" class="st-empty">아직 배정된 근로자가 없습니다</td></tr>') +
-      '</tbody></table>' +
+        : '<tr><td colspan="7" class="st-empty">아직 배정된 근로자가 없습니다</td></tr>') +
+      '</tbody></table><div id="stZone"></div>' +
       '<form class="st-addrow" id="stAF"><label class="st-f">근로자<select id="stAW" required><option value="">고르세요</option>' +
       free.map((w) => '<option value="' + w.id + '">' + esc(w.name) + ' (' + esc(phone(w.phone)) + ')</option>').join('') + '</select></label>' +
       '<label class="st-f">시작일<input type="date" id="stAS"></label><label class="st-f">끝날<input type="date" id="stAE"></label>' +
@@ -206,6 +208,77 @@
     $('#stAsg').querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
       try { await call('/api/site/assignments/' + b.dataset.del, json('DELETE')); await reloadWorkers(); renderAssign(); } catch (e) { onErr(e); }
     }));
+    $('#stAsg').querySelectorAll('[data-z]').forEach((b) => b.addEventListener('click', () => openZones(p, rows.find((r) => String(r.id) === b.dataset.z))));
+    keyLine();
+  }
+
+  // ---- 근로자 앱 지번·리 경계: NAS 서버에 브이월드 키가 있어야 함 (관리자만 확인 가능) ----
+  async function keyLine() {
+    const el = $('#stKey'); if (!el) return;
+    let st; try { st = await call('/api/site/admin/vworld-key'); } catch (e) { return; }  // 직원 계정·옛 서버면 숨김
+    if (!$('#stKey')) return;
+    el.hidden = false;
+    el.innerHTML = st.set ? '근로자 앱 지도: 지번·리 경계 쓸 수 있음 (NAS 에 브이월드 키 있음)'
+      : '근로자 앱 지도에 지번·리 경계를 보이려면 NAS 에 브이월드 키가 있어야 합니다. <button type="button" class="linkish" id="stKeyPush">이 PC 의 키를 NAS 에 저장</button>';
+    const b = $('#stKeyPush');
+    if (b) b.addEventListener('click', async () => {
+      b.disabled = true;
+      try { await fx().api('/api/site-mapkey', { method: 'POST' }); fx().toast('NAS 에 저장했습니다'); keyLine(); } catch (e) { b.disabled = false; fx().toast(e.message); }
+    });
+  }
+
+  // ---- 작업구역: 사업 경계(경계추출 GPX)의 구역을 눌러 고름 → 그 근로자 폰 지도에는 고른 구역만 ----
+  async function openZones(p, r) {
+    if (!r) return;
+    const box = $('#stZone');
+    const sel = new Set(r.zones || []);
+    box.innerHTML = '<div class="st-zone"><div class="st-zhead"><b>' + esc(r.name) + ' 님 작업구역</b>' +
+      '<span class="facts" id="stZN"></span><span class="st-btns"><button type="button" class="ghost" id="stZAll">모두 해제 (전체)</button>' +
+      '<button type="button" class="ghost" id="stZX">닫기</button><button type="button" class="primary narrow" id="stZS">저장</button></span></div>' +
+      '<div id="stZMap" class="st-zmap"></div></div>';
+    box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    $('#stZX').addEventListener('click', () => { box.innerHTML = ''; });
+    let S = {}; try { S = await fx().api('/api/settings'); } catch (e) { /* 무시 */ }
+    const m = L.map('stZMap', { zoomControl: false, zoomSnap: 0.25, maxZoom: 21, minZoom: 6 });
+    m.attributionControl.setPrefix(false);
+    L.control.zoom({ position: 'topright' }).addTo(m);
+    L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(m);
+    const ly = await fx().mapLayers(S);
+    const bn = Object.keys(ly.bases).find((n) => /위성/.test(n)) || Object.keys(ly.bases)[0];
+    if (ly.bases[bn]) ly.bases[bn].addTo(m);
+    if (S.has_key) L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?labels=1&v=3', { minZoom: 15, maxNativeZoom: 19, maxZoom: 21, zIndex: 6 }).addTo(m);
+    m.setView([37.9, 127.6], 9);
+    let tracks = [];
+    try { tracks = (await call('/api/biz/projects/' + encodeURIComponent(p.id) + '/boundary')).tracks || []; } catch (e) { fx().toast(e.message); }
+    const note = () => {
+      const n = tracks.filter((t) => sel.has(t.key)).length;
+      $('#stZN').textContent = !tracks.length ? '이 사업에 저장된 경계가 없습니다 — 경계추출 결과를 사업에 저장하면 고를 수 있습니다'
+        : n ? '구역 ' + tracks.length + '개 중 ' + n + '개 고름 — 폰 지도에는 고른 구역만 보입니다'
+          : '구역을 눌러 고르세요. 아무것도 안 고르면 경계 ' + tracks.length + '개가 모두 보입니다';
+    };
+    const G = L.featureGroup().addTo(m);
+    const style = (on) => (on ? { color: '#FFE14D', weight: 4, fillColor: '#FFE14D', fillOpacity: 0.3, dashArray: null }
+      : { color: '#FFFFFF', weight: 2, fillColor: '#FFFFFF', fillOpacity: 0.06, dashArray: '6 6' });
+    const shapes = [];
+    tracks.forEach((t) => {
+      const a = t.coords[0], z = t.coords[t.coords.length - 1];
+      const closed = t.coords.length > 3 && Math.abs(a[0] - z[0]) < 1e-6 && Math.abs(a[1] - z[1]) < 1e-6;
+      const sh = (closed ? L.polygon(t.coords, style(sel.has(t.key))) : L.polyline(t.coords, style(sel.has(t.key)))).addTo(G);
+      sh.bindTooltip(esc(t.name || t.key), { permanent: true, direction: 'center', className: 'st-ztip' });
+      sh.on('click', () => { if (sel.has(t.key)) sel.delete(t.key); else sel.add(t.key); sh.setStyle(style(sel.has(t.key))); note(); });
+      shapes.push([t, sh]);
+    });
+    const b = G.getBounds(); if (b.isValid()) m.fitBounds(b.pad(0.1));
+    note();
+    $('#stZAll').addEventListener('click', () => { sel.clear(); shapes.forEach(([t, sh]) => sh.setStyle(style(false))); note(); });
+    $('#stZS').addEventListener('click', async () => {
+      const keep = tracks.filter((t) => sel.has(t.key)).map((t) => t.key);
+      try {
+        await call('/api/site/assignments/' + r.id + '/zones', json('PUT', { zones: keep }));
+        fx().toast(r.name + ' 님 작업구역을 저장했습니다' + (keep.length ? ' (' + keep.length + '개)' : ' (전체)'));
+        drawAssign();
+      } catch (e) { onErr(e); }
+    });
   }
 
   // ========================= 동선 보기 =========================

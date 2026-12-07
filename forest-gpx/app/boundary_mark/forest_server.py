@@ -186,7 +186,7 @@ def boundary(pid: str) -> dict:
                 _bcache[key] = []
             if len(_bcache) > 200:
                 _bcache.pop(next(iter(_bcache)))
-        tracks += [dict(t, file=f["name"]) for t in _bcache[key]]
+        tracks += [dict(t, file=f["name"], key=f"{f['name']}#{i}") for i, t in enumerate(_bcache[key])]  # key 는 NAS 서버와 같음 (작업구역)
     return {"tracks": tracks}
 
 
@@ -197,6 +197,8 @@ _GPS_PATHS = [
     (r"workers/\d+/(code|disconnect)", {"POST"}),
     (r"projects/[\w-]{1,64}/assignments", {"GET", "POST"}),
     (r"assignments/\d+", {"DELETE"}),
+    (r"assignments/\d+/zones", {"PUT"}),          # 작업구역 (서버 0.4.0)
+    (r"admin/vworld-key", {"GET"}),               # NAS 에 브이월드 키가 있는지만 (키 값은 안 옴)
     (r"gps/(sessions|today)", {"GET"}),
     (r"gps/sessions/[\w-]{8,64}/points", {"GET"}),
     # 계정 (직원 계정 관리는 서버가 관리자만 허용)
@@ -217,7 +219,16 @@ def gps(method: str, path: str, params: dict | None = None, body=None):
     if not gps_allowed(method, path):
         raise ServerError(404, "현장관리에서 쓰지 않는 주소입니다")
     q = _q({k: v for k, v in (params or {}).items() if k in _GPS_QUERY})
-    return _call(method, "/api/" + path + q, body=body if method in ("POST", "PATCH") else None)
+    return _call(method, "/api/" + path + q, body=body if method in ("POST", "PATCH", "PUT") else None)
+
+
+def push_map_key() -> dict:
+    """이 PC 의 브이월드 키를 NAS 서버에 저장 (근로자 앱 지번·리 경계용). 키는 화면에 오가지 않음"""
+    from .vworld import load_key
+    key, domain = load_key()
+    if not key:
+        raise ServerError(400, "이 PC 에 브이월드 키가 없습니다. 설정에서 먼저 넣으세요")
+    return _call("PUT", "/api/admin/vworld-key", body={"key": key, "domain": domain or ""})
 
 
 def gps_gpx(params: dict) -> tuple[bytes, str]:
