@@ -165,7 +165,7 @@
 
   // ---------------- 지도 ----------------
   const BASES = {
-    sat: () => L.tileLayer('https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', { subdomains: '0123', maxNativeZoom: 21, maxZoom: 21, attribution: 'Google' }),
+    sat: () => L.tileLayer('https://mt{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', { subdomains: '0123', maxNativeZoom: 21, maxZoom: 21, attribution: 'Google' }),
     osm: () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxNativeZoom: 19, maxZoom: 21, attribution: '&copy; OpenStreetMap' }),
   };
   function renderMap() {
@@ -354,7 +354,7 @@
   }
   async function code(wid, fresh) {
     const w = S.workers.find((x) => x.id === wid) || {};
-    if (!fresh && w.devices && !confirm(w.name + ' 님은 이미 폰이 등록돼 있습니다. 새 폰용 등록코드를 만들까요? (지금 폰도 그대로 쓸 수 있습니다)')) return;
+    if (!fresh && w.devices && !confirm(w.name + ' 님은 이미 폰이 등록돼 있습니다. 새 폰용 등록코드를 만들까요?\n새 폰으로 등록하면 지금 폰은 연결이 끊깁니다 (지금 폰에 못 보낸 기록이 있으면 먼저 보내 주세요).')) return;
     let r; try { r = await api('/api/workers/' + wid + '/code', { method: 'POST' }); } catch (e) { toast(e.message); return; }
     const host = location.host;
     const until = new Date(r.expires_at * 1000);

@@ -107,6 +107,7 @@ def test_ri_cells(env, monkeypatch):
     c.get("/api/w/ri?bbox=127.29,38.09,127.33,38.13", headers=wh)
     assert len(calls) == n
     assert c.get("/api/w/ri?bbox=126,37,128,39", headers=wh).status_code == 400  # 너무 넓음
+    assert c.get("/api/w/ri?bbox=nan,38,inf,39", headers=wh).status_code == 400   # 500 대신 400
     assert c.get("/api/w/ri?bbox=127.29,38.09,127.33,38.13").status_code == 401
 
 

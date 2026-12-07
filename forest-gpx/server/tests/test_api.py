@@ -46,6 +46,9 @@ def test_staff_cannot_admin(env):
         "username": "lee", "display_name": "이", "password": "12345678"}).status_code == 400
     # 중지하면 바로 로그아웃
     uid = [u for u in c.get("/api/admin/users", headers=h).json() if u["username"] == "kim"][0]["id"]
+    # 비밀번호가 규칙에 안 맞으면 역할도 안 바뀜 (하나라도 틀리면 아무것도 저장 안 함)
+    assert c.patch(f"/api/admin/users/{uid}", headers=h, json={"role": "admin", "password": "1234"}).status_code == 400
+    assert [u for u in c.get("/api/admin/users", headers=h).json() if u["id"] == uid][0]["role"] == "staff"
     assert c.patch(f"/api/admin/users/{uid}", headers=h, json={"active": False}).status_code == 200
     assert c.get("/api/me", headers=s).status_code == 401
     me = c.get("/api/me", headers=h).json()["id"]

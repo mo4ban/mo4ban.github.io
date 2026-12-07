@@ -8,10 +8,12 @@ from conftest import login
 T0 = 1_796_000_000_000  # 2026-11 쯤 (UTC ms)
 
 
-def setup(c):
+def setup(c, assign=False):
     h = login(c)
     pid = c.post("/api/projects", headers=h, json={"name": "2026 숲가꾸기 (GPS 시험)", "year": 2026}).json()["id"]
     wid = c.post("/api/workers", headers=h, json={"name": "김산림", "phone": "010-1234-5678"}).json()["id"]
+    if assign:
+        assert c.post(f"/api/projects/{pid}/assignments", headers=h, json={"worker_id": wid}).status_code == 200
     return h, pid, wid
 
 
@@ -81,7 +83,7 @@ def test_enroll_lockout(env):
 
 def test_batches_ack_no_duplicates(env):
     c, _ = env
-    h, pid, wid = setup(c)
+    h, pid, wid = setup(c, assign=True)
     wh = enroll(c, h, wid)
     sid = str(uuid.uuid4())
     b1 = str(uuid.uuid4())
@@ -107,7 +109,7 @@ def test_batches_ack_no_duplicates(env):
 
 def test_offline_backlog_then_end_and_gpx(env):
     c, _ = env
-    h, pid, wid = setup(c)
+    h, pid, wid = setup(c, assign=True)
     wh = enroll(c, h, wid)
     sid = str(uuid.uuid4())
     # 비행기 모드 8시간 → 연결되면 밀린 묶음 16개(30분씩)를 순서 없이 보냄, 중간 10분 공백
@@ -142,3 +144,22 @@ def test_today(env):
     batch(c, wh, str(uuid.uuid4()), pts(10, 0, nowms - 60000), pid)
     t = c.get("/api/gps/today", headers=h).json()
     assert t[0]["worker"] == "김산림" and t[0]["recording"] and t[0]["last_t"] >= nowms - 60000
+
+
+def test_batch_project_only_if_assigned_and_bad_times_ok(env):
+    """배정 안 된 사업은 붙이지 않음(좌표는 받음), 이상한 시각 값·잘린 압축도 500 없이"""
+    import gzip
+    c, _ = env
+    h, pid, wid = setup(c, assign=False)
+    wh = enroll(c, h, wid)
+    sid = str(uuid.uuid4())
+    body = {"batch_uuid": str(uuid.uuid4()), "session": {"uuid": sid, "project_id": pid, "started_at": "x", "ended_at": "어제"},
+            "points": pts(3)}
+    r = c.post("/api/w/batch", headers=wh, json=body)
+    assert r.status_code == 200 and r.json()["stored"] == 3
+    day = time.strftime("%Y-%m-%d", time.gmtime(T0 / 1000 + 9 * 3600))
+    s = c.get("/api/gps/sessions", headers=h, params={"day": day}).json()[0]
+    assert s["project_id"] is None and s["ended_at"] is None and s["started_at"] == T0
+    cut = gzip.compress(json.dumps(body).encode())[:-10]
+    r = c.post("/api/w/batch", headers={**wh, "Content-Encoding": "gzip", "Content-Type": "application/json"}, content=cut)
+    assert r.status_code == 400

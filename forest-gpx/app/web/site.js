@@ -143,7 +143,7 @@
 
   async function issueCode(wid) {
     const w = ST.workers.find((x) => x.id === wid) || {};
-    if (w.devices && !confirm(w.name + ' 님은 이미 폰이 등록돼 있습니다. 새 폰용 등록코드를 만들까요? (지금 폰도 그대로 쓸 수 있습니다)')) return;
+    if (w.devices && !confirm(w.name + ' 님은 이미 폰이 등록돼 있습니다. 새 폰용 등록코드를 만들까요?\n새 폰으로 등록하면 지금 폰은 연결이 끊깁니다 (지금 폰에 못 보낸 기록이 있으면 먼저 보내 주세요).')) return;
     let r;
     try { r = await call('/api/site/workers/' + wid + '/code', json('POST')); } catch (e) { return onErr(e); }
     const host = (ST.conn.url || '').replace(/^https?:\/\//, '');

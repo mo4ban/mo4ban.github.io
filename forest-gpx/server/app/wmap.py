@@ -371,7 +371,7 @@ def _ri_cell(cx: int, cy: int) -> list[dict]:
         if resp.get("status") != "OK":
             err = resp.get("error") or {}
             raise HTTPException(502, f"브이월드 오류 {err.get('code', '')}: {err.get('text', '')}")
-        for f in resp["result"]["featureCollection"].get("features", []):
+        for f in ((resp.get("result") or {}).get("featureCollection") or {}).get("features") or []:
             out.append(_ri_feature(f))
         if page >= int((resp.get("page") or {}).get("total", 1)):
             break
@@ -409,6 +409,8 @@ def ri(bbox: str, w=Depends(worker_device)):
     try:
         west, south, east, north = (float(v) for v in bbox.split(","))
     except ValueError:
+        raise HTTPException(400, "bbox 는 서,남,동,북")
+    if not all(math.isfinite(v) for v in (west, south, east, north)) or west > east or south > north:
         raise HTTPException(400, "bbox 는 서,남,동,북")
     cxs = range(math.floor(west / RI_CELL), math.floor(east / RI_CELL) + 1)
     cys = range(math.floor(south / RI_CELL), math.floor(north / RI_CELL) + 1)

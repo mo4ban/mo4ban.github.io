@@ -1152,6 +1152,9 @@ async def site_proxy(path: str, request: Request):
     from . import forest_server as fs
     body = None
     if request.method in ("POST", "PATCH", "PUT"):
+        # 다른 웹사이트가 text/plain 으로 몰래 보내는 요청(사전 확인 없이 옴)을 막음: 이 화면은 늘 JSON 으로 보냄
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            raise HTTPException(415, "JSON 으로 보내야 합니다")
         raw = await request.body()
         try:
             body = json.loads(raw or b"{}")
@@ -1447,7 +1450,32 @@ class _NoStaleWeb:
         return await self.app(scope, receive, send2)
 
 
+# 이 프로그램 화면에서 온 요청만 받음 — 다른 웹사이트가 몰래 부르거나(Origin),
+# 자기 주소를 127.0.0.1 로 바꿔 응답을 읽는 것(DNS 리바인딩, Host)을 막는다
+_OK_HOSTS = re.compile(r"^(127\.0\.0\.1|localhost|t[1-4]\.localhost|testserver)(:\d+)?$", re.I)
+_OK_ORIGIN = re.compile(r"^https?://(127\.0\.0\.1|localhost|t[1-4]\.localhost)(:\d+)?$", re.I)
+
+
+class _OnlyThisApp:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            hs = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+            origin = hs.get("origin")
+            if not _OK_HOSTS.match(hs.get("host", "")) or (origin is not None and not _OK_ORIGIN.match(origin)):
+                if scope["type"] != "http":
+                    return
+                await send({"type": "http.response.start", "status": 403,
+                            "headers": [(b"content-type", b"text/plain; charset=utf-8")]})
+                await send({"type": "http.response.body", "body": "이 프로그램 화면에서만 쓸 수 있습니다".encode()})
+                return
+        return await self.app(scope, receive, send)
+
+
 app.add_middleware(_NoStaleWeb)
+app.add_middleware(_OnlyThisApp)
 app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
 
 

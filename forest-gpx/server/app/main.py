@@ -210,14 +210,15 @@ def patch_user(uid: int, body: UserPatch, admin=Depends(admin_user), d: Database
         raise HTTPException(400, "자기 계정은 중지하거나 관리자를 해제할 수 없습니다")
     if body.role is not None and body.role not in ("admin", "staff"):
         raise HTTPException(400, "역할은 admin 또는 staff")
+    if body.password is not None:  # 하나라도 틀리면 아무것도 바꾸지 않게 먼저 확인
+        err = auth.check_password_rules(body.password)
+        if err:
+            raise HTTPException(400, err)
     if body.display_name is not None:
         d.x("UPDATE users SET display_name=? WHERE id=?", (body.display_name.strip(), uid))
     if body.role is not None:
         d.x("UPDATE users SET role=? WHERE id=?", (body.role, uid))
     if body.password is not None:
-        err = auth.check_password_rules(body.password)
-        if err:
-            raise HTTPException(400, err)
         d.x("UPDATE users SET pw_hash=? WHERE id=?", (auth.hash_password(body.password), uid))
         auth.revoke_user_tokens(d, uid)
     if body.active is not None:

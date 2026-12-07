@@ -261,12 +261,23 @@ def worker_me(w=Depends(worker_device), d: Database = Depends(get_db)):
 
 
 async def _json_body(request: Request) -> dict:
-    raw = await request.body()
+    # 받는 중에 크기를 셈 (다 받은 뒤에 세면 아주 큰 본문이 NAS 메모리를 다 씀)
+    try:
+        if int(request.headers.get("content-length") or 0) > MAX_BODY:
+            raise HTTPException(413, "묶음이 너무 큽니다")
+    except ValueError:
+        raise HTTPException(400, "본문 크기가 잘못됐습니다")
+    buf = bytearray()
+    async for chunk in request.stream():
+        buf += chunk
+        if len(buf) > MAX_BODY:
+            raise HTTPException(413, "묶음이 너무 큽니다")
+    raw = bytes(buf)
     if request.headers.get("content-encoding", "").lower() == "gzip":
         try:
             dec = gzip.GzipFile(fileobj=__import__("io").BytesIO(raw))
             raw = dec.read(MAX_BODY + 1)
-        except OSError:
+        except (OSError, EOFError):  # 깨지거나 중간에 잘린 압축
             raise HTTPException(400, "압축을 풀 수 없습니다")
     if len(raw) > MAX_BODY:
         raise HTTPException(413, "묶음이 너무 큽니다")
@@ -286,6 +297,12 @@ def _f(v, lo=None, hi=None):
     if v != v or (lo is not None and v < lo) or (hi is not None and v > hi):
         return None
     return v
+
+
+def _ms(v) -> int | None:
+    """폰 시각(밀리초). 숫자가 아니거나 말이 안 되면 None"""
+    f = _f(v, 1_500_000_000_000, now() * 1000 + 86400_000)
+    return int(f) if f is not None else None
 
 
 @router.post("/api/w/batch")
@@ -311,8 +328,9 @@ async def upload_batch(request: Request, w=Depends(worker_device), d: Database =
     if sess and sess["worker_id"] != w["id"]:
         raise HTTPException(403, "다른 근로자의 기록입니다")
     pid = s.get("project_id") or None
-    if pid and not d.one("SELECT id FROM projects WHERE id=?", (pid,)):
-        pid = None  # 사업이 지워졌어도 좌표는 받음
+    # 이 근로자에게 배정된 사업에만 붙임 (아니면 사업 없음으로 받음 — 좌표는 버리지 않음)
+    if pid and not d.one("SELECT 1 FROM assignments WHERE worker_id=? AND project_id=?", (w["id"], str(pid))):
+        pid = None
     rows, bad = [], 0
     for p in pts:
         try:
@@ -326,8 +344,9 @@ async def upload_batch(request: Request, w=Depends(worker_device), d: Database =
             continue
         rows.append((sid, seq, t, lat, lon, _f(p.get("acc"), 0, 100000), _f(p.get("alt"), -1000, 10000),
                      _f(p.get("spd"), 0, 1000), _f(p.get("brg"), 0, 360), str(p.get("prov") or "")[:12]))
-    started = int(s.get("started_at") or (min((r[2] for r in rows), default=int(now() * 1000))))
-    ended = s.get("ended_at")
+    first = min((r[2] for r in rows), default=int(now() * 1000))
+    started = _ms(s.get("started_at")) or first   # 이상한 값이 와도 오류로 묶음을 막지 않게 (폰은 ACK 를 못 받으면 계속 다시 보냄)
+    ended = _ms(s.get("ended_at"))
     with d.tx():
         if not sess:
             d.x("INSERT INTO gps_sessions(uuid,worker_id,device_id,project_id,started_at,app_version) VALUES(?,?,?,?,?,?)",
@@ -342,7 +361,7 @@ async def upload_batch(request: Request, w=Depends(worker_device), d: Database =
             "project_id=COALESCE(project_id, ?) WHERE uuid=?", (sid, sid, sid, sid, now(), pid, sid))
         if ended:
             d.x("UPDATE gps_sessions SET ended_at=?, end_reason=? WHERE uuid=?",
-                (int(ended), str(s.get("end_reason") or "")[:40], sid))
+                (ended, str(s.get("end_reason") or "")[:40], sid))
         seqs = [r[1] for r in rows]
         d.x("INSERT INTO gps_batches(batch_uuid,session_uuid,first_seq,last_seq,count,received_at) VALUES(?,?,?,?,?,?)",
             (bid, sid, min(seqs) if seqs else None, max(seqs) if seqs else None, len(rows), now()))
