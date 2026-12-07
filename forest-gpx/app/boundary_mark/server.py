@@ -413,12 +413,22 @@ def forestfn_status():
 @app.get("/api/fgis/tile/{kind}/{z}/{x}/{y}")
 def fgis_tile(kind: str, z: int, x: int, y: int):
     """필지정보통합조회 지도에 겹치는 산림청 지도 (산림기능구분도·나무지도)"""
-    from .fgis import FgisError, overlay_tile
+    from .fgis import FgisError, overlay_tile_ex
     try:
-        data = overlay_tile(kind, z, x, y)
+        data, complete = overlay_tile_ex(kind, z, x, y)
     except FgisError as e:
-        raise HTTPException(502, str(e))
-    return Response(data, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+        raise HTTPException(503, str(e))  # 보관하지 않음 → 다시 보면 또 받아 봄
+    # 일부만 받은 그림은 보관하지 않음 (빈 칸이 하루 동안 남던 문제)
+    return Response(data, media_type="image/png", headers={"Cache-Control": "max-age=86400" if complete else "no-store"})
+
+
+@app.get("/api/fgis/legend/{kind}")
+def fgis_legend(kind: str):
+    from .fgis import FgisError, legend
+    try:
+        return legend(kind)
+    except FgisError as e:
+        return {"items": [], "src": str(e)}
 
 
 @app.post("/api/forestfn/fgis-test")

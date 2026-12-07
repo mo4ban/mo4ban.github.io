@@ -53,17 +53,36 @@
     $('#pcCont').addEventListener('click', () => { ST.cmap = !ST.cmap; try { localStorage.setItem('fx.pcContourMap', ST.cmap ? '1' : ''); } catch (e) { /* 무시 */ } $('#pcCont').classList.toggle('on', ST.cmap); drawContours(); });
     m.on('moveend', drawContours);
     // 산림청 지도(산림기능구분도·나무지도) 겹쳐 보기 — 11단계부터, 반투명
-    const FN_LEG = [['수원함양', '#0040FF'], ['산지재해방지', '#FF4DC4'], ['자연환경보전', '#F22F00'], ['목재생산', '#5FF500'], ['산림휴양', '#FFDD00'], ['생활환경보전', '#26FFFF']];
     const ov = {};
-    const ovNote = () => {
-      const n = $('#pcFNote'); const parts = [];
-      if (savedOv.fn && ov.fn) parts.push('<span class="pcleg">' + FN_LEG.map(([t, c]) => '<span><i style="background:' + c + '"></i>' + t + '</span>').join('') + '</span>');
-      if ((savedOv.fn || savedOv.stand) && m.getZoom() < 11) parts.push('지도를 더 확대하면 보입니다');
-      n.innerHTML = parts.join(' ');
+    // 오른쪽 범례 상자 (켠 산림청 지도마다)
+    const LEG = {}; const legBox = L.control({ position: 'topright' });
+    legBox.onAdd = () => { const d = L.DomUtil.create('div', 'pclegbox'); L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d); return d; };
+    legBox.addTo(m);
+    const TITLE = { fn: '산림기능', stand: '나무지도' };
+    const drawLeg = () => {
+      const box = legBox.getContainer(); const out = [];
+      ['fn', 'stand'].forEach((k) => {
+        if (!savedOv[k]) return;
+        const lg = LEG[k];
+        out.push('<div class="pclg"><b>' + TITLE[k] + '</b>' + (!lg ? '<p>범례 불러오는 중</p>'
+          : lg.items.length ? lg.items.map(([t, c]) => '<span><i style="background:' + esc(c) + '"></i>' + esc(t) + '</span>').join('')
+            : '<p>범례를 받지 못했습니다' + (lg.src ? '<br><small>' + esc(lg.src) + '</small>' : '') + '</p>') + '</div>');
+      });
+      if ((savedOv.fn || savedOv.stand) && m.getZoom() < 11) out.push('<p class="pclgz">지도를 더 확대하면 보입니다</p>');
+      box.innerHTML = out.join('');
+      box.style.display = out.length ? '' : 'none';
     };
+    const loadLeg = (k) => {
+      if (LEG[k] || LEG[k + '_ing']) return;
+      LEG[k + '_ing'] = true;
+      fx().api('/api/fgis/legend/' + k).then((r) => { LEG[k] = r; }).catch((e) => { LEG[k] = { items: [], src: e.message }; })
+        .finally(() => { LEG[k + '_ing'] = false; if (!LEG[k].items.length) setTimeout(() => { delete LEG[k]; }, 60000); drawLeg(); });
+    };
+    const ovNote = () => { $('#pcFNote').innerHTML = ''; drawLeg(); };
     const setOv = (kind, on) => {
-      if (on && !ov[kind]) ov[kind] = L.tileLayer('/api/fgis/tile/' + kind + '/{z}/{x}/{y}?v=1', { minZoom: 11, maxNativeZoom: 18, maxZoom: 21, opacity: kind === 'fn' ? 0.5 : 0.6, zIndex: 4, updateWhenIdle: true, updateWhenZooming: false, attribution: '산림청' });
+      if (on && !ov[kind]) ov[kind] = L.tileLayer('/api/fgis/tile/' + kind + '/{z}/{x}/{y}?v=1', { minZoom: 11, maxNativeZoom: 18, maxZoom: 21, opacity: kind === 'fn' ? 0.5 : 0.6, zIndex: 4, updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 4, attribution: '산림청' });
       if (ov[kind]) { if (on) ov[kind].addTo(m); else m.removeLayer(ov[kind]); }
+      if (on) loadLeg(kind);
       ovNote();
     };
     [['fn', '#pcFn', 'fx.pcFn'], ['stand', '#pcSt', 'fx.pcSt']].forEach(([kind, id, key]) => {

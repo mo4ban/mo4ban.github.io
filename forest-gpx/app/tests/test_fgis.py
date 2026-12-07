@@ -107,3 +107,46 @@ def test_test_report():
     fetch, _ = fake_server(1e9)
     rep = G.test(fetch=fetch)
     assert rep["steps"][0].startswith("산림기능 지도 그림: 받음") and "TB_FGDI_FS_IM5000" in rep["steps"][1]
+
+
+def test_partial_tile_not_marked_complete():
+    """산림청 타일 하나가 끝내 안 오면 일부만 그린 그림 + 다 받지 못함 표시 (화면이 보관하지 않게)"""
+    fetch, calls = fake_server(14147000.0)
+    n = {"bad": 0}
+
+    def flaky(url):
+        if "/tileImage.png?" in url and "x=" in url and n["bad"] < 2:
+            n["bad"] += 1
+            raise G.FgisError("산림청 지도 서버 응답 500")
+        return fetch(url)
+    z = 16
+    tx, _ = web_tile(z, 14147000.0)
+    ty = int((G.WORLD - 4600000) / (256 * G.MERC0 / 2 ** z))
+    _, ok = G.overlay_tile_ex("fn", z, tx, ty, flaky)
+    assert ok is False
+    _, ok = G.overlay_tile_ex("fn", z, tx + 5, ty, flaky)
+    assert ok is True  # 이제는 다 받음
+    G._state.clear()
+    with pytest.raises(G.FgisError):  # 지도 정보부터 안 되면 오류 (서버는 503 → 보관 안 함)
+        G.overlay_tile_ex("fn", z, tx, ty, fake_server(0, fail=True)[0], strict=False)
+
+
+def test_stand_legend_from_site_file():
+    import base64
+    im = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    for x in range(2, 14):
+        for y in range(2, 14):
+            im.putpixel((x, y), (34, 139, 34, 255))
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    fetch, _ = fake_server(0)
+
+    def f(url):
+        if "/legend.json" in url:
+            return json.dumps({"layerLegends": [{"legends": [{"label": "소나무", "imageData": base64.b64encode(buf.getvalue()).decode()}]}]}).encode()
+        return fetch(url)
+    assert G.legend("stand", f)["items"] == [["소나무", "#228B22"]]
+    G._state.clear()
+    lg = G.legend("stand", fetch)  # 범례 파일이 막혀 있으면 빈 목록 + 까닭
+    assert lg["items"] == [] and "범례를 받지 못함" in lg["src"]
+    assert len(G.legend("fn")["items"]) == 6

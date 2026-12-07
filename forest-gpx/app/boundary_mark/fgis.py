@@ -40,7 +40,7 @@ class FgisError(RuntimeError):
     pass
 
 
-def _http(url: str, timeout: float = 10, fetch=None) -> bytes:
+def _http(url: str, timeout: float = 20, fetch=None) -> bytes:
     if fetch:
         return fetch(url)
     req = urllib.request.Request(url, headers=HEAD)
@@ -135,22 +135,39 @@ def _empty() -> bytes:
 
 def overlay_tile(kind: str, z: int, x: int, y: int, fetch=None, strict: bool = False) -> bytes:
     """웹 지도 타일(z/x/y, EPSG:3857) 자리의 산림청 지도 그림 PNG (투명 배경). 안 되면 빈 그림 (strict 면 오류)."""
+    try:
+        return overlay_tile_ex(kind, z, x, y, fetch, strict)[0]
+    except FgisError:
+        if strict or kind not in ("fn", "stand"):
+            raise
+        return _empty()
+
+
+def _tile_retry(tx: int, ty: int, z: int, fetch, base: str):
+    try:
+        return _tile(tx, ty, z, 3857, fetch, base)
+    except FgisError:
+        return _tile(tx, ty, z, 3857, fetch, base)  # 산림청 서버가 바쁠 때 한 번 더
+
+
+def overlay_tile_ex(kind: str, z: int, x: int, y: int, fetch=None, strict: bool = False) -> tuple[bytes, bool]:
+    """(PNG, 다 받았는지). 일부만 받았으면 False → 화면이 보관하지 않고 다음에 다시 받게 (빈 칸이 계속 남지 않게)."""
+    from concurrent.futures import ThreadPoolExecutor
+
     from PIL import Image
     if kind not in ("fn", "stand"):
         raise FgisError("모르는 지도입니다: " + kind)
     if z < OVERLAY_MIN_Z:
-        return _empty()
+        return _empty(), True
     if fetch is None and not strict and time.time() < _state.get("fail_until", 0):
-        return _empty()
+        raise FgisError("산림청 지도 서버에 연결하지 못해 잠시 쉽니다")
     try:
         base = BASE if kind == "fn" else stand_base(fetch)
         left, top = bounds(base, fetch)
     except FgisError:
-        if strict:
-            raise
-        if fetch is None:
+        if fetch is None and not strict:
             _state["fail_until"] = time.time() + BACKOFF
-        return _empty()
+        raise
     res = MERC0 / 2 ** z
     ts = TILE * res
     x0, y1 = -WORLD + x * ts, WORLD - y * ts   # 웹 타일 왼쪽 위 (지도 좌표)
@@ -161,21 +178,88 @@ def overlay_tile(kind: str, z: int, x: int, y: int, fetch=None, strict: bool = F
         tx0, ox = tx0 + 1, 0
     if oy == TILE:
         ty0, oy = ty0 + 1, 0
+    need = [(i, j) for i in (0, 1) for j in (0, 1) if not ((i and ox == 0) or (j and oy == 0))]
     big = Image.new("RGBA", (TILE * 2, TILE * 2))
     err = None
-    for i in (0, 1):
-        for j in (0, 1):
-            if (i and ox == 0) or (j and oy == 0):
-                continue
-            try:
-                big.paste(_tile(tx0 + i, ty0 + j, z, 3857, fetch, base), (i * TILE, j * TILE))
-            except FgisError as e:
-                err = e
+    with ThreadPoolExecutor(max_workers=len(need)) as ex:  # 걸친 산림청 타일을 한꺼번에
+        futs = {ij: ex.submit(_tile_retry, tx0 + ij[0], ty0 + ij[1], z, fetch, base) for ij in need}
+    for (i, j), f in futs.items():
+        try:
+            big.paste(f.result(), (i * TILE, j * TILE))
+        except FgisError as e:
+            err = e
     if err and strict:
         raise err
     buf = io.BytesIO()
     big.crop((ox, oy, ox + TILE, oy + TILE)).save(buf, "PNG")
-    return buf.getvalue()
+    return buf.getvalue(), err is None
+
+
+# ---------- 범례 ----------
+# 산림기능구분도: 산림청 지도 화면 범례 (범례 파일이 막혀 있어 화면에서 옮김, 2024-03-27 갱신)
+FN_LEGEND = [("수원함양", "#0040FF"), ("산지재해방지", "#FF4DC4"), ("자연환경보전", "#F22F00"),
+             ("목재생산", "#5FF500"), ("산림휴양", "#FFDD00"), ("생활환경보전", "#26FFFF")]
+
+
+def _icon_color(b64: str) -> str | None:
+    """범례 그림(작은 네모)에서 가장 많은 색 (투명·검은 테두리 빼고)"""
+    import base64
+
+    from PIL import Image
+    try:
+        im = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGBA")
+    except Exception:
+        return None
+    cnt: dict = {}
+    for r, g, b, a in im.getdata():
+        if a >= 128 and max(r, g, b) >= 40:
+            cnt[(r, g, b)] = cnt.get((r, g, b), 0) + 1
+    if not cnt:
+        return None
+    r, g, b = max(cnt, key=cnt.get)
+    return f"#{r:02X}{g:02X}{b:02X}"
+
+
+def _walk_legend(node, out: list):
+    """legend.json 어디에 있든 (이름, 색)"""
+    if isinstance(node, list):
+        for v in node:
+            _walk_legend(v, out)
+        return
+    if not isinstance(node, dict):
+        return
+    label = node.get("label") or node.get("caption") or node.get("unique")
+    if isinstance(label, str) and label.strip() and isinstance(node.get("imageData"), str):
+        col = _icon_color(node["imageData"])
+        if col and label.strip() not in [n for n, _ in out]:
+            out.append((label.strip(), col))
+    for v in node.values():
+        if isinstance(v, (list, dict)):
+            _walk_legend(v, out)
+
+
+def legend(kind: str, fetch=None) -> dict:
+    """{items:[[이름, 색]], src} — 나무지도는 산림청 지도 범례 파일에서 (막혀 있으면 빈 목록)"""
+    if kind == "fn":
+        return {"items": [list(x) for x in FN_LEGEND], "src": "산림청 지도 화면 범례 (2024-03-27 갱신)"}
+    if kind != "stand":
+        raise FgisError("모르는 지도입니다: " + kind)
+    if "stand_legend" in _state:
+        return _state["stand_legend"]
+    base = stand_base(fetch)
+    out: list = []
+    errs = []
+    for path in ("/legend.json", "/legend.json?bbox="):
+        try:
+            _walk_legend(_json(_http(base + path, fetch=fetch)), out)
+        except FgisError as e:
+            errs.append(str(e))
+        if out:
+            break
+    got = {"items": [list(x) for x in out], "src": "산림청 나무지도 범례" if out else "범례를 받지 못함: " + " / ".join(errs)[:200]}
+    if out:
+        _state["stand_legend"] = got
+    return got
 
 
 def test(lon: float = 127.33, lat: float = 38.16, fetch=None) -> dict:
@@ -203,6 +287,11 @@ def test(lon: float = 127.33, lat: float = 38.16, fetch=None) -> dict:
             rep["steps"].append(f"{name}: 받음 ({where}, 색 있는 화소 {n}개)")
         except Exception as e:
             rep["steps"].append(f"{name}: 안 됨 ({e})")
+    try:
+        lg = legend("stand", fetch)
+        rep["steps"].append(f"나무지도 범례: {len(lg['items'])}개" if lg["items"] else "나무지도 범례: " + lg["src"])
+    except Exception as e:
+        rep["steps"].append(f"나무지도 범례: 안 됨 ({e})")
     if fetch is None:  # 산림청 화면의 정보조회(features.do) — 필지 팝업의 산림기능·나무지도 값
         from . import fgis_info
         fx, fy = transformer(4326, fgis_info.EPSG).transform(lon, lat)

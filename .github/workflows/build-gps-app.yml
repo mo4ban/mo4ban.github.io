@@ -23,6 +23,8 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"  # 기본값의 옛 'tools' 패키지가 없어져 실패함
       - name: 테스트
         run: ./gradlew --no-daemon testDebugUnitTest lintDebug
       - name: 출시 서명 키 (비밀값이 있을 때만)
