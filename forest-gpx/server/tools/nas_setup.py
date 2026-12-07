@@ -446,17 +446,20 @@ def step_cert(nas: Nas, entry: dict, dry: bool):
     (ok if r.get("success") else warn)("인증서 지정 " + ("완료" if r.get("success") else f"실패: {r}"))
 
 
-def step_acl(nas: Nas, docker: str, share: str, dry: bool):
-    script = ACL_SCRIPT.format(docker=docker, share=share)
-    lst = nas.api("SYNO.Core.TaskScheduler", "list", 3, offset=0, limit=500, sort_by="name", sort_direction="ASC")
-    tasks = (lst.get("data") or {}).get("tasks", []) if lst.get("success") else []
-    if any(t.get("name") == TASK_NAME for t in tasks):
-        return ok(f"작업 스케줄러 '{TASK_NAME}' 있음")
-    if nas.run("test -x /usr/local/etc/rc.d/forest-acl.sh && echo y || true").strip() == "y":
-        return ok("권한 이어받기: 부팅 스크립트(rc.d)로 돌고 있음")
-    if dry:
-        return warn(f"권한 이어받기 작업 없음 → 만들 예정 (5분마다, root)")
-    # 준공사진 작업을 본떠 만들기 (DSM 버전에 맞는 모양)
+def strip_key(obj, key: str) -> bool:
+    """중첩된 dict 에서 key 를 모두 뺌. 뺀 게 있으면 True"""
+    hit = False
+    if isinstance(obj, dict):
+        if key in obj:
+            obj.pop(key)
+            hit = True
+        for v in obj.values():
+            hit = strip_key(v, key) or hit
+    return hit
+
+
+def create_task(nas: Nas, tasks: list, script: str) -> bool:
+    """준공사진 권한 작업을 본떠 작업 스케줄러에 만들기. DSM 이 '<칸> not supported' 로 거부하면 그 칸을 빼고 다시"""
     tpl = None
     for t in tasks:
         if t.get("owner") == "root" and t.get("type") in ("script", "user_script"):
@@ -465,19 +468,44 @@ def step_acl(nas: Nas, docker: str, share: str, dry: bool):
             if g.get("success") and ("docker/junkong" in sc or "acl_queue" in sc):
                 tpl = g["data"]
                 break
-    if tpl:
-        body = {k: v for k, v in tpl.items() if k not in ("id", "next_trigger_time", "action", "can_edit", "can_delete", "can_run")}
+    if not tpl:
+        warn("본뜰 준공사진 권한 작업을 찾지 못함")
+        return False
+    skip = ("id", "next_trigger_time", "action", "can_edit", "can_delete", "can_run", "real_owner", "last_work_time")
+    r = {}
+    for api, ver in (("SYNO.Core.TaskScheduler.Root", 4), ("SYNO.Core.TaskScheduler", 4), ("SYNO.Core.TaskScheduler", 3)):
+        body = {k: copy.deepcopy(v) for k, v in tpl.items() if k not in skip}
         body["name"] = TASK_NAME
-        ex = dict(body.get("extra") or {})
-        ex["script"] = script
-        body["extra"] = ex
-        for api, ver in (("SYNO.Core.TaskScheduler.Root", 4), ("SYNO.Core.TaskScheduler", 4), ("SYNO.Core.TaskScheduler", 3)):
+        body["extra"] = dict(body.get("extra") or {}, script=script)
+        for _ in range(8):
             r = nas.api(api, "create", ver, **body)
             if r.get("success"):
-                return ok(f"작업 스케줄러 '{TASK_NAME}' 만듦 (준공사진 작업 본뜸, 5분마다)")
-        warn(f"작업 스케줄러로 만들지 못함 ({r}) → 부팅 스크립트로 대신")
-    else:
-        warn("본뜰 준공사진 권한 작업을 찾지 못함 → 부팅 스크립트로 대신")
+                return True
+            m = re.search(r"([A-Za-z_]+) not supported", json.dumps(r))
+            if not (m and strip_key(body, m.group(1))):
+                break
+    warn(f"작업 스케줄러로 만들지 못함 ({r})")
+    return False
+
+
+def step_acl(nas: Nas, docker: str, share: str, dry: bool):
+    script = ACL_SCRIPT.format(docker=docker, share=share)
+    lst = nas.api("SYNO.Core.TaskScheduler", "list", 3, offset=0, limit=500, sort_by="name", sort_direction="ASC")
+    tasks = (lst.get("data") or {}).get("tasks", []) if lst.get("success") else []
+    if any(t.get("name") == TASK_NAME for t in tasks):
+        return ok(f"작업 스케줄러 '{TASK_NAME}' 있음")
+    has_rc = nas.run("test -x /usr/local/etc/rc.d/forest-acl.sh && echo y || true").strip() == "y"
+    if dry:
+        return (ok if has_rc else warn)("권한 이어받기: " + ("부팅 스크립트로 돌고 있음 → 작업 스케줄러로 옮겨 볼 예정" if has_rc
+                                                        else "없음 → 만들 예정 (5분마다, root)"))
+    if create_task(nas, tasks, script):
+        if has_rc:  # 예전에 부팅 스크립트로 들어간 것은 정리 (작업 스케줄러가 대신함)
+            nas.run("/usr/local/etc/rc.d/forest-acl.sh stop; rm -f /usr/local/etc/rc.d/forest-acl.sh", check=False)
+            ok("부팅 스크립트는 멈추고 지움 (작업 스케줄러로 옮김)")
+        return ok(f"작업 스케줄러 '{TASK_NAME}' 만듦 (5분마다, root — DSM 작업 스케줄러 화면에 보임)")
+    if has_rc:
+        return ok("권한 이어받기: 부팅 스크립트로 돌고 있음 (작업 스케줄러에는 못 넣음)")
+    warn("→ 부팅 스크립트로 대신")
     # 대신: /usr/local/etc/rc.d (NAS 를 켤 때 자동 시작, 5분마다 반복)
     acl = f"{docker}/forest/state/acl_fix.sh"
     rc = ("#!/bin/sh\n# 산림사업 서버 권한 이어받기 (5분마다)\ncase \"$1\" in\n  start)\n"

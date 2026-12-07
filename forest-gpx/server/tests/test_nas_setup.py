@@ -189,3 +189,29 @@ def test_upnp_soap_against_fake_router():
     assert maps == {"5444": "192.168.0.10"}
     assert ns.mapping(url, st, 5444)["NewInternalClient"] == "192.168.0.10"
     srv.shutdown()
+
+
+def test_acl_task_retries_without_unsupported_field_and_moves_off_rcd():
+    """실제 NAS 에서 나온 거부: 'monthly_week not supported' → 그 칸을 빼고 다시 만들고, 부팅 스크립트는 정리"""
+    nas = FakeNas()
+    base_api, base_run = nas.api, nas.run
+
+    def api(a, method, version, **kw):
+        if method == "get":
+            return {"success": True, "data": {"id": 7, "name": "준공사진 권한", "owner": "root", "type": "script", "enable": True,
+                                              "schedule": {"repeat_min": 5, "monthly_week": []},
+                                              "extra": {"script": "Q=/volume1/docker/junkong/state/acl_queue.txt"}}}
+        if method == "create" and "monthly_week" in json.dumps(kw):
+            nas.cmds.append("REJECT monthly_week")
+            return {"success": False, "error": {"code": 4800, "errors": "monthly_week not supported"}}
+        return base_api(a, method, version, **kw)
+
+    def run(cmd, **k):
+        if "rc.d/forest-acl.sh && echo y" in cmd:
+            return "y"
+        return base_run(cmd, **k)
+    nas.api, nas.run = api, run
+    ns.step_acl(nas, "/volume1/docker", "/volume1/산림사업", dry=False)
+    assert "REJECT monthly_week" in nas.cmds
+    assert any(t["name"] == ns.TASK_NAME for t in nas.tasks)
+    assert any("rm -f /usr/local/etc/rc.d/forest-acl.sh" in c for c in nas.cmds)
