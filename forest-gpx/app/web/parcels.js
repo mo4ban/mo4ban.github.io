@@ -11,6 +11,7 @@
   let savedC = 5; try { const v = localStorage.getItem('fx.pcContour2'); if (v != null) savedC = +v; } catch (e) { /* 무시 */ }
   let savedCm = false; try { savedCm = !!localStorage.getItem('fx.pcContourMap'); } catch (e) { /* 무시 */ }
   let savedRi = false; try { savedRi = !!localStorage.getItem('fx.pcRi'); } catch (e) { /* 무시 */ }
+  const savedOv = { fn: false, stand: false }; try { savedOv.fn = !!localStorage.getItem('fx.pcFn'); savedOv.stand = !!localStorage.getItem('fx.pcSt'); } catch (e) { /* 무시 */ }
   let savedFold = false; try { savedFold = !!localStorage.getItem('fx.pcFold'); } catch (e) { /* 무시 */ }
   const ST = { fold: savedFold, radius: RADII.includes(savedR) ? savedR : 100, map: null, bases: {}, base: null, hyb: null, sel: new Map(), cur: null, contour: CONTOURS.includes(savedC) ? savedC : 5, cmap: savedCm, cline: null, cseq: 0, rows: [{ q: '', st: '' }], shape: null, ri: savedRi };
   const SEL_STYLE = { color: '#F2C230', weight: 3.5, fillColor: '#F2C230', fillOpacity: 0.22 };
@@ -51,6 +52,26 @@
     $('#pcCont').classList.toggle('on', ST.cmap);
     $('#pcCont').addEventListener('click', () => { ST.cmap = !ST.cmap; try { localStorage.setItem('fx.pcContourMap', ST.cmap ? '1' : ''); } catch (e) { /* 무시 */ } $('#pcCont').classList.toggle('on', ST.cmap); drawContours(); });
     m.on('moveend', drawContours);
+    // 산림청 지도(산림기능구분도·나무지도) 겹쳐 보기 — 11단계부터, 반투명
+    const FN_LEG = [['수원함양', '#0040FF'], ['산지재해방지', '#FF4DC4'], ['자연환경보전', '#F22F00'], ['목재생산', '#5FF500'], ['산림휴양', '#FFDD00'], ['생활환경보전', '#26FFFF']];
+    const ov = {};
+    const ovNote = () => {
+      const n = $('#pcFNote'); const parts = [];
+      if (savedOv.fn && ov.fn) parts.push('<span class="pcleg">' + FN_LEG.map(([t, c]) => '<span><i style="background:' + c + '"></i>' + t + '</span>').join('') + '</span>');
+      if ((savedOv.fn || savedOv.stand) && m.getZoom() < 11) parts.push('지도를 더 확대하면 보입니다');
+      n.innerHTML = parts.join(' ');
+    };
+    const setOv = (kind, on) => {
+      if (on && !ov[kind]) ov[kind] = L.tileLayer('/api/fgis/tile/' + kind + '/{z}/{x}/{y}?v=1', { minZoom: 11, maxNativeZoom: 18, maxZoom: 21, opacity: kind === 'fn' ? 0.5 : 0.6, zIndex: 4, updateWhenIdle: true, updateWhenZooming: false, attribution: '산림청' });
+      if (ov[kind]) { if (on) ov[kind].addTo(m); else m.removeLayer(ov[kind]); }
+      ovNote();
+    };
+    [['fn', '#pcFn', 'fx.pcFn'], ['stand', '#pcSt', 'fx.pcSt']].forEach(([kind, id, key]) => {
+      $(id).classList.toggle('on', savedOv[kind]);
+      $(id).addEventListener('click', () => { savedOv[kind] = !savedOv[kind]; try { localStorage.setItem(key, savedOv[kind] ? '1' : ''); } catch (e) { /* 무시 */ } $(id).classList.toggle('on', savedOv[kind]); setOv(kind, savedOv[kind]); });
+      setOv(kind, savedOv[kind]);
+    });
+    m.on('zoomend', ovNote);
     $('#pcRi').classList.toggle('on', ST.ri);
     const riO = fx().riOverlay(m, $('#pcRNote'));
     $('#pcRi').addEventListener('click', () => { ST.ri = !ST.ri; try { localStorage.setItem('fx.pcRi', ST.ri ? '1' : ''); } catch (e) { /* 무시 */ } $('#pcRi').classList.toggle('on', ST.ri); riO.set(ST.ri); });

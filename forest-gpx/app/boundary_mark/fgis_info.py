@@ -203,5 +203,9 @@ def functions(geometry: dict | None, post=None) -> list[dict] | None:
         if not main:
             continue
         sc = {v: a[k] for k, v in SCORE.items() if a.get(k) not in (None, "")}
-        out.append({"main": main, "sub": "", "pct": x["pct"], "scores": sc})
-    return out
+        same = next((o for o in out if o["main"] == main), None)
+        if same:  # 같은 기능이 도형 여러 개로 오면(점수만 다름) 하나로 합침
+            same["pct"] += x["pct"]
+        else:
+            out.append({"main": main, "sub": "", "pct": x["pct"], "scores": sc})
+    return sorted(out, key=lambda o: -o["pct"])

@@ -197,14 +197,6 @@ def build(feature: dict, raw: dict, lon: float, lat: float) -> dict:
                 info["forest_fn"], info["forest_fn_nodata"], info["forest_fn_src"] = r, False, fgis_info.LABEL
         except Exception as e:
             info["raw"]["산림기능(산림청 정보조회)"] = {"error": str(e)}
-        if not r:
-            try:  # 정보조회가 안 되면 산림청 지도 그림 색으로
-                from . import fgis
-                r = fgis.lookup(info["geometry"])
-                if r:
-                    info["forest_fn"], info["forest_fn_nodata"], info["forest_fn_src"] = r, False, fgis.LABEL + " (색으로 읽음)"
-            except Exception as e:
-                info["raw"]["산림기능(산림청 지도)"] = {"error": str(e)}
     info["stand"] = None
     if info["geometry"] and "임" in (info["jimok"] or ""):
         try:  # 나무지도(대축척 임상도): 산림청 지도 정보조회로 필지 안 수종·영급 등

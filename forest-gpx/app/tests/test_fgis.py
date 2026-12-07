@@ -1,4 +1,4 @@
-import base64
+"""산림청 지도 그림을 웹 지도 칸에 맞춰 겹쳐 보이기 (색으로 값을 짐작하는 기능은 없앰)"""
 import io
 import json
 import urllib.parse
@@ -7,10 +7,9 @@ import pytest
 from PIL import Image
 
 from boundary_mark import fgis as G
-from boundary_mark.crs import transformer
 
 LEFT, TOP = 1.3868861496770205e7, 4666869.2351654265  # 실제 산림청 지도 범위 (layers.json)
-A, B = (61, 145, 64), (52, 101, 164)                   # 수원함양 / 목재생산 색 (시험용)
+RED, BLUE = (255, 0, 0, 255), (0, 0, 255, 255)
 
 
 @pytest.fixture(autouse=True)
@@ -20,108 +19,83 @@ def fresh():
     G._state.clear()
 
 
-def icon(c):
-    im = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
-    for x in range(2, 14):
-        for y in range(2, 14):
-            im.putpixel((x, y), (*c, 255))
-    buf = io.BytesIO()
-    im.save(buf, "PNG")
-    return base64.b64encode(buf.getvalue()).decode()
-
-
-def fake_server(split_x, legend_in="legend", fail=False):
-    """split_x(지도 좌표) 서쪽은 A색, 동쪽은 B색인 가짜 산림청 지도."""
+def fake_server(split_x, maps=("TB_FGDI_CNMP", "TB_FGDI_FS_IM5000"), fail=False, list_blocked=False):
+    """split_x(지도 좌표) 서쪽은 빨강, 동쪽은 파랑인 가짜 산림청 지도."""
     calls = []
 
     def fetch(url):
         calls.append(url)
         if fail:
             raise G.FgisError("산림청 지도 서버에 연결하지 못했습니다: 막힘")
-        if url.endswith("TB_FGDI_CNMP.json"):
-            return json.dumps({"name": "TB_FGDI_CNMP", "prjCoordSys": {"epsgCode": 3857}}).encode()
-        if url.endswith("/layers.json"):
-            lay = [{"queryable": False, "name": "TB_FGDI_CNMP", "bounds": {"left": LEFT, "top": TOP, "right": 1.46e7, "bottom": 3.9e6}}]
-            if legend_in == "layers":
-                lay[0]["theme"] = {"items": [{"caption": "수원함양", "style": {"fillForeColor": {"red": A[0], "green": A[1], "blue": A[2]}}},
-                                             {"unique": "목재생산", "style": {"fillForeColor": {"red": B[0], "green": B[1], "blue": B[2]}}}]}
-            return json.dumps(lay).encode()
-        if "/legend.json" in url:
-            if legend_in != "legend":
+        if url == G.ROOT + ".json":
+            if list_blocked:
                 raise G.FgisError("산림청 지도 서버 응답 404: 없음")
-            return json.dumps({"layerLegends": [{"layerName": "TB_FGDI_CNMP", "legends": [
-                {"label": "수원함양", "imageData": icon(A), "contentType": "png"},
-                {"label": "목재생산", "imageData": icon(B), "contentType": "png"}]}]}).encode()
+            return json.dumps([{"name": n, "path": G.ROOT + "/" + n} for n in maps]).encode()
+        for n in maps:
+            if url == G.ROOT + "/" + n + ".json":
+                return json.dumps({"name": n, "bounds": {"left": LEFT, "top": TOP, "right": 1.46e7, "bottom": 3.9e6}}).encode()
         if "/tileImage.png?" not in url:
             raise G.FgisError("산림청 지도 서버 응답 404: 없음")
         q = dict(urllib.parse.parse_qsl(url.split("?", 1)[1]))
         res = 0.0254 / (96 * float(q["scale"]))
-        x, y = int(q["x"]), int(q["y"])
+        x = int(q["x"])
         im = Image.new("RGBA", (256, 256))
         for c in range(256):
             wx = LEFT + (x * 256 + c + 0.5) * res
-            col = (*A, 255) if wx < split_x else (*B, 255)
-            for r in range(256):
-                im.putpixel((c, r), col)
+            im.paste(RED if wx < split_x else BLUE, (c, 0, c + 1, 256))
         buf = io.BytesIO()
         im.save(buf, "PNG")
         return buf.getvalue()
     return fetch, calls
 
 
-def parcel_at(lon, lat, d=0.001):
-    return {"type": "Polygon", "coordinates": [[[lon - d, lat - d], [lon + d, lat - d], [lon + d, lat + d], [lon - d, lat + d], [lon - d, lat - d]]]}
+def web_tile(z, x0):
+    """지도 좌표 x0 가 들어 있는 웹 타일 번호와, 그 타일 안 화소 위치"""
+    ts = 256 * G.MERC0 / 2 ** z
+    t = (x0 + G.WORLD) / ts
+    return int(t), int((t - int(t)) * 256)
 
 
-@pytest.mark.parametrize("where", ["legend", "layers"])
-def test_lookup_reads_tile_colors(where):
-    lon, lat = 127.33, 38.16
-    t = transformer(4326, 3857)
-    x0, _ = t.transform(lon - 0.001, lat)
-    x1, _ = t.transform(lon + 0.001, lat)
-    split = x0 + (x1 - x0) * 0.7  # 필지 서쪽 70% 가 수원함양
-    fetch, calls = fake_server(split, where)
-    r = G.lookup(parcel_at(lon, lat), fetch)
-    assert [x["main"] for x in r] == ["수원함양림", "목재생산림"]
-    assert abs(r[0]["pct"] - 70) <= 2 and abs(r[1]["pct"] - 30) <= 2
+@pytest.mark.parametrize("kind", ["fn", "stand"])
+def test_overlay_aligned_to_web_tiles(kind):
+    """산림청 타일 원점이 웹 타일과 달라도, 겹친 그림의 색 경계가 지도 좌표 그대로 (1화소 안)"""
+    z = 16
+    split = 14147000.123
+    fetch, calls = fake_server(split)
+    tx, col = web_tile(z, split)
+    ty = int((G.WORLD - 4600000) / (256 * G.MERC0 / 2 ** z))
+    im = Image.open(io.BytesIO(G.overlay_tile(kind, z, tx, ty, fetch)))
+    row = [im.getpixel((c, 100)) for c in range(256)]
+    edge = next(c for c in range(256) if row[c] == BLUE)
+    assert abs(edge - col) <= 1 and row[0] == RED and row[255] == BLUE
+    if kind == "stand":
+        assert G._state["stand_base"].endswith("/TB_FGDI_FS_IM5000")
     n = len(calls)
-    G.lookup(parcel_at(lon, lat), fetch)
+    G.overlay_tile(kind, z, tx, ty, fetch)
     assert len(calls) == n  # 지도 정보·타일은 기억해 둔 것을 쓴다
     # 타일 주소가 산림청 지도 화면과 같은 꼴 (14단계 scale 값이 화면 주소와 같아야 함)
     assert abs(0.0254 / (96 * G.MERC0 / 2 ** 14) - 0.00002769163996099252) < 1e-15
 
 
-def test_no_legend_file_uses_screen_legend():
-    """산림청이 범례 파일을 막아 두면(404) 화면 범례 고정값 — 연두 74%·분홍 26% 는 목재생산림·산지재해방지림 (잠곡리 실제 색)"""
-    lon, lat = 127.33, 38.16
-    t = transformer(4326, 3857)
-    x0, _ = t.transform(lon - 0.001, lat)
-    x1, _ = t.transform(lon + 0.001, lat)
-    global A, B
-    old = (A, B)
-    A, B = (95, 245, 0), (255, 77, 196)
-    try:
-        fetch, _ = fake_server(x0 + (x1 - x0) * 0.74, "none")
-        r = G.lookup(parcel_at(lon, lat), fetch)
-    finally:
-        A, B = old
-    assert [x["main"] for x in r] == ["목재생산림", "산지재해방지림"] and abs(r[0]["pct"] - 74) <= 2
-    assert dict(G.SCREEN_LEGEND)["자연환경보전림"] == (242, 47, 0)  # 빨강은 자연환경보전 (산지재해방지는 분홍)
+def test_stand_map_name_guess_when_list_blocked():
+    fetch, _ = fake_server(0, maps=("TB_FGDI_CNMP", "TB_FGDI_IM5000"), list_blocked=True)
+    assert G.stand_base(fetch).endswith("/TB_FGDI_IM5000")
 
 
-def test_backoff_after_failure():
+def test_low_zoom_and_failure_give_empty_tile():
     fetch, calls = fake_server(0, fail=True)
+    empty = Image.open(io.BytesIO(G.overlay_tile("fn", 8, 200, 100, fetch)))
+    assert empty.size == (256, 256) and empty.getextrema()[3] == (0, 0) and not calls  # 너무 넓으면 묻지 않음
+    blank = Image.open(io.BytesIO(G.overlay_tile("fn", 16, 55900, 25300, fetch)))
+    assert blank.getextrema()[3] == (0, 0)  # 안 되면 빈 그림 (지도가 깨지지 않게)
     with pytest.raises(G.FgisError):
-        G.lookup(parcel_at(127.33, 38.16), fetch)
-    assert G.lookup(parcel_at(127.33, 38.16), fetch) is None  # 잠시 다시 묻지 않는다
-    assert len(calls) == 1
+        G.overlay_tile("xx", 16, 1, 1, fetch)
 
 
 def test_test_report():
     fetch, _ = fake_server(0, fail=True)
     rep = G.test(fetch=fetch)
-    assert rep["ok"] is False and any(s.startswith("실패") for s in rep["steps"])
-    fetch, _ = fake_server(1e9)  # 전부 수원함양
+    assert rep["ok"] is False and all("안 됨" in s for s in rep["steps"])
+    fetch, _ = fake_server(1e9)
     rep = G.test(fetch=fetch)
-    assert rep["ok"] and rep["result"][0]["main"] == "수원함양림" and any("범례" in s for s in rep["steps"])
-
+    assert rep["steps"][0].startswith("산림기능 지도 그림: 받음") and "TB_FGDI_FS_IM5000" in rep["steps"][1]

@@ -49,6 +49,13 @@ def test_function_parcel_split():
     assert len(calls) == 2  # 도형 둘이면 두 번만 묻는다
 
 
+def test_function_same_main_merged():
+    """같은 주기능이 점수만 다른 도형 여러 개로 오면 한 줄로 (산림휴양림 79%·14%·7% 처럼 나뉘지 않게)"""
+    post, _ = fake({"FOREST_FUNCTION_MAP": [{"pf": "05", "rhf": "30"}, {"pf": "05", "rhf": "40"}]})
+    r = I.functions(parcel_geo(X0, Y0, 100, 100), post)
+    assert [(x["main"], x["pct"]) for x in r] == [("산림휴양림", 100)]
+
+
 def test_stand_attributes():
     st = {"koftrNm": "자작나무", "frtpNm": "활엽수림", "agclsNm": "1영급", "dmclsNm": "치수", "dnstNm": "소", "updateYear": "2024"}
     post, _ = fake({"FOREST_STAND_MAP": [st, dict(st, koftrNm="소나무", frtpNm="침엽수림")]})

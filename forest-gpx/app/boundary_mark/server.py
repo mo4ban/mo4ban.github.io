@@ -410,6 +410,17 @@ def forestfn_status():
     return status()
 
 
+@app.get("/api/fgis/tile/{kind}/{z}/{x}/{y}")
+def fgis_tile(kind: str, z: int, x: int, y: int):
+    """필지정보통합조회 지도에 겹치는 산림청 지도 (산림기능구분도·나무지도)"""
+    from .fgis import FgisError, overlay_tile
+    try:
+        data = overlay_tile(kind, z, x, y)
+    except FgisError as e:
+        raise HTTPException(502, str(e))
+    return Response(data, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+
+
 @app.post("/api/forestfn/fgis-test")
 def forestfn_fgis_test():
     from .fgis import test
