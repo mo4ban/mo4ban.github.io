@@ -870,3 +870,5 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .st-nform { display: grid; gap: 6px; }
 .st-nform textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
 .st-nform label { display: flex; gap: 6px; align-items: center; }
+.st-notebar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 10px; }
+.st-notebtn { width: auto; padding: 8px 18px; font-weight: 700; }

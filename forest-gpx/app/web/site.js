@@ -193,7 +193,7 @@
     const on = (r) => (!r.start_date || r.start_date <= t) && (!r.end_date || r.end_date >= t);
     $('#stAsg').innerHTML = '<h2 class="st-h">' + esc(p.name) + '</h2><p class="facts">배정된 근로자의 폰 앱에서 그 기간에 이 사업을 고를 수 있습니다. 기간을 비우면 계속.</p>' +
       '<p class="facts st-keyline" id="stKey" hidden></p>' +
-      '<p class="facts"><button type="button" class="ghost" id="stNotes">구역 메모</button> 구역마다 근로자 폰 지도에 보일 글을 적고 켜고 끕니다 (폰 지도에는 구역 이름 대신 켠 메모만 보임)</p>' +
+      '<div class="st-notebar"><button type="button" class="primary st-notebtn" id="stNotes">구역 메모</button><span class="facts">구역마다 근로자 폰 지도에 보일 글을 적고 켜고 끕니다 (폰 지도에는 구역 이름 대신 켠 메모만 보임)</span></div>' +
       (groups ? '<div class="st-groups"><b>작업조</b>' + groups.map((g) => '<span class="st-grp"><b>' + esc(g.name) + '</b> ' + g.members.length + '명 · ' + (g.zones.length ? '구역 ' + g.zones.length + '개' : '구역 전체') +
         ' <button type="button" class="linkish" data-gz="' + g.id + '">구역 지정</button> <button type="button" class="linkish" data-gdel="' + g.id + '">지우기</button></span>').join('') +
         '<button type="button" class="ghost" id="stGAdd">+ 작업조 만들기</button>' +
