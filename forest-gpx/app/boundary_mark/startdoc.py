@@ -91,10 +91,17 @@ def _pdf_lines(data: bytes) -> list[str]:
     from pypdf import PdfReader
     try:
         reader = PdfReader(io.BytesIO(data))
-        text = "\n".join((pg.extract_text() or "") for pg in reader.pages[:5])
+        pages = reader.pages[:5]
+        plain = "\n".join((pg.extract_text() or "") for pg in pages)
     except Exception as e:  # noqa: BLE001
         raise StartDocError(f"PDF를 열지 못했습니다: {e}") from e
-    return text.splitlines()
+    # 한글에서 만든 PDF 는 이름표와 값이 따로 저장돼 있어 저장 순서대로 읽으면 섞임
+    # → 화면 위치(줄) 기준으로 읽은 것을 먼저, 저장 순서로 읽은 것은 못 찾은 칸 보충용으로 뒤에
+    try:
+        layout = "\n".join((pg.extract_text(extraction_mode="layout") or "") for pg in pages)
+    except Exception:  # noqa: BLE001
+        layout = ""
+    return layout.splitlines() + plain.splitlines()
 
 
 def _hwpx_lines(data: bytes) -> list[str]:
@@ -277,10 +284,12 @@ def _region(location: str, client: str) -> str:
 def parse_lines(lines: list[str]) -> dict:
     raw: dict[str, str] = {}
     client = ""
-    for ln in lines:
+    for i, ln in enumerate(lines):
         hit = _split_label(ln)
         if hit:
             key, val = hit
+            if not val and i + 1 < len(lines) and not _split_label(lines[i + 1]):
+                val = lines[i + 1].lstrip(":： ").strip()  # 값이 다음 줄에 있는 양식
             if val and key not in raw:
                 raw[key] = val
             continue

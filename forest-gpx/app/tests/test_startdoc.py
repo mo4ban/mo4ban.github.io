@@ -167,3 +167,34 @@ def test_xlsx_unit_cell_not_in_name_and_no_contract_date_as_start():
 def test_unit_text_removed_from_pdf_line():
     r = startdoc.parse_lines(["사업명 : 숲가꾸기 (단위: 원)"])
     assert r["name"] == "숲가꾸기"
+
+
+def test_pdf_labels_and_values_stored_apart():
+    """한글에서 만든 PDF처럼 이름표를 먼저 다 쓰고 값은 글자마다 따로 쓴 PDF (저장 순서로 읽으면 섞임)"""
+    pytest.importorskip("reportlab")
+    from pathlib import Path
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.pdfgen import canvas
+    font = next((p for p in ("/usr/share/fonts/truetype/nanum/NanumGothic.ttf", "C:/Windows/Fonts/malgun.ttf") if Path(p).exists()), None)
+    if not font:
+        pytest.skip("한글 글꼴 없음")
+    pdfmetrics.registerFont(TTFont("KR", font))
+    items = [("2.  위            치", ": 근남면 잠곡리 산1-1임 외 3필지"), ("4.  계 약 금 액", ": 일금 (102,000,000원)"),
+             ("6.  착 수 일 자", ": 2026년 11월 13일"), ("7.  완 료 예 정 일", ": 2027년 01월 01일")]
+    b = io.BytesIO()
+    c = canvas.Canvas(b)
+    c.setFont("KR", 10)
+    c.drawString(60, 640, "1.  사    업    명 : 2026년 시험 사업")
+    for i, (lab, _) in enumerate(items, 1):
+        c.drawString(60, 640 - 28 * i, lab)
+    for i, (_, val) in enumerate(items, 1):
+        x = 150
+        for ch in val:
+            c.drawString(x, 640 - 28 * i, ch)
+            x += pdfmetrics.stringWidth(ch, "KR", 10) + 0.3
+    c.drawString(60, 400, "철원군수 귀하")
+    c.save()
+    r = startdoc.read("착수계.pdf", b.getvalue())
+    assert r["region"] == "철원군 근남면 잠곡리 산1-1임 외 3필지"
+    assert (r["start_date"], r["end_date"], r["amount"]) == ("2026-11-13", "2027-01-01", 102000000)
