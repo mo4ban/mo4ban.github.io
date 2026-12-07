@@ -275,11 +275,12 @@
   };
   const shortName = (t) => String(t.name || t.key).split(/[_·]/).pop().trim() || t.name;  // '2026년 …_구역11' → '구역11'
 
-  // ---- 구역 메모: 구역을 누르고 글 적기 + 폰에 보이기 켜고 끄기 (바로 저장) ----
+  // ---- 구역 메모: 구역을 누르고 글 적기 + 폰에 보이기 켜고 끄기 (바로 저장). Ctrl+클릭으로 여러 구역을 골라 한 번에 ----
   async function openNotes(p) {
     const box = $('#stZone');
     box.innerHTML = '<div class="st-zone"><div class="st-zhead"><b>구역 메모</b>' +
-      '<span class="facts">구역을 눌러 메모를 적으세요. 주황 = 폰에 보임, 회색 = 꺼 둠</span><span class="st-btns">' +
+      '<span class="facts" id="stNN">구역을 눌러 메모를 적으세요. 여러 구역은 Ctrl 누른 채 클릭해 고른 뒤 \'메모 입력\'. 주황 = 폰에 보임, 회색 = 꺼 둠</span><span class="st-btns">' +
+      '<button type="button" class="primary narrow" id="stNSel" hidden>메모 입력</button><button type="button" class="ghost" id="stNClr" hidden>선택 해제</button>' +
       '<button type="button" class="ghost" id="stNOn">모두 켜기</button><button type="button" class="ghost" id="stNOff">모두 끄기</button>' +
       '<button type="button" class="ghost" id="stZX">닫기</button></span></div><div id="stZMap" class="st-zmap"></div></div>';
     box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -288,50 +289,88 @@
     const notes = {};
     try { (await call('/api/site/projects/' + encodeURIComponent(p.id) + '/zone-notes')).forEach((n) => { notes[n.key] = n; }); }
     catch (e) { fx().toast(/404/.test(e.message) ? 'NAS 서버를 0.4.2 로 올려야 구역 메모를 쓸 수 있습니다' : e.message); }
-    const style = (n) => (n && n.show ? { color: '#FF8A1F', weight: 4, fillColor: '#FF8A1F', fillOpacity: 0.25, dashArray: null }
-      : n ? { color: '#B8B8B8', weight: 3, fillColor: '#B8B8B8', fillOpacity: 0.12, dashArray: null }
-        : { color: '#FFFFFF', weight: 2, fillColor: '#FFFFFF', fillOpacity: 0.06, dashArray: '6 6' });
+    const picked = new Set();
+    const style = (n, on) => (on ? { color: '#3DA5FF', weight: 5, fillColor: '#3DA5FF', fillOpacity: 0.35, dashArray: null }
+      : n && n.show ? { color: '#FF8A1F', weight: 4, fillColor: '#FF8A1F', fillOpacity: 0.25, dashArray: null }
+        : n ? { color: '#B8B8B8', weight: 3, fillColor: '#B8B8B8', fillOpacity: 0.12, dashArray: null }
+          : { color: '#FFFFFF', weight: 2, fillColor: '#FFFFFF', fillOpacity: 0.06, dashArray: '6 6' });
     const G = L.featureGroup().addTo(m);
     const shapes = [];
     const paint = (t, sh) => {
       const n = notes[t.key];
-      sh.setStyle(style(n));
+      sh.setStyle(style(n, picked.has(t.key)));
       sh.unbindTooltip();
       sh.bindTooltip(n ? esc(n.text) + (n.show ? '' : ' (꺼짐)') : esc(shortName(t)), { permanent: true, direction: 'center', className: 'st-ztip' + (n && n.show ? ' st-znote' : '') });
+    };
+    const repaint = () => {
+      shapes.forEach(([t, sh]) => paint(t, sh));
+      $('#stNSel').hidden = $('#stNClr').hidden = !picked.size;
+      $('#stNSel').textContent = '메모 입력 (' + picked.size + '개)';
     };
     const put = async (t, text, show) => {
       await call('/api/site/projects/' + encodeURIComponent(p.id) + '/zone-notes', json('PUT', { key: t.key, text, show }));
       if (text.trim()) notes[t.key] = { key: t.key, text: text.trim(), show }; else delete notes[t.key];
     };
+    // 고른 구역(하나 또는 여럿)에 메모 한 번 입력
+    const edit = (list, at) => {
+      const ns = list.map((t) => notes[t.key]);
+      const same = ns.every((n) => (n ? n.text : '') === (ns[0] ? ns[0].text : ''));
+      const n0 = ns.find(Boolean);
+      const div = document.createElement('div');
+      div.className = 'st-nform';
+      div.innerHTML = '<div class="facts">' + (list.length > 1 ? '구역 ' + list.length + '개에 같은 메모' : esc(list[0].name || list[0].key)) + '</div>' +
+        '<textarea maxlength="200" rows="3" placeholder="예) 오전 작업, 급경사 주의">' + esc(same && n0 ? n0.text : '') + '</textarea>' +
+        '<label><input type="checkbox"' + (!n0 || n0.show ? ' checked' : '') + '> 폰 지도에 보이기</label><div class="st-btns"><button type="button" class="ghost" data-x>지우기</button><button type="button" class="primary narrow" data-s>저장</button></div>';
+      const pop = L.popup({ minWidth: 240 }).setLatLng(at).setContent(div).openOn(m);
+      const go = async (text) => {
+        try {
+          for (const t of list) await put(t, text, div.querySelector('input').checked);
+          picked.clear(); repaint(); m.closePopup(pop);
+          if (list.length > 1) fx().toast('구역 ' + list.length + '개 ' + (text.trim() ? '메모 저장' : '메모 지움'));
+        } catch (e) { onErr(e); repaint(); }
+      };
+      div.querySelector('[data-s]').addEventListener('click', () => go(div.querySelector('textarea').value));
+      div.querySelector('[data-x]').addEventListener('click', () => go(''));
+      setTimeout(() => div.querySelector('textarea').focus(), 50);
+    };
+    const pickedList = () => shapes.filter(([t]) => picked.has(t.key));
     tracks.forEach((t) => {
-      const sh = trackShape(t, style(notes[t.key])).addTo(G);
-      paint(t, sh);
-      sh.on('click', () => {
-        const n = notes[t.key] || { text: '', show: true };
-        const div = document.createElement('div');
-        div.className = 'st-nform';
-        div.innerHTML = '<div class="facts">' + esc(t.name || t.key) + '</div><textarea maxlength="200" rows="3" placeholder="예) 오전 작업, 급경사 주의">' + esc(n.text) + '</textarea>' +
-          '<label><input type="checkbox"' + (n.show ? ' checked' : '') + '> 폰 지도에 보이기</label><div class="st-btns"><button type="button" class="ghost" data-x>지우기</button><button type="button" class="primary narrow" data-s>저장</button></div>';
-        const pop = L.popup({ minWidth: 240 }).setLatLng(sh.getBounds().getCenter()).setContent(div).openOn(m);
-        const go = async (text) => {
-          try { await put(t, text, div.querySelector('input').checked); paint(t, sh); m.closePopup(pop); } catch (e) { onErr(e); }
-        };
-        div.querySelector('[data-s]').addEventListener('click', () => go(div.querySelector('textarea').value));
-        div.querySelector('[data-x]').addEventListener('click', () => go(''));
+      const sh = trackShape(t, style(notes[t.key], false)).addTo(G);
+      sh.on('click', (e) => {
+        const multi = e.originalEvent && (e.originalEvent.ctrlKey || e.originalEvent.metaKey || e.originalEvent.shiftKey);
+        if (multi) {  // Ctrl+클릭: 고르기/빼기만
+          if (picked.has(t.key)) picked.delete(t.key); else picked.add(t.key);
+          repaint();
+          return;
+        }
+        if (picked.size && picked.has(t.key)) {  // 고른 것 중 하나를 그냥 누르면 고른 것 전부 입력
+          edit(pickedList().map(([x]) => x), e.latlng);
+          return;
+        }
+        picked.clear(); repaint();
+        edit([t], sh.getBounds().getCenter());
       });
       shapes.push([t, sh]);
+      paint(t, sh);
     });
     m.invalidateSize();
     const b = G.getBounds(); if (b.isValid()) m.fitBounds(b.pad(0.1), { maxZoom: 18 });
+    $('#stNSel').addEventListener('click', () => {
+      const l = pickedList();
+      if (l.length) edit(l.map(([t]) => t), L.featureGroup(l.map(([, sh]) => sh)).getBounds().getCenter());
+    });
+    $('#stNClr').addEventListener('click', () => { picked.clear(); repaint(); });
     const all = async (show) => {
       try {
-        for (const [t, sh] of shapes) { const n = notes[t.key]; if (n && n.show !== show) { await put(t, n.text, show); paint(t, sh); } }
+        for (const [t] of shapes) { const n = notes[t.key]; if (n && n.show !== show) await put(t, n.text, show); }
+        repaint();
         fx().toast(show ? '메모를 모두 켰습니다' : '메모를 모두 껐습니다');
-      } catch (e) { onErr(e); }
+      } catch (e) { onErr(e); repaint(); }
     };
     $('#stNOn').addEventListener('click', () => all(true));
     $('#stNOff').addEventListener('click', () => all(false));
   }
+
 
   // ---- 근로자 앱 지번·리 경계: NAS 서버에 브이월드 키가 있어야 함 (관리자만 확인 가능) ----
   async function keyLine() {
