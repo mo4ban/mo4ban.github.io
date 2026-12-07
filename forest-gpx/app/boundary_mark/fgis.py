@@ -109,19 +109,86 @@ def _tile_url(x: int, y: int, z: int, epsg: int, base: str = BASE) -> str:
     return base + "/tileImage.png?" + urllib.parse.urlencode(q)
 
 
+RAW_KEEP = 3000   # 받은 산림청 타일(PNG 원본)을 메모리에 이만큼 (이웃 칸이 같은 타일을 또 씀)
+
+
 def _tile(x: int, y: int, z: int, epsg: int, fetch=None, base: str = BASE):
+    """산림청 타일 하나. 같은 타일을 여러 칸이 동시에 원하면 한 번만 받고 나눠 씀"""
     from PIL import Image
     key = (base, x, y, z)
     cache = _state.setdefault("tiles", {})
-    if key not in cache:
-        raw = _http(_tile_url(x, y, z, epsg, base), fetch=fetch)
-        try:
-            cache[key] = Image.open(io.BytesIO(raw)).convert("RGBA")
-        except Exception as e:
-            raise FgisError("산림청 지도 그림을 읽지 못했습니다: " + raw[:120].decode("utf-8", "replace")) from e
-        if len(cache) > 256:
-            cache.pop(next(iter(cache)))
-    return cache[key]
+    raw = cache.get(key)
+    if raw is None:
+        with _lock:
+            fl = _state.setdefault("inflight", {})
+            ev = fl.get(key)
+            mine = ev is None
+            if mine:
+                ev = fl[key] = threading.Event()
+        if mine:
+            try:
+                raw = _http(_tile_url(x, y, z, epsg, base), fetch=fetch)
+                Image.open(io.BytesIO(raw)).verify()
+                cache[key] = raw
+                while len(cache) > RAW_KEEP:
+                    cache.pop(next(iter(cache)))
+            except FgisError:
+                raise
+            except Exception as e:
+                raise FgisError("산림청 지도 그림을 읽지 못했습니다: " + _short(raw)) from e
+            finally:
+                with _lock:
+                    _state.get("inflight", {}).pop(key, None)
+                ev.set()
+        else:
+            ev.wait(30)
+            raw = cache.get(key)
+            if raw is None:  # 먼저 받던 쪽이 실패 → 직접 한 번
+                raw = _http(_tile_url(x, y, z, epsg, base), fetch=fetch)
+                cache[key] = raw
+    try:
+        return Image.open(io.BytesIO(raw)).convert("RGBA")
+    except Exception as e:
+        raise FgisError("산림청 지도 그림을 읽지 못했습니다: " + _short(raw)) from e
+
+
+def _short(raw) -> str:
+    """오류 답에서 사람이 읽을 부분만 (HTML 이면 제목만)"""
+    t = (raw or b"")[:600].decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else str(raw or "")
+    m = re.search(r"<title>(.*?)</title>", t, re.I | re.S)
+    if m:
+        return m.group(1).strip()[:80]
+    return re.sub(r"<[^>]+>", " ", t).strip()[:80]
+
+
+# ---------- 다 받은 겹쳐 보기 그림은 PC 에 30일 보관 (같은 현장을 다시 보면 바로) ----------
+DISK_DAYS = 30
+
+
+def _disk_path(kind: str, z: int, x: int, y: int):
+    from .paths import CONF
+    return CONF / "fgis_tiles" / kind / str(z) / str(x) / f"{y}.png"
+
+
+def _disk_get(kind: str, z: int, x: int, y: int) -> bytes | None:
+    try:
+        p = _disk_path(kind, z, x, y)
+        if p.exists() and time.time() - p.stat().st_mtime < DISK_DAYS * 86400:
+            return p.read_bytes()
+    except OSError:
+        pass
+    return None
+
+
+def _disk_put(kind: str, z: int, x: int, y: int, data: bytes) -> None:
+    try:
+        p = _disk_path(kind, z, x, y)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_bytes(data)
+        tmp.replace(p)
+    except OSError:
+        pass
 
 
 # ---------- 지도에 겹쳐 보기 (필지정보통합조회 '산림기능'·'나무지도' 버튼) ----------
@@ -159,6 +226,10 @@ def overlay_tile_ex(kind: str, z: int, x: int, y: int, fetch=None, strict: bool 
         raise FgisError("모르는 지도입니다: " + kind)
     if z < OVERLAY_MIN_Z:
         return _empty(), True
+    if fetch is None:
+        got = _disk_get(kind, z, x, y)
+        if got:
+            return got, True
     if fetch is None and not strict and time.time() < _state.get("fail_until", 0):
         raise FgisError("산림청 지도 서버에 연결하지 못해 잠시 쉽니다")
     try:
@@ -192,6 +263,8 @@ def overlay_tile_ex(kind: str, z: int, x: int, y: int, fetch=None, strict: bool 
         raise err
     buf = io.BytesIO()
     big.crop((ox, oy, ox + TILE, oy + TILE)).save(buf, "PNG")
+    if err is None and fetch is None:
+        _disk_put(kind, z, x, y, buf.getvalue())
     return buf.getvalue(), err is None
 
 
@@ -229,8 +302,15 @@ def _walk_legend(node, out: list):
     if not isinstance(node, dict):
         return
     label = node.get("label") or node.get("caption") or node.get("unique")
-    if isinstance(label, str) and label.strip() and isinstance(node.get("imageData"), str):
-        col = _icon_color(node["imageData"])
+    if isinstance(label, str) and label.strip():
+        col = None
+        if isinstance(node.get("imageData"), str):   # legend.json: 작은 범례 그림
+            col = _icon_color(node["imageData"])
+        st = node.get("style")
+        if not col and isinstance(st, dict):          # layers.json 주제도 항목: style.fillForeColor {red, green, blue}
+            c = st.get("fillForeColor") or st.get("lineColor")
+            if isinstance(c, dict) and all(k in c for k in ("red", "green", "blue")):
+                col = f"#{int(c['red']):02X}{int(c['green']):02X}{int(c['blue']):02X}"
         if col and label.strip() not in [n for n, _ in out]:
             out.append((label.strip(), col))
     for v in node.values():
@@ -249,14 +329,15 @@ def legend(kind: str, fetch=None) -> dict:
     base = stand_base(fetch)
     out: list = []
     errs = []
-    for path in ("/legend.json", "/legend.json?bbox="):
+    # 범례 파일(legend.json)이 없는 서버도 있음 → 지도 층 정보(layers.json)의 주제도 색 항목에서
+    for path in ("/legend.json", "/layers.json", "/layers.json?returnVisibleOnly=false"):
         try:
             _walk_legend(_json(_http(base + path, fetch=fetch)), out)
         except FgisError as e:
-            errs.append(str(e))
+            errs.append(path.split("?")[0].strip("/") + " " + _short(str(e)))
         if out:
             break
-    got = {"items": [list(x) for x in out], "src": "산림청 나무지도 범례" if out else "범례를 받지 못함: " + " / ".join(errs)[:200]}
+    got = {"items": [list(x) for x in out], "src": "산림청 나무지도 범례" if out else "산림청에서 범례를 받지 못했습니다 (" + ", ".join(errs)[:120] + ")"}
     if out:
         _state["stand_legend"] = got
     return got

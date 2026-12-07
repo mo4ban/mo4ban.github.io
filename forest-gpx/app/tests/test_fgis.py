@@ -148,5 +148,33 @@ def test_stand_legend_from_site_file():
     assert G.legend("stand", f)["items"] == [["소나무", "#228B22"]]
     G._state.clear()
     lg = G.legend("stand", fetch)  # 범례 파일이 막혀 있으면 빈 목록 + 까닭
-    assert lg["items"] == [] and "범례를 받지 못함" in lg["src"]
+    assert lg["items"] == [] and "범례를 받지 못했습니다" in lg["src"] and "<" not in lg["src"]
     assert len(G.legend("fn")["items"]) == 6
+
+
+def test_stand_legend_from_layer_theme_when_legend_file_404():
+    """legend.json 이 404 인 서버: layers.json 주제도 항목(caption + style.fillForeColor)에서 범례"""
+    fetch, _ = fake_server(0)
+
+    def f(url):
+        if "/legend.json" in url:
+            raise G.FgisError("산림청 지도 서버 응답 404: <!DOCTYPE HTML><html><head><title>404 Unknown Reason</title></head>")
+        if "/layers.json" in url:
+            return json.dumps([{"subLayers": {"layers": [{"theme": {"items": [
+                {"caption": "소나무", "unique": "11", "style": {"fillForeColor": {"red": 255, "green": 0, "blue": 0, "alpha": 255}}},
+                {"caption": "낙엽송", "unique": "12", "style": {"fillForeColor": {"red": 0, "green": 128, "blue": 255, "alpha": 255}}}]}}]}}]).encode()
+        return fetch(url)
+    assert G.legend("stand", f)["items"] == [["소나무", "#FF0000"], ["낙엽송", "#0080FF"]]
+
+
+def test_short_error_strips_html():
+    assert G._short(b"<!DOCTYPE HTML><html><head><title>404 Unknown Reason</title></head><body>x</body>") == "404 Unknown Reason"
+
+
+def test_disk_cache_used_without_fetch(tmp_path, monkeypatch):
+    """다 받은 그림은 PC 에 보관 → 다시 볼 때 산림청에 안 물음"""
+    monkeypatch.setattr(G, "_disk_path", lambda k, z, x, y: tmp_path / k / str(z) / str(x) / f"{y}.png")
+    G._disk_put("stand", 15, 1, 2, b"PNGDATA")
+    G._state.clear()
+    G._state["fail_until"] = 1e18   # 산림청에 못 붙는 상태여도
+    assert G.overlay_tile_ex("stand", 15, 1, 2) == (b"PNGDATA", True)

@@ -411,13 +411,16 @@ def forestfn_status():
 
 
 @app.get("/api/fgis/tile/{kind}/{z}/{x}/{y}")
-def fgis_tile(kind: str, z: int, x: int, y: int):
-    """필지정보통합조회 지도에 겹치는 산림청 지도 (산림기능구분도·나무지도)"""
+def fgis_tile(kind: str, z: int, x: int, y: int, r: int = 0):
+    """필지정보통합조회 지도에 겹치는 산림청 지도 (산림기능구분도·나무지도).
+    일부만 받았으면 처음 두 번(r=0,1)은 503 → 화면이 3초 뒤 다시 받음, 세 번째는 받은 만큼이라도 보여 줌"""
     from .fgis import FgisError, overlay_tile_ex
     try:
         data, complete = overlay_tile_ex(kind, z, x, y)
     except FgisError as e:
         raise HTTPException(503, str(e))  # 보관하지 않음 → 다시 보면 또 받아 봄
+    if not complete and r < 2:
+        raise HTTPException(503, "산림청 지도 일부를 아직 못 받음")
     # 일부만 받은 그림은 보관하지 않음 (빈 칸이 하루 동안 남던 문제)
     return Response(data, media_type="image/png", headers={"Cache-Control": "max-age=86400" if complete else "no-store"})
 

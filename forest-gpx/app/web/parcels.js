@@ -79,8 +79,25 @@
         .finally(() => { LEG[k + '_ing'] = false; if (!LEG[k].items.length) setTimeout(() => { delete LEG[k]; }, 60000); drawLeg(); });
     };
     const ovNote = () => { $('#pcFNote').innerHTML = ''; drawLeg(); };
+    // 산림청 지도 겹쳐 보기 층. 브라우저는 한 주소에 동시 6개씩만 요청 → t1~t4.localhost 로 나눠 4배로 (모두 이 PC 프로그램).
+    // 그 주소가 안 되는 PC 면 처음 몇 장이 실패할 때 원래 주소로 돌아감. 실패한 칸은 3초 뒤 두 번까지 다시 받음
+    const fgisLayer = (kind) => {
+      const local = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port;
+      const path = '/api/fgis/tile/' + kind + '/{z}/{x}/{y}?v=2';
+      const lay = L.tileLayer(local ? 'http://{s}.localhost:' + location.port + path : path, { subdomains: ['t1', 't2', 't3', 't4'],
+        minZoom: 11, maxNativeZoom: 18, maxZoom: 21, opacity: kind === 'fn' ? 0.5 : 0.6, zIndex: 4, updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 4, attribution: '산림청' });
+      let ok = 0, bad = 0, multi = !!local;
+      lay.on('tileload', () => { ok++; });
+      lay.on('tileerror', (e) => {
+        bad++;
+        if (multi && !ok && bad >= 3) { multi = false; lay.setUrl(path); return; }  // *.localhost 가 안 되는 PC
+        const t = e.tile; t._r = (t._r || 0) + 1;
+        if (t._r <= 2) setTimeout(() => { if (lay._map) t.src = lay.getTileUrl(e.coords) + '&r=' + t._r; }, 3000);
+      });
+      return lay;
+    };
     const setOv = (kind, on) => {
-      if (on && !ov[kind]) ov[kind] = L.tileLayer('/api/fgis/tile/' + kind + '/{z}/{x}/{y}?v=1', { minZoom: 11, maxNativeZoom: 18, maxZoom: 21, opacity: kind === 'fn' ? 0.5 : 0.6, zIndex: 4, updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 4, attribution: '산림청' });
+      if (on && !ov[kind]) ov[kind] = fgisLayer(kind);
       if (ov[kind]) { if (on) ov[kind].addTo(m); else m.removeLayer(ov[kind]); }
       if (on) loadLeg(kind);
       ovNote();
