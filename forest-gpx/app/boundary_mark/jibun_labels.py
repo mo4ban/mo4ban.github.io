@@ -3,7 +3,7 @@
 브이월드 지적도 그림(WMS)에 박힌 지번은 그림 칸마다 다시 찍혀(큰 필지는 여러 번) 확대할수록 작아 보였다.
 → 지적도 그림은 선만 받고, 지번은 연속지적도 자료(LP_PA_CBND_BUBUN)에서 필지마다 '글자 놓을 점'
   (필지 안에서 가장 넓은 곳, polylabel) 하나를 구해 보낸다. 점이 든 칸 하나에만 넣어 겹쳐 나오지 않는다.
-칸은 16단계 칸(약 600m) 하나씩, PC 에 보관(지적은 잘 안 바뀜, 30일).
+칸은 16단계 칸(약 600m) 하나씩, PC 에 보관(지적은 잘 안 바뀜, 지도 그림과 같은 30일).
 아주 큰 필지(산 등)는 글자 점이 화면 밖일 수 있어, 칸에 걸친 부분의 모양(칸 크기로 자르고 단순화)도 보내
 화면이 '보이는 부분 안'에 지번을 놓는다.
 """
@@ -11,13 +11,11 @@ from __future__ import annotations
 
 import json
 import math
-import time
 from pathlib import Path
 
 from .tiles import CACHE
 
 LZ = 16
-KEEP_DAYS = 30
 
 
 def path(x: int, y: int) -> Path:
@@ -25,13 +23,9 @@ def path(x: int, y: int) -> Path:
 
 
 def saved(x: int, y: int) -> bytes | None:
-    p = path(x, y)
-    try:
-        if p.exists() and time.time() - p.stat().st_mtime < KEEP_DAYS * 86400:
-            return p.read_bytes()
-    except OSError:
-        pass
-    return None
+    """PC 에 보관된 칸 (지도 그림과 같은 기한)"""
+    from .tiles import saved as tile_saved
+    return tile_saved(path(x, y))
 
 
 def tile_bounds(x: int, y: int, z: int = LZ) -> tuple[float, float, float, float]:

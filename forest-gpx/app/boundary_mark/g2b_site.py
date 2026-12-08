@@ -11,7 +11,6 @@ from __future__ import annotations
 import html
 import http.cookiejar
 import json
-import os
 import re
 import urllib.error
 import urllib.request

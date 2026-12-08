@@ -260,9 +260,8 @@ def lookup_point(lon: float, lat: float, fetch=None) -> dict | None:
     return info
 
 
-def search(q: str, fetch=None) -> dict | None:
-    """지번 주소 한 줄 → 그 필지 정보 (못 찾으면 None)."""
-    fetch = fetch or _default_fetch()
+def _geocode_parcel(q: str, fetch) -> tuple[str, float, float, dict] | None:
+    """지번 주소 한 줄 → (다듬은 주소, 경도, 위도, 첫 검색 결과). 못 찾으면 None"""
     q = re.sub(r"\s+", " ", q or "").strip()
     if not q:
         return None
@@ -274,12 +273,21 @@ def search(q: str, fetch=None) -> dict | None:
         return None
     p = items[0].get("point", {})
     try:
-        lon, lat = float(p["x"]), float(p["y"])
+        return q, float(p["x"]), float(p["y"]), items[0]
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def search(q: str, fetch=None) -> dict | None:
+    """지번 주소 한 줄 → 그 필지 정보 (못 찾으면 None)."""
+    fetch = fetch or _default_fetch()
+    got = _geocode_parcel(q, fetch)
+    if got is None:
+        return None
+    q, lon, lat, item = got
     info = lookup_point(lon, lat, fetch)
     if info is not None:
-        a = items[0].get("address", {})
+        a = item.get("address", {})
         info = dict(info, query=q, zipcode=info.get("zipcode") or a.get("zipcode", ""),
                     addr=a.get("parcel") or info.get("addr", ""))
     return info
@@ -590,23 +598,13 @@ def basic_point(lon: float, lat: float, fetch=None) -> dict | None:
 
 def basic_search(q: str, fetch=None) -> dict | None:
     fetch = fetch or _default_fetch()
-    q = re.sub(r"\s+", " ", q or "").strip()
-    if not q:
+    got = _geocode_parcel(q, fetch)
+    if got is None:
         return None
-    res = _ok(fetch(SEARCH, {"service": "search", "request": "search", "version": "2.0", "crs": "EPSG:4326",
-                             "size": 10, "page": 1, "query": q, "type": "address", "category": "parcel",
-                             "format": "json", "errorformat": "json"}))
-    items = res.get("items") or []
-    if not items:
-        return None
-    p = items[0].get("point", {})
-    try:
-        lon, lat = float(p["x"]), float(p["y"])
-    except (KeyError, TypeError, ValueError):
-        return None
+    q, lon, lat, item = got
     info = basic_point(lon, lat, fetch)
     if info is not None:
-        a = items[0].get("address", {})
+        a = item.get("address", {})
         info = dict(info, query=q, addr=a.get("parcel") or info.get("addr", ""))
         if not info.get("loaded"):
             info["zipcode"] = a.get("zipcode", "")

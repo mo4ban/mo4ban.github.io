@@ -69,8 +69,9 @@
     const pane = map.createPane('pcJibun');
     pane.style.zIndex = 450; pane.style.pointerEvents = 'none';
     const box = L.DomUtil.create('div', 'pc-jb', pane);
-    const tiles = new Map();   // "x/y" → items | 'busy'
-    let ctl = null, on = true, timer = 0;
+    const tiles = new Map();   // "x/y" → 받은 칸 {items, big}
+    const busy = new Map();    // "x/y" → 받는 중 AbortController
+    let on = true, timer = 0;
     const key = (x, y) => x + '/' + y;
     function need() {
       const b = map.getBounds().pad(0.15), n = 2 ** LZ;
@@ -84,19 +85,19 @@
       if (!on || map.getZoom() < MIN_Z) { draw(); return; }
       const want = need();
       if (want.length > 160) { draw(); return; }  // 큰 화면 15단계 ≈ 18×10 칸
-      if (ctl) ctl.abort();
-      ctl = new AbortController();
-      const sig = ctl.signal;
+      const keep = new Set(want.map(([x, y]) => key(x, y)));
+      // 화면에서 벗어난 칸 요청만 그만둠 (아직 보이는 칸은 받던 것을 그대로)
+      busy.forEach((c, k) => { if (!keep.has(k)) { c.abort(); busy.delete(k); } });
       want.forEach(([x, y]) => {
         const k = key(x, y);
-        if (tiles.has(k) && tiles.get(k) !== 'busy') return;
-        tiles.set(k, 'busy');
-        fetch('/api/parcel/jibun/' + x + '/' + y + '?v=2', { signal: sig })  // v: 받는 모양이 바뀌면 올림 (브라우저 보관 무시)
+        if (tiles.has(k) || busy.has(k)) return;
+        const c = new AbortController(); busy.set(k, c);
+        fetch('/api/parcel/jibun/' + x + '/' + y + '?v=2', { signal: c.signal })  // v: 받는 모양이 바뀌면 올림 (브라우저 보관 무시)
           .then((r) => r.ok && r.status === 200 ? r.json() : null)
-          .then((d) => { if (d) { tiles.set(k, d); schedule(); } else tiles.delete(k); })
-          .catch(() => tiles.delete(k));
+          .then((d) => { if (busy.get(k) === c) busy.delete(k); if (d) { tiles.set(k, d); schedule(); } })
+          .catch(() => { if (busy.get(k) === c) busy.delete(k); });
       });
-      if (tiles.size > 400) [...tiles.keys()].slice(0, tiles.size - 400).forEach((k) => tiles.delete(k));
+      if (tiles.size > 400) [...tiles.keys()].filter((k) => !keep.has(k)).slice(0, tiles.size - 400).forEach((k) => tiles.delete(k));
       draw();
     }
     function schedule() { clearTimeout(timer); timer = setTimeout(draw, 60); }
@@ -111,7 +112,6 @@
       const tw = (t) => t.length * fs * 0.62 + 6;
       const cand = [], shown = new Set(), bigs = new Map();
       tiles.forEach((d) => {
-        if (d === 'busy') return;
         for (const g of d.big || []) {
           const e = bigs.get(g[0]) || { j: g[1], polys: [] };
           e.polys.push(...g[2]); bigs.set(g[0], e);
@@ -119,7 +119,6 @@
       });
       const tl = map.containerPointToLayerPoint([0, 0]);
       tiles.forEach((d) => {
-        if (d === 'busy') return;
         for (const it of d.items) {
           if (!b.contains([it[0], it[1]])) continue;
           if (bigs.has(it[4])) {  // 큰 필지: 제자리 글자가 화면 가장자리에 잘리면 보이는 부분 안으로 옮김

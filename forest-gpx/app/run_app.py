@@ -1,5 +1,5 @@
 """exe 진입점: 프로그램 창을 연다 (브라우저를 따로 열지 않음).
-BOUNDARY_MARK_HEADLESS=1 이면 창 없이 내부 서버만 띄운다 (빌드 점검용)."""
+FOREST_HEADLESS=1 (예전 BOUNDARY_MARK_HEADLESS) 이면 창 없이 내부 서버만 띄운다 (빌드 점검용)."""
 import os
 import sys
 import traceback
@@ -12,7 +12,7 @@ if __name__ == "__main__":
             setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
     try:
         from boundary_mark.desktop import run
-        run(headless=os.environ.get("BOUNDARY_MARK_HEADLESS") == "1")
+        run(headless="1" in (os.environ.get("FOREST_HEADLESS"), os.environ.get("BOUNDARY_MARK_HEADLESS")))
     except SystemExit:
         raise
     except Exception:
