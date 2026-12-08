@@ -4,6 +4,8 @@
 → 지적도 그림은 선만 받고, 지번은 연속지적도 자료(LP_PA_CBND_BUBUN)에서 필지마다 '글자 놓을 점'
   (필지 안에서 가장 넓은 곳, polylabel) 하나를 구해 보낸다. 점이 든 칸 하나에만 넣어 겹쳐 나오지 않는다.
 칸은 16단계 칸(약 600m) 하나씩, PC 에 보관(지적은 잘 안 바뀜, 30일).
+아주 큰 필지(산 등)는 글자 점이 화면 밖일 수 있어, 칸에 걸친 부분의 모양(칸 크기로 자르고 단순화)도 보내
+화면이 '보이는 부분 안'에 지번을 놓는다.
 """
 from __future__ import annotations
 
@@ -19,7 +21,7 @@ KEEP_DAYS = 30
 
 
 def path(x: int, y: int) -> Path:
-    return CACHE / "jibun1" / str(LZ) / str(x) / f"{y}.json"
+    return CACHE / "jibun2" / str(LZ) / str(x) / f"{y}.json"
 
 
 def saved(x: int, y: int) -> bytes | None:
@@ -44,8 +46,31 @@ def short_jibun(raw: str) -> str:
     return (raw or "").replace(" ", "")
 
 
-def label_items(features: list[dict], bounds) -> list[list]:
-    """[위도, 경도, 지번, 글자 놓을 자리 반지름(m)] — 점이 이 칸 안에 든 필지만"""
+BIG_M = 250  # 이보다 넓은 필지는 모양 조각도 보냄 (확대하면 화면보다 커질 수 있음)
+
+
+def _big_piece(g, bounds) -> list | None:
+    """칸 안에 걸친 부분 모양: [[[경도, 위도], ...] 바깥, 구멍...] 폴리곤 목록 (약 2m 단순화)"""
+    from shapely.geometry import box
+    w, s, e, n = bounds
+    k = math.cos(math.radians((s + n) / 2))
+    minx, miny, maxx, maxy = g.bounds
+    if max((maxx - minx) * k, maxy - miny) * 111320 < BIG_M:
+        return None
+    try:
+        part = g.intersection(box(w, s, e, n)).simplify(2e-5, preserve_topology=True)
+    except Exception:
+        return None
+    polys = [p for p in getattr(part, "geoms", [part]) if p.geom_type == "Polygon" and not p.is_empty and p.area > 0]
+    if not polys:
+        return None
+    r6 = lambda ring: [[round(x, 6), round(y, 6)] for x, y in ring.coords]
+    return [[r6(p.exterior)] + [r6(i) for i in p.interiors] for p in polys]
+
+
+def label_items(features: list[dict], bounds, big: list | None = None) -> list[list]:
+    """[위도, 경도, 지번, 글자 놓을 자리 반지름(m), pnu] — 점이 이 칸 안에 든 필지만.
+    big 을 주면 큰 필지의 칸 안 모양 [pnu, 지번, 폴리곤들] 을 채움"""
     from shapely.geometry import shape
     from shapely.ops import polylabel
     w, s, e, n = bounds
@@ -60,6 +85,10 @@ def label_items(features: list[dict], bounds) -> list[list]:
             g = shape(f["geometry"])
             if g.is_empty:
                 continue
+            if big is not None:
+                piece = _big_piece(g, bounds)
+                if piece:
+                    big.append([pnu, short_jibun(props.get("jibun", "")), piece])
             poly = max(getattr(g, "geoms", [g]), key=lambda p: p.area)
             if not poly.is_valid:
                 poly = poly.buffer(0)
@@ -75,7 +104,7 @@ def label_items(features: list[dict], bounds) -> list[list]:
             continue
         if not (w <= lon < e and s <= lat < n):
             continue
-        out.append([round(lat, 7), round(lon, 7), short_jibun(props.get("jibun", "")), round(r * 111320, 1)])
+        out.append([round(lat, 7), round(lon, 7), short_jibun(props.get("jibun", "")), round(r * 111320, 1), pnu])
     return out
 
 
@@ -97,7 +126,8 @@ def fetch(x: int, y: int, get=None) -> bytes:
         if page >= res["total_pages"] or page >= 20:
             break
         page += 1
-    data = json.dumps({"z": LZ, "items": label_items(feats, b)}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    big: list = []
+    data = json.dumps({"z": LZ, "items": label_items(feats, b, big), "big": big}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     p = path(x, y)
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
