@@ -169,7 +169,7 @@ class Api:
     def save_pdf(self, name: str, w_mm: float, h_mm: float) -> dict:
         """지금 화면(인쇄용 모양)을 PDF 로 — 저장 창으로 자리를 고르고 WebView2 의 PrintToPdf 로 바로 씀"""
         import webview
-        win = getattr(self, "win", None) or (webview.windows[0] if webview.windows else None)
+        win = getattr(self, "_win", None) or (webview.windows[0] if webview.windows else None)
         if win is None:
             return {"ok": False, "error": "창을 찾지 못했습니다"}
         name = re.sub(r'[\\/:*?"<>|]+', " ", str(name or "지도.pdf")).strip() or "지도.pdf"
@@ -241,7 +241,7 @@ def run(headless: bool = False) -> None:
     win = webview.create_window(f"{TITLE} {__version__}", html=splash_html(target), js_api=api, width=w, height=h,
                                 min_size=(960, 640), maximized=maxi, text_select=True, confirm_close=False,
                                 background_color="#EEF1EC")
-    api.win = win
+    api._win = win
 
     def go():
         # 보통은 시작 화면이 스스로 넘어간다. 혹시 그대로면 여기서 넘긴다
