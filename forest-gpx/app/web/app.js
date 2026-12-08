@@ -1279,8 +1279,7 @@
     const L_ = { bases: {}, hyb: null, cad: null, cadLbl: null };
     // 타일은 끌거나 확대하는 동안 받지 않고 멈췄을 때 한꺼번에 받는다 (중간 타일 요청이 쌓여 버벅이던 것), 주변 타일은 넉넉히 남겨 둔다
     const T = { updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 4 };
-    // 바탕지도만은 끄는 중에도 받는다 (멈춘 뒤에야 받으면 가장자리가 비었다가 한꺼번에 채워져 버벅여 보임), 둘레도 더 넉넉히 남김
-    const B = { ...T, updateWhenIdle: false, updateInterval: 150, keepBuffer: 6 };
+    const B = T;  // (1.8.9 에서 끄는 중에도 받게 했더니 요청이 늘어 더 느려져 되돌림)
     const vw = (layer, ext, name) => L.tileLayer('/api/tiles/vworld/' + layer + '/{z}/{y}/{x}', { ...B, maxNativeZoom: 19, maxZoom: 21, attribution: '브이월드 (국토교통부)', name });
     if (S.has_key) { L_.bases['브이월드 위성'] = vw('Satellite', 'jpeg'); L_.bases['브이월드 일반'] = vw('Base', 'png'); L_.bases['브이월드 회색'] = vw('gray', 'png'); }
     let xyz = []; try { xyz = (await api('/api/basemaps')).items; } catch (e) { /* 무시 */ }
@@ -1453,10 +1452,10 @@
   // ---------- 설정 ----------
   const dlg = $('#settings');
   $('#settingsBtn').addEventListener('click', async () => {
+    $('#settingsMsg').textContent = '';
+    if (!dlg.open) dlg.showModal();  // 창은 바로 띄우고 내용은 뒤이어 채움 (서버가 바쁠 때 눌러도 반응 없던 것)
     try { const s = await api('/api/settings'); $('#vdomain').value = s.domain || ''; $('#vkey').placeholder = s.has_key ? '저장됨 (끝자리 ' + s.key_tail + ')' : '브이월드에서 발급받은 키'; $('#kkey').placeholder = s.has_koneps ? '저장됨 (끝자리 ' + s.koneps_tail + ')' : '공공데이터포털에서 받은 일반 인증키'; } catch (e) { /* 서버가 없어도 창은 연다 */ }
     showConn();
-    $('#settingsMsg').textContent = '';
-    dlg.showModal();
   });
   // 연결된 서버 주소 (각 화면에서는 숨기고 여기서만 보여 줌)
   async function showConn() {

@@ -410,12 +410,36 @@ def forestfn_status():
     return status()
 
 
+# ---------- 지도 칸 요청은 따로 정해 둔 일꾼만 ----------
+# 산림청·브이월드 지도 칸은 하나에 몇 초~수십 초 걸리기도 한다. 화면이 칸을 수십 장 한꺼번에 부르면
+# 서버 일꾼(기본 40)을 다 붙잡아 설정·필지 조회 같은 다른 요청이 십몇 초씩 줄을 섰다(프로그램이 멈춘 듯 보임).
+# → 칸 요청은 종류별로 정해 둔 수만큼만 동시에 처리하고, 나머지 요청은 바로 처리되게 한다.
+_LIMITS: dict = {}
+LIMIT_N = {"fgis": 8, "tiles": 16, "layers": 4}
+
+
+def _own_threads(kind: str):
+    import functools
+
+    def deco(fn):
+        @functools.wraps(fn)
+        async def run(*a, **k):
+            import anyio
+            lim = _LIMITS.get(kind)
+            if lim is None:
+                lim = _LIMITS[kind] = anyio.CapacityLimiter(LIMIT_N[kind])
+            return await anyio.to_thread.run_sync(functools.partial(fn, *a, **k), limiter=lim)
+        return run
+    return deco
+
+
 def _blank_png(data: bytes) -> bool:
     from .fgis import _blank
     return _blank(data)
 
 
 @app.get("/api/fgis/tile/{kind}/{z}/{x}/{y}")
+@_own_threads("fgis")
 def fgis_tile(kind: str, z: int, x: int, y: int, r: int = 0):
     """필지정보통합조회 지도에 겹치는 산림청 지도 (산림기능구분도·나무지도).
     일부만 받았으면 503 → 화면이 조금씩 더 기다리며 다시 받음 (r = 몇 번째). 여덟 번째부터는 받은 만큼이라도 보여 줌"""
@@ -528,6 +552,7 @@ def topo_clear():
 
 
 @app.get("/api/contour")
+@_own_threads("layers")
 def contour_geojson(w: float, s: float, e: float, n: float, z: int):
     from .contour import ContourError, geojson
     try:
@@ -537,6 +562,7 @@ def contour_geojson(w: float, s: float, e: float, n: float, z: int):
 
 
 @app.get("/api/ri")
+@_own_threads("layers")
 def ri_geojson(w: float, s: float, e: float, n: float, z: int):
     from .ri import RiError, geojson
     try:
@@ -1398,6 +1424,7 @@ def set_basemaps(req: BasemapsReq):
 
 
 @app.get("/api/tiles/vworld/{layer}/{z}/{y}/{x}")
+@_own_threads("tiles")
 def tile_vworld(layer: str, z: int, y: int, x: int):
     from .tiles import vworld_tile
     data, ctype = _tile(vworld_tile, layer, z, y, x)
@@ -1405,6 +1432,7 @@ def tile_vworld(layer: str, z: int, y: int, x: int):
 
 
 @app.get("/api/tiles/cadastral/{z}/{x}/{y}")
+@_own_threads("tiles")
 def tile_cadastral(z: int, x: int, y: int, labels: int = 0):
     from .tiles import cadastral_tile
     data, ctype = _tile(cadastral_tile, z, x, y, bool(labels))
@@ -1412,6 +1440,7 @@ def tile_cadastral(z: int, x: int, y: int, labels: int = 0):
 
 
 @app.get("/api/tiles/google/{z}/{x}/{y}")
+@_own_threads("tiles")
 def tile_google(z: int, x: int, y: int):
     from .tiles import google_tile
     data, ctype, cc = _tile(google_tile, z, x, y)

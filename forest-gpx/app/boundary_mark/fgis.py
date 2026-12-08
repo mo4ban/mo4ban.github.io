@@ -186,7 +186,8 @@ DISK_DAYS = 30
 
 def _disk_path(kind: str, z: int, x: int, y: int):
     from .paths import CONF
-    return CONF / "fgis_tiles3" / kind / str(z) / str(x) / f"{y}.png"
+    # 산림기능은 예전 보관분(fgis_tiles2)을 그대로 씀. 나무지도만 소축척 채우기(1.8.8) 때문에 새 폴더
+    return CONF / ("fgis_tiles3" if kind == "stand" else "fgis_tiles2") / kind / str(z) / str(x) / f"{y}.png"
 
 
 def _disk_get(kind: str, z: int, x: int, y: int) -> bytes | None:

@@ -91,7 +91,7 @@
     // 그 주소가 안 되는 PC 면 처음 몇 장이 실패할 때 원래 주소로 돌아감. 실패한 칸은 3초 뒤 두 번까지 다시 받음
     const fgisLayer = (kind) => {
       const local = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port;
-      const path = '/api/fgis/tile/' + kind + '/{z}/{x}/{y}?v=4';
+      const path = '/api/fgis/tile/' + kind + '/{z}/{x}/{y}?v=' + (kind === 'stand' ? 4 : 3);
       const lay = L.tileLayer(local ? 'http://{s}.localhost:' + location.port + path : path, { subdomains: ['t1', 't2', 't3', 't4'],
         minZoom: 11, maxNativeZoom: 18, maxZoom: 21, opacity: kind === 'fn' ? 0.5 : 0.6, zIndex: 4, updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 4, attribution: '산림청' });
       let ok = 0, bad = 0, multi = !!local;
