@@ -124,7 +124,25 @@ def vworld_tile(layer: str, z: int, y: int, x: int) -> tuple[bytes, str]:
         url = f"https://api.vworld.kr/req/wmts/1.0.0/{key}/{layer}/{z}/{y}/{x}.{ext}"
         data, ctype, _ = _fetch(url, {"Referer": domain})
         return _image_or_error(data, ctype)
-    return _cached(CACHE / "vworld" / layer / str(z) / str(x) / f"{y}.{ext}", make), f"image/{ext}"
+    return _cached(vworld_path(layer, z, y, x), make), f"image/{ext}"
+
+
+def vworld_path(layer: str, z: int, y: int, x: int) -> Path:
+    return CACHE / "vworld" / layer / str(z) / str(x) / f"{y}.{VW_LAYERS.get(layer, 'png')}"
+
+
+def cadastral_path(z: int, x: int, y: int, labels: bool) -> Path:
+    return CACHE / "cadastral3" / ("lbl" if labels else "line") / str(z) / str(x) / f"{y}.png"
+
+
+def saved(path: Path) -> bytes | None:
+    """PC 에 보관된 지도 그림 (기한 안). 없으면 None"""
+    try:
+        if path.exists() and time.time() - path.stat().st_mtime < CACHE_DAYS * 86400:
+            return path.read_bytes()
+    except OSError:
+        pass
+    return None
 
 
 # ---------- 브이월드 연속지적도 (WMS) ----------
@@ -182,7 +200,7 @@ def cadastral_tile(z: int, x: int, y: int, labels: bool) -> tuple[bytes, str]:
             "EXCEPTIONS": "text/xml", "key": key, "domain": domain})
         data, ctype, _ = _fetch("https://api.vworld.kr/req/wms?" + q, {"Referer": domain})
         return _strip_fill(_image_or_error(data, ctype))
-    return _cached(CACHE / "cadastral3" / ("lbl" if labels else "line") / str(z) / str(x) / f"{y}.png", make), "image/png"
+    return _cached(cadastral_path(z, x, y, labels), make), "image/png"
 
 
 # ---------- 구글 위성 (Google Maps Platform · Map Tiles API, 2D 타일) ----------

@@ -454,16 +454,20 @@ def find(area, epsg: int, interval: float, simplify: float = 0.0) -> dict | None
             rows = con.execute(f"SELECT l.elev, l.wkb FROM line_idx i JOIN line l ON l.id=i.id WHERE i.minx<=? AND i.maxx>=? AND i.miny<=? "
                                f"AND i.maxy>=? AND l.sheet_id IN ({q})", (x1, x0, y1, y0, *ids)).fetchall()
             by: dict[float, list] = {}
-            for elev, blob in rows:
-                if abs(elev / interval - round(elev / interval)) > 1e-6:
-                    continue
-                g = wkb.loads(blob)
+            rows = [(e, b) for e, b in rows if abs(e / interval - round(e / interval)) <= 1e-6]
+            if rows:  # 선 줄이기·자르기·좌표 바꾸기를 한꺼번에 (하나씩 하면 화면 한 번에 0.3~0.4초)
+                import numpy as np
+                import shapely
+                gs = shapely.from_wkb([b for _, b in rows])
                 if simplify:
-                    g = g.simplify(simplify)
-                cut = g.intersection(cov)
-                for p in ([cut] if isinstance(cut, LineString) else getattr(cut, "geoms", [])):
-                    if isinstance(p, LineString) and p.length > 0.5:
-                        by.setdefault(elev, []).append(transform(lambda x, y, z=None: back.transform(x, y), p))
+                    gs = shapely.simplify(gs, simplify)
+                shapely.prepare(cov)
+                cuts = shapely.intersection(gs, cov)
+                fwd = lambda xy: np.column_stack(back.transform(xy[:, 0], xy[:, 1]))  # noqa: E731
+                for (elev, _), cut in zip(rows, cuts):
+                    for p in ([cut] if isinstance(cut, LineString) else getattr(cut, "geoms", [])):
+                        if isinstance(p, LineString) and p.length > 0.5:
+                            by.setdefault(elev, []).append(shapely.transform(p, fwd))
             pts = []
             for elev, x, y in con.execute(f"SELECT p.elev, p.x, p.y FROM pt_idx i JOIN pt p ON p.id=i.id WHERE i.minx<=? AND i.maxx>=? "
                                           f"AND i.miny<=? AND i.maxy>=? AND p.sheet_id IN ({q})", (x1, x0, y1, y0, *ids)):

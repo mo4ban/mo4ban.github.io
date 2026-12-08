@@ -457,6 +457,9 @@ def _fgis_saved(kind: str, z: int, x: int, y: int, r: int = 0):
         return None
     got = _disk_get(kind, z, x, y)
     if got:
+        if kind == "stand":
+            from .fgis import crisp_labels
+            got = crisp_labels(got)
         return Response(got, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
     return None
 
@@ -483,6 +486,9 @@ def fgis_tile(kind: str, z: int, x: int, y: int, r: int = 0):
         raise HTTPException(503, "산림청 지도가 빈 그림을 줌")
     if blank:
         complete = False
+    if kind == "stand":
+        from .fgis import crisp_labels
+        data = crisp_labels(data)
     # 일부만 받은 그림은 보관하지 않음 (빈 칸이 하루 동안 남던 문제)
     return Response(data, media_type="image/png", headers={"Cache-Control": "max-age=86400" if complete else "no-store"})
 
@@ -1451,8 +1457,27 @@ def set_basemaps(req: BasemapsReq):
         raise HTTPException(400, str(e))
 
 
+def _saved_tile(path, ctype):
+    """PC 에 보관된 바탕지도·지적도 그림은 줄 서지 않고 바로 (받는 중인 칸 뒤에서 기다리지 않게)"""
+    from .tiles import saved
+    got = saved(path)
+    return Response(got, media_type=ctype, headers={"Cache-Control": "max-age=604800"}) if got else None
+
+
+def _saved_vworld(layer: str, z: int, y: int, x: int):
+    from .tiles import VW_LAYERS, vworld_path
+    if layer not in VW_LAYERS:
+        return None
+    return _saved_tile(vworld_path(layer, z, y, x), "image/" + VW_LAYERS[layer])
+
+
+def _saved_cadastral(z: int, x: int, y: int, labels: int = 0):
+    from .tiles import cadastral_path
+    return _saved_tile(cadastral_path(z, x, y, bool(labels)), "image/png")
+
+
 @app.get("/api/tiles/vworld/{layer}/{z}/{y}/{x}")
-@_own_threads("tiles")
+@_own_threads("tiles", fast=lambda layer, z, y, x: _saved_vworld(layer, z, y, x))
 def tile_vworld(layer: str, z: int, y: int, x: int):
     from .tiles import vworld_tile
     data, ctype = _tile(vworld_tile, layer, z, y, x)
@@ -1460,7 +1485,7 @@ def tile_vworld(layer: str, z: int, y: int, x: int):
 
 
 @app.get("/api/tiles/cadastral/{z}/{x}/{y}")
-@_own_threads("tiles")
+@_own_threads("tiles", fast=lambda z, x, y, labels=0: _saved_cadastral(z, x, y, labels))
 def tile_cadastral(z: int, x: int, y: int, labels: int = 0):
     from .tiles import cadastral_tile
     data, ctype = _tile(cadastral_tile, z, x, y, bool(labels))

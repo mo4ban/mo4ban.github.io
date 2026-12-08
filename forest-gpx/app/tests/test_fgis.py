@@ -298,3 +298,36 @@ def test_stand_legend_has_small_scale_fill():
     lg = G.legend("stand", fake_server(0)[0])
     assert len(lg["fill"]["items"]) == 19 and lg["fill"]["items"][0] == ["경작지", "#DBCD00"] and "빗금" in lg["fill"]["note"]
     assert "fill" not in G.legend("fn")
+
+
+def test_crisp_labels_keeps_names_dark_and_fades_fill():
+    """나무 이름(검은 글자+흰 테두리)은 진하게, 색칠은 STAND_ALPHA 만큼 옅게"""
+    import io
+
+    from PIL import Image, ImageDraw
+
+    from boundary_mark import fgis
+    im = Image.new("RGBA", (256, 256), (207, 249, 66, 255))
+    d = ImageDraw.Draw(im)
+    d.rectangle((100, 100, 140, 112), fill=(255, 255, 255, 255))   # 흰 테두리
+    d.rectangle((102, 102, 138, 110), fill=(1, 1, 1, 255))         # 검은 글자
+    d.line([(0, 250), (250, 0)], fill=(255, 255, 255, 255))         # 소축척 빗금(글자에서 먼 흰 선)
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    out = Image.open(io.BytesIO(fgis.crisp_labels(buf.getvalue()))).convert("RGBA")
+    assert out.getpixel((120, 106))[3] == 255      # 글자
+    assert out.getpixel((120, 101))[3] == 255      # 테두리
+    assert out.getpixel((10, 10))[3] == int(255 * fgis.STAND_ALPHA)   # 색칠
+    assert out.getpixel((200, 50))[3] == int(255 * fgis.STAND_ALPHA)  # 빗금
+
+
+def test_crisp_labels_without_names_only_fades():
+    import io
+
+    from PIL import Image
+
+    from boundary_mark import fgis
+    buf = io.BytesIO()
+    Image.new("RGBA", (256, 256), (155, 192, 41, 255)).save(buf, "PNG")
+    out = Image.open(io.BytesIO(fgis.crisp_labels(buf.getvalue()))).convert("RGBA")
+    assert out.getchannel("A").getextrema() == (int(255 * fgis.STAND_ALPHA),) * 2

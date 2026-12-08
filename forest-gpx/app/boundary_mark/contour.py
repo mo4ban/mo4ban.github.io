@@ -24,6 +24,7 @@ from .tiles import CACHE, TileError, _cached, _fetch
 URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 MAX_ZOOM = 14          # 원자료가 30m 라 그 이상은 늘린 그림
 MAX_TILES = 64
+DEM_PARALLEL = 8    # 표고 타일 동시에 받는 수
 INTERVALS = (5, 10, 20, 50)
 DEM_SOURCE = "Terrain Tiles (Mapzen·AWS 공개자료), 원자료 NASA SRTM 2000년 촬영, 약 30m 격자"
 APPROX_NOTE = ("브이월드 등고선이 없는 곳이라 30m 표고자료로 계산한 추정 등고선입니다. 정확하지 않을 수 있습니다 "
@@ -76,18 +77,18 @@ def dem(bounds: tuple[float, float, float, float], z: int = MAX_ZOOM, get_tile=N
     ty = range(int(y0), int(y1) + 1)
     if len(tx) * len(ty) > MAX_TILES:
         raise ContourError("등고선 범위가 너무 넓습니다. 지도를 더 확대하거나 반경을 줄여 주세요.")
-    rows = []
-    size = None
-    for y in ty:
-        row = []
-        for x in tx:
-            try:
-                t = _decode(get_tile(z, x, y))
-            except TileError as er:
-                raise ContourError(f"표고 자료를 받지 못했습니다: {er}") from er
-            size = t.shape[0]
-            row.append(t)
-        rows.append(np.hstack(row))
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(xy):
+        try:
+            return _decode(get_tile(z, xy[0], xy[1]))
+        except TileError as er:
+            raise ContourError(f"표고 자료를 받지 못했습니다: {er}") from er
+    keys = [(x, y) for y in ty for x in tx]
+    with ThreadPoolExecutor(min(DEM_PARALLEL, len(keys))) as ex:  # 처음 가 보는 곳: 표고 타일을 하나씩 받으면 몇 초 걸림
+        got = dict(zip(keys, ex.map(one, keys)))
+    size = got[keys[0]].shape[0]
+    rows = [np.hstack([got[(x, y)] for x in tx]) for y in ty]
     h = np.vstack(rows)
     px = (np.arange(h.shape[1]) + 0.5) / size + tx[0]
     py = (np.arange(h.shape[0]) + 0.5) / size + ty[0]

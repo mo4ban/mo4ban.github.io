@@ -354,6 +354,29 @@ def _fill_small(out, z: int, x: int, y: int, fetch):
     return res
 
 
+STAND_ALPHA = 0.6   # 나무지도 색칠은 이만큼만 진하게 (위성 사진이 비쳐 보이게). 나무 이름 글자는 그대로 진하게
+
+
+def crisp_labels(data: bytes, fill_alpha: float = STAND_ALPHA) -> bytes:
+    """산림청 나무지도 그림의 나무 이름(검은 글자 + 흰 테두리, 산림청이 17단계부터 그려 줌)은 진하게 두고
+    나머지 색칠만 fill_alpha 로 옅게. (예전엔 화면에서 통째로 0.6 → 위성 사진 위에서 글자가 흐려 안 읽혔음)"""
+    from PIL import Image, ImageChops, ImageFilter
+    im = Image.open(io.BytesIO(data)).convert("RGBA")
+    r, g, b, a = im.split()
+    faded = a.point(lambda v: int(v * fill_alpha))
+    hi = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    black = ImageChops.multiply(hi.point(lambda v: 255 if v <= 24 else 0), a.point(lambda v: 255 if v > 0 else 0))
+    if black.getextrema()[1] == 0:
+        im.putalpha(faded)
+    else:
+        lo = ImageChops.darker(ImageChops.darker(r, g), b)
+        halo = ImageChops.multiply(black.filter(ImageFilter.MaxFilter(5)), lo.point(lambda v: 255 if v >= 245 else 0))
+        im.putalpha(Image.composite(a, faded, ImageChops.lighter(black, halo)))
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
+
+
 # ---------- 범례 ----------
 # 산림기능구분도: 산림청 지도 화면 범례 (범례 파일이 막혀 있어 화면에서 옮김, 2024-03-27 갱신)
 FN_LEGEND = [("수원함양", "#0040FF"), ("산지재해방지", "#FF4DC4"), ("자연환경보전", "#F22F00"),

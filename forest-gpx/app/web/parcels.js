@@ -91,9 +91,9 @@
     // 그 주소가 안 되는 PC 면 처음 몇 장이 실패할 때 원래 주소로 돌아감. 실패한 칸은 3초 뒤 두 번까지 다시 받음
     const fgisLayer = (kind) => {
       const local = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port;
-      const path = '/api/fgis/tile/' + kind + '/{z}/{x}/{y}?v=' + (kind === 'stand' ? 4 : 3);
+      const path = '/api/fgis/tile/' + kind + '/{z}/{x}/{y}?v=' + (kind === 'stand' ? 5 : 3);  // 나무지도 5: 옅게 하기는 서버가 (이름 글자만 진하게)
       const lay = L.tileLayer(local ? 'http://{s}.localhost:' + location.port + path : path, { subdomains: ['t1', 't2', 't3', 't4'],
-        minZoom: 11, maxNativeZoom: 18, maxZoom: 21, opacity: kind === 'fn' ? 0.5 : 0.6, zIndex: 4, updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 4, attribution: '산림청' });
+        minZoom: 11, maxNativeZoom: 18, maxZoom: 21, opacity: kind === 'fn' ? 0.5 : 1, zIndex: 4, updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 4, attribution: '산림청' });
       let ok = 0, bad = 0, multi = !!local;
       lay.on('tileload', () => { ok++; });
       lay.on('tileerror', (e) => {
@@ -139,8 +139,10 @@
       const view = m.getBounds();
       if (ST.cline && ST.cz === z && ST.cbox && ST.cbox.contains(view)) return;  // 이미 받아 둔 범위 안에서 움직이면 다시 안 받음
       const b = view.pad(0.3); note.textContent = '불러오는 중';  // 둘레를 넉넉히 받아 조금씩 끌 때는 서버에 안 묻게
-      let g; try { g = await fx().api('/api/contour?w=' + b.getWest().toFixed(6) + '&s=' + b.getSouth().toFixed(6) + '&e=' + b.getEast().toFixed(6) + '&n=' + b.getNorth().toFixed(6) + '&z=' + z); }
-      catch (e) { if (seq === ST.cseq) note.textContent = e.message; return; }
+      if (ST.cabort) ST.cabort.abort();  // 앞에 보낸 요청은 끊음 → 서버가 안 보이게 된 범위를 계산하느라 늦어지지 않게
+      const ab = ST.cabort = new AbortController();
+      let g; try { g = await fx().api('/api/contour?w=' + b.getWest().toFixed(6) + '&s=' + b.getSouth().toFixed(6) + '&e=' + b.getEast().toFixed(6) + '&n=' + b.getNorth().toFixed(6) + '&z=' + z, { signal: ab.signal }); }
+      catch (e) { if (seq === ST.cseq && !ab.signal.aborted) note.textContent = e.message; return; }
       if (seq !== ST.cseq || !ST.cmap) return;  // 그 사이 지도를 또 움직였으면 버린다
       if (ST.cline) m.removeLayer(ST.cline);
       ST.cbox = b; ST.cz = z;
