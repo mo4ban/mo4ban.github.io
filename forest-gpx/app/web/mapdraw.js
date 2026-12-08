@@ -85,7 +85,7 @@
   // ---------- 마커 그림 (QGIS SVG 의 param(fill) 자리를 바꿔 색을 넣음) ----------
   const SVG = {};
   function glyph(name) {
-    if (name === 'pin') return Promise.resolve('');
+    if (name === 'pin' || !Object.prototype.hasOwnProperty.call(MNAME, name)) return Promise.resolve('');  // 목록에 있는 기호만 (불러온 파일의 이상한 이름으로 다른 주소를 읽지 않게)
     if (!SVG[name]) {
       SVG[name] = fetch('vendor/qgis-svg/' + name + '.svg').then((r) => r.ok ? r.text() : '').then((t) => {
         t = t.replace(/<\?xml[^>]*>/, '').replace(/<!DOCTYPE[^>]*>/i, '').replace(/<script[\s\S]*?<\/script>/gi, '');
@@ -547,7 +547,10 @@
           const it = { id: uid(), type: t, pts, color: okColor(pr.color), width: +pr.width || style.width, size: +pr.size || style.size };
           const txt = pr.text != null ? pr.text : (pr.name || pr.Name || pr.label || '');
           if (t === 'text' || t === 'marker') it.text = String(txt || (t === 'text' ? '글자' : ''));
-          if (t === 'marker') { it.icon = typeof pr.icon === 'string' ? pr.icon : 'pin'; it.frame = typeof pr.frame === 'string' ? pr.frame : 'pin'; }
+          if (t === 'marker') {  // 기호·바탕은 목록에 있는 이름만
+            it.icon = typeof pr.icon === 'string' && Object.prototype.hasOwnProperty.call(MNAME, pr.icon) ? pr.icon : 'pin';
+            it.frame = FRAMES.some(([k]) => k === pr.frame) ? pr.frame : 'pin';
+          }
           if (pr.hideBox) it.hideBox = true;
           if (Array.isArray(pr.boxAt) && pr.boxAt.length === 2) it.boxAt = [+pr.boxAt[0], +pr.boxAt[1]];
           out.push(it);
