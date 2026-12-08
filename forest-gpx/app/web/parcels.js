@@ -125,6 +125,38 @@
     if (window.ResizeObserver) new ResizeObserver(() => m.invalidateSize({ pan: false })).observe(el);
     renderSearch();
     drawContours(); riO.set(ST.ri);
+    // 그리기·측정·글자·마커 + 인쇄·PDF
+    ST.draw = window.FXDraw.attach(m, $('#view-parcels'), { onPrint: () => openPrint(el, savedOv, LEG) });
+  }
+
+  // ---------- 인쇄·PDF ----------
+  function openPrint(el, ov, LEG) {
+    const sel = [...ST.sel.values()].map((s) => s.info);
+    const title = sel.length ? shortName(sel[0]) + (sel.length > 1 ? ' 외 ' + (sel.length - 1) + '필지' : '') : '필지정보통합조회';
+    const sub = sel.length ? (sel[0].addr || '').replace(/\s*\S+[동리가]\s+(산\s*)?[\d-]+\s*$/, '') : '';
+    document.body.classList.add('pl-hide-draw');
+    window.FXPrint.open({
+      map: ST.map, mapEl: el, title, subtitle: sub, baseLayer: () => ST.base,
+      busy: () => /불러오는/.test(($('#pcCNote') || {}).textContent || ''),
+      onClose: () => document.body.classList.remove('pl-hide-draw'),
+      legend: async (b, z) => {
+        const g = [];
+        const base = [];
+        if (ST.sel.size) base.push(['선택 필지', '#F2C230', 'area']);
+        if (ST.cmap && ST.cline) base.push(['등고선 (' + (($('#pcCNote') || {}).textContent || '').replace(/ ·.*$/, '') + ')', '#B4561E', 'line']);
+        if (ST.ri) base.push(['법정리 경계', '#FFFFFF', 'dash']);
+        if (base.length) g.push({ title: '지도', items: base });
+        const q = '?w=' + b.getWest() + '&s=' + b.getSouth() + '&e=' + b.getEast() + '&n=' + b.getNorth() + '&z=' + z;
+        for (const [k, t] of [['stand', '나무지도 (산림청 대축척 임상도)'], ['fn', '산림기능구분도 (산림청)']]) {
+          if (!ov[k]) continue;
+          let r = null; try { r = await fx().api('/api/fgis/legend-view/' + k + q); } catch (e) { r = null; }
+          const items = r ? r.items : ((LEG[k] && LEG[k].items) || []);
+          if (items.length) g.push({ title: t, items: items.map(([n, c]) => [n, c, k === 'fn' ? 'area' : 'box']) });
+          if (r && r.fill && r.fill.length) g.push({ title: '빗금: 소축척 임상도 (대축척 자료 없는 곳)', items: r.fill.map(([n, c]) => [n, c, 'hatch']) });
+        }
+        return g;
+      },
+    });
   }
 
   // ---------- 등고선 (지도) : 보이는 범위만, 확대 단계에 따라 간격 50·20·10·5m ----------
@@ -186,6 +218,7 @@
 
   async function clickAt(ev) {
     const m = ST.map;
+    if (m.fxTool) return;  // 그리기·측정 중에는 필지 조회 쉼
     if (m.getZoom() < 15) { fx().toast('지적도가 보이게 더 확대하세요.'); return; }
     const multi = ev.originalEvent && (ev.originalEvent.ctrlKey || ev.originalEvent.metaKey);
     let p;

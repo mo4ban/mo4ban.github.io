@@ -1,0 +1,3 @@
+이 폴더의 SVG 기호·방위표는 QGIS 3.44 (https://qgis.org) 에 들어 있는 SVG 기호 모음(apps/qgis-ltr/svg)에서 가져왔습니다.
+QGIS 와 그 기호 모음의 사용 조건은 QGIS 의 LICENSE(GNU GPL v2 이상)와 각 기호 출처(SJJB Map Icons, GPS icons 등)를 따릅니다.
+색은 QGIS 처럼 param(fill)·param(outline) 자리를 화면에서 바꿔 씁니다.

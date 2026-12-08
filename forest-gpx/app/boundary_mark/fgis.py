@@ -482,6 +482,57 @@ def _stand_legend(fetch=None) -> dict:
     return {"items": [list(x) for x in STAND_LEGEND], "src": "산림청 지도 화면 범례", "note": ", ".join(errs)[:120]}
 
 
+VIEW_TILES = 36     # 범례 고를 때 볼 지도 칸 수 (넘으면 한 단계 작은 축척으로)
+
+
+def legend_in_view(kind: str, bounds: tuple[float, float, float, float], z: int, get=None) -> dict:
+    """화면(경위도 bounds = 서,남,동,북) 안에 실제로 보이는 범례 항목만 — 인쇄 범례용.
+    PC 에 보관된 지도 그림의 색을 세어 범례 색과 맞춤 (보관 안 된 칸은 건너뜀, 산림청에 새로 묻지 않음)"""
+    from PIL import Image
+    if kind not in ("fn", "stand"):
+        raise FgisError("모르는 지도입니다: " + kind)
+    get = get or (lambda zz, xx, yy: _disk_get(kind, zz, xx, yy))
+    w, s, e, n = bounds
+    z = max(OVERLAY_MIN_Z, min(18, int(z)))
+
+    def rng(zz):
+        k = 2 ** zz
+        tx = lambda lon: int((lon + 180) / 360 * k)  # noqa: E731
+        ty = lambda lat: int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * k)  # noqa: E731
+        return range(tx(w), tx(e) + 1), range(ty(n), ty(s) + 1)
+    xs, ys = rng(z)
+    while len(xs) * len(ys) > VIEW_TILES and z > OVERLAY_MIN_Z:
+        z -= 1
+        xs, ys = rng(z)
+    main = FN_LEGEND if kind == "fn" else [tuple(x) for x in legend("stand").get("items", [])] or STAND_LEGEND
+    groups = [("main", main)] + ([("fill", SMALL_LEGEND)] if kind == "stand" else [])
+    pal = [(g, name, tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))) for g, items in groups for name, c in items]
+    count: dict = {}
+    total = 0
+    seen = 0
+    for x in xs:
+        for y in ys:
+            raw = get(z, x, y)
+            if not raw:
+                continue
+            seen += 1
+            im = Image.open(io.BytesIO(raw)).convert("RGBA")
+            for cnt, (r, g, b, a) in im.getcolors(65536) or []:
+                if a < 200:
+                    continue
+                total += cnt
+                best, bd = None, 40
+                for key, name, (pr, pg, pb) in pal:
+                    d = abs(r - pr) + abs(g - pg) + abs(b - pb)
+                    if d < bd:
+                        best, bd = (key, name), d
+                if best:
+                    count[best] = count.get(best, 0) + cnt
+    least = max(30, total * 0.002)
+    out = {g: [[name, c] for name, c in items if count.get((g, name), 0) >= least] for g, items in groups}
+    return {"items": out["main"], "fill": out.get("fill", []), "tiles": seen, "z": z}
+
+
 def test(lon: float = 127.33, lat: float = 38.16, fetch=None) -> dict:
     """설정의 '산림청 지도 연결 시험' — 어디서 막히는지 그대로 보여 준다 (철원 갈말 북쪽, 파일에 없는 곳)."""
     from PIL import Image

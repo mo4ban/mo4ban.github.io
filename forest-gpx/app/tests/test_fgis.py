@@ -331,3 +331,27 @@ def test_crisp_labels_without_names_only_fades():
     Image.new("RGBA", (256, 256), (155, 192, 41, 255)).save(buf, "PNG")
     out = Image.open(io.BytesIO(fgis.crisp_labels(buf.getvalue()))).convert("RGBA")
     assert out.getchannel("A").getextrema() == (int(255 * fgis.STAND_ALPHA),) * 2
+
+
+def test_legend_in_view_lists_only_colors_on_screen():
+    """인쇄 범례: 화면 안 지도 그림에 실제로 있는 색만 (아주 조금 섞인 색은 뺌)"""
+    import io
+
+    from PIL import Image, ImageDraw
+
+    from boundary_mark import fgis
+    im = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 0, 255, 120), fill=(0xA5, 0x91, 0x68, 255))     # 소나무
+    d.rectangle((0, 121, 255, 255), fill=(0x9B, 0xC0, 0x29, 255))   # 침활혼효림
+    d.point((5, 5), fill=(0x81, 0x5E, 0x29, 255))                     # 기타침엽수 한 점 → 빠짐
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    fgis._state["stand_legend"] = {"items": [list(x) for x in fgis.STAND_LEGEND]}
+    try:
+        r = fgis.legend_in_view("stand", (127.30, 38.10, 127.301, 38.101), 16, get=lambda z, x, y: buf.getvalue())
+    finally:
+        fgis._state.pop("stand_legend", None)
+    names = [n for n, _ in r["items"]]
+    assert names == ["소나무", "침활혼효림"]
+    assert r["fill"] == []

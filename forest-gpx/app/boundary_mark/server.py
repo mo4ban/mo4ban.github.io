@@ -493,6 +493,17 @@ def fgis_tile(kind: str, z: int, x: int, y: int, r: int = 0):
     return Response(data, media_type="image/png", headers={"Cache-Control": "max-age=86400" if complete else "no-store"})
 
 
+@app.get("/api/fgis/legend-view/{kind}")
+@_own_threads("layers")
+def fgis_legend_view(kind: str, w: float, s: float, e: float, n: float, z: int):
+    """인쇄 범례: 화면에 보이는 산림청 지도 색만"""
+    from .fgis import FgisError, legend_in_view
+    try:
+        return legend_in_view(kind, (w, s, e, n), z)
+    except FgisError as er:
+        raise HTTPException(400, str(er))
+
+
 @app.get("/api/fgis/legend/{kind}")
 def fgis_legend(kind: str):
     from .fgis import FgisError, legend

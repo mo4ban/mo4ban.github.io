@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import socket
 import sys
 import threading
@@ -165,6 +166,54 @@ class Api:
     def version(self) -> str:
         return __version__
 
+    def save_pdf(self, name: str, w_mm: float, h_mm: float) -> dict:
+        """지금 화면(인쇄용 모양)을 PDF 로 — 저장 창으로 자리를 고르고 WebView2 의 PrintToPdf 로 바로 씀"""
+        import webview
+        win = getattr(self, "win", None) or (webview.windows[0] if webview.windows else None)
+        if win is None:
+            return {"ok": False, "error": "창을 찾지 못했습니다"}
+        name = re.sub(r'[\\/:*?"<>|]+', " ", str(name or "지도.pdf")).strip() or "지도.pdf"
+        got = win.create_file_dialog(webview.SAVE_DIALOG, save_filename=name, file_types=("PDF 파일 (*.pdf)",))
+        if not got:
+            return {"ok": False, "cancel": True}
+        path = got if isinstance(got, str) else got[0]
+        if not path.lower().endswith(".pdf"):
+            path += ".pdf"
+        try:
+            return _print_pdf(win, path, float(w_mm), float(h_mm))
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e) or e.__class__.__name__}
+
+
+def _print_pdf(win, path: str, w_mm: float, h_mm: float, timeout: float = 60) -> dict:
+    from System import Action  # pythonnet (pywebview 가 Windows 에서 씀)
+    form = win.native
+    box: dict = {}
+
+    def start():
+        try:
+            core = form.browser.webview.CoreWebView2
+            ps = core.Environment.CreatePrintSettings()
+            ps.PageWidth, ps.PageHeight = w_mm / 25.4, h_mm / 25.4
+            ps.MarginTop = ps.MarginBottom = ps.MarginLeft = ps.MarginRight = 0.0
+            ps.ShouldPrintBackgrounds = True
+            ps.ShouldPrintHeaderAndFooter = False
+            box["task"] = core.PrintToPdfAsync(path, ps)
+        except Exception as e:  # noqa: BLE001
+            box["err"] = e
+    form.Invoke(Action(start))
+    if "err" in box:
+        raise box["err"]
+    task = box["task"]
+    t0 = time.time()
+    while not task.IsCompleted and time.time() - t0 < timeout:
+        time.sleep(0.1)
+    if not task.IsCompleted:
+        return {"ok": False, "error": "PDF 만들기가 너무 오래 걸립니다"}
+    if task.IsFaulted:
+        return {"ok": False, "error": str(task.Exception)}
+    return {"ok": bool(task.Result), "path": path} if task.Result else {"ok": False, "error": "PDF 를 쓰지 못했습니다 (파일이 열려 있는지 확인)"}
+
 
 def run(headless: bool = False) -> None:
     port = free_port()
@@ -188,9 +237,11 @@ def run(headless: bool = False) -> None:
     store.mkdir(parents=True, exist_ok=True)
     w, h, maxi = window_geometry(work_area())
     target = base + "/?v=" + __version__
-    win = webview.create_window(f"{TITLE} {__version__}", html=splash_html(target), js_api=Api(base), width=w, height=h,
+    api = Api(base)
+    win = webview.create_window(f"{TITLE} {__version__}", html=splash_html(target), js_api=api, width=w, height=h,
                                 min_size=(960, 640), maximized=maxi, text_select=True, confirm_close=False,
                                 background_color="#EEF1EC")
+    api.win = win
 
     def go():
         # 보통은 시작 화면이 스스로 넘어간다. 혹시 그대로면 여기서 넘긴다
