@@ -6,7 +6,7 @@ on:
     paths:
       - "forest-gpx/app/**"
       - "forest-gpx/server/**"
-      - ".github/workflows/build-boundary-mark.yml"
+      - ".github/workflows/build-forest-suite.yml"
 
 permissions:
   contents: read  # 릴리스 올리기를 켤 때(사용자 허락 후) write 로 바꾼다
@@ -54,7 +54,7 @@ jobs:
 
       - name: 실행 점검 (내부 서버가 뜨는지)
         run: |
-          $env:BOUNDARY_MARK_HEADLESS = "1"
+          $env:FOREST_HEADLESS = "1"
           $exe = Get-ChildItem dist -Recurse -Filter *.exe | Select-Object -First 1
           $p = Start-Process -FilePath $exe.FullName -PassThru
           $ok = $false
@@ -63,16 +63,16 @@ jobs:
             try { $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/; if ($r.StatusCode -eq 200) { $ok = $true; break } } catch {}
           }
           Stop-Process -Id $p.Id -Force
-          if (-not $ok) { Get-Content "$env:USERPROFILE\.boundary_mark\오류기록.txt" -ErrorAction SilentlyContinue; throw "exe 실행 후 내부 서버가 뜨지 않았습니다" }
+          if (-not $ok) { Get-Content "$env:USERPROFILE\.산림사업 통합\오류기록.txt" -ErrorAction SilentlyContinue; throw "exe 실행 후 내부 서버가 뜨지 않았습니다" }
           python -c "import webview, sys; print('pywebview', webview.__version__ if hasattr(webview,'__version__') else '')"
 
       - name: 실행 점검 (프로그램 창이 오류 없이 뜨는지)
         run: |
-          Remove-Item "$env:USERPROFILE\.boundary_mark\오류기록.txt" -ErrorAction SilentlyContinue
+          Remove-Item "$env:USERPROFILE\.산림사업 통합\오류기록.txt" -ErrorAction SilentlyContinue
           $exe = Get-ChildItem dist -Recurse -Filter *.exe | Select-Object -First 1
           $p = Start-Process -FilePath $exe.FullName -PassThru
           Start-Sleep -Seconds 25
-          $log = "$env:USERPROFILE\.boundary_mark\오류기록.txt"
+          $log = "$env:USERPROFILE\.산림사업 통합\오류기록.txt"
           $alive = -not $p.HasExited
           $title = (Get-Process -Id $p.Id -ErrorAction SilentlyContinue).MainWindowTitle
           Write-Host "살아 있음: $alive, 창 제목: $title"
@@ -134,14 +134,18 @@ jobs:
         if: vars.PUBLISH_RELEASE == 'true'  # 공개 배포는 사용자가 허락한 뒤에만 켠다
         env:
           GH_TOKEN: ${{ github.token }}
+          UPDATE_SIGN_KEY: ${{ secrets.UPDATE_SIGN_KEY }}  # 앱이 업데이트 전에 확인하는 서명 (boundary_mark/sigcheck.py)
         run: |
           $tag = "forest-suite-v$env:APP_VER"
           $exe = (Get-ChildItem installer -Filter *.exe | Select-Object -First 1).FullName
+          python -m boundary_mark.sigcheck sign $exe  # 비밀 키가 없거나 공개 키와 안 맞으면 멈춤 → 서명 없는 설치 파일은 올리지 않음
+          if ($LASTEXITCODE -ne 0) { throw "설치 파일 서명 실패" }
+          $sig = "$exe.sig"
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag $exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "산림사업 통합 $env:APP_VER" --notes "산림사업 통합 $env:APP_VER 설치 파일 (앱 설정 → 프로그램 업데이트에서 자동으로 받습니다)" --latest
-            if ($LASTEXITCODE -ne 0) { gh release upload $tag $exe --repo $env:GITHUB_REPOSITORY --clobber }  # 동시에 돈 빌드가 먼저 만들었으면
+            gh release create $tag $exe $sig --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "산림사업 통합 $env:APP_VER" --notes "산림사업 통합 $env:APP_VER 설치 파일 (앱 설정 → 프로그램 업데이트에서 자동으로 받습니다)" --latest
+            if ($LASTEXITCODE -ne 0) { gh release upload $tag $exe $sig --repo $env:GITHUB_REPOSITORY --clobber }  # 동시에 돈 빌드가 먼저 만들었으면
           } else {
-            gh release upload $tag $exe --repo $env:GITHUB_REPOSITORY --clobber
+            gh release upload $tag $exe $sig --repo $env:GITHUB_REPOSITORY --clobber
           }
           if ($LASTEXITCODE -ne 0) { throw "릴리스 올리기 실패" }
