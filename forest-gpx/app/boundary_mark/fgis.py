@@ -97,6 +97,7 @@ def _tile_url(x: int, y: int, z: int, epsg: int, base: str = BASE) -> str:
 
 
 RAW_KEEP = 3000   # 받은 산림청 타일(PNG 원본)을 메모리에 이만큼 (이웃 칸이 같은 타일을 또 씀)
+BLANK_KEEP = 600  # 빈 그림을 준 산림청 타일은 10분 동안 다시 묻지 않음
 UP_MAX = 6        # 산림청 지도 서버에 동시에 묻는 수 (한꺼번에 수십 개를 보내면 뒤쪽이 시간 초과로 비었음)
 _up = threading.BoundedSemaphore(UP_MAX)
 
@@ -127,6 +128,8 @@ def _tile(x: int, y: int, z: int, epsg: int, fetch=None, base: str = BASE):
     key = (base, x, y, z)
     cache = _state.setdefault("tiles", {})
     raw = cache.get(key)
+    if raw is None and time.time() - _state.get("blank", {}).get(key, 0) < BLANK_KEEP:
+        return Image.new("RGBA", (TILE, TILE))
     if raw is None:
         with _lock:
             fl = _state.setdefault("inflight", {})
@@ -138,7 +141,13 @@ def _tile(x: int, y: int, z: int, epsg: int, fetch=None, base: str = BASE):
             try:
                 raw = _get_sub(x, y, z, epsg, fetch, base)
                 Image.open(io.BytesIO(raw)).verify()
-                if _blank(raw):  # 빈 그림은 기억하지 않음 (산림청이 바쁠 때 빈 그림을 주기도 함 → 다음에 다시 받게)
+                if _blank(raw):  # 빈 그림은 오래 기억하지 않음 (산림청이 바쁠 때 빈 그림을 주기도 함 → 다음에 다시 받게)
+                    if base == STAND_BASE:  # 다만 나무지도는 잠깐(BLANK_KEEP) 기억 — 대축척 자료가 없는 북쪽에서 칸마다 또 묻지 않게
+                        with _lock:
+                            bl = _state.setdefault("blank", {})
+                            if len(bl) > RAW_KEEP:
+                                bl.clear()
+                            bl[key] = time.time()
                     return Image.open(io.BytesIO(raw)).convert("RGBA")
                 with _lock:
                     cache[key] = raw

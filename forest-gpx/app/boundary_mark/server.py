@@ -418,19 +418,47 @@ _LIMITS: dict = {}
 LIMIT_N = {"fgis": 8, "tiles": 16, "layers": 4}
 
 
-def _own_threads(kind: str):
+def _own_threads(kind: str, fast=None):
+    """느린 바깥 요청(산림청·지도 타일)이 서버 일꾼을 다 잡지 않게 종류별 몫(LIMIT_N)만 씀.
+    - fast: 줄 서기 전에 먼저 해 보는 빠른 답(PC 에 보관된 그림 등). None 이면 줄을 섬
+    - 차례가 왔을 때 화면이 이미 요청을 버렸으면(지도를 옮겨 안 보이는 칸) 하지 않고 넘어감
+      (예전엔 지도를 옮길 때마다 안 보이는 칸 수백 개가 줄을 서서, 보관된 그림까지 몇 분씩 못 받았음)"""
     import functools
+    import inspect
 
     def deco(fn):
-        @functools.wraps(fn)
-        async def run(*a, **k):
+        sig = inspect.signature(fn)
+        params = [p for p in sig.parameters.values()]
+        params.append(inspect.Parameter("_req", inspect.Parameter.KEYWORD_ONLY, annotation=Request))
+
+        async def run(*a, _req: Request, **k):
             import anyio
+            if fast is not None:
+                got = fast(*a, **k)
+                if got is not None:
+                    return got
             lim = _LIMITS.get(kind)
             if lim is None:
                 lim = _LIMITS[kind] = anyio.CapacityLimiter(LIMIT_N[kind])
-            return await anyio.to_thread.run_sync(functools.partial(fn, *a, **k), limiter=lim)
+            async with lim:
+                if await _req.is_disconnected():
+                    return Response(status_code=204)
+                return await anyio.to_thread.run_sync(functools.partial(fn, *a, **k))
+        run.__name__, run.__doc__, run.__module__ = fn.__name__, fn.__doc__, fn.__module__
+        run.__signature__ = sig.replace(parameters=params)
         return run
     return deco
+
+
+def _fgis_saved(kind: str, z: int, x: int, y: int, r: int = 0):
+    """PC 에 보관된 산림청 지도 그림은 줄 서지 않고 바로"""
+    from .fgis import _disk_get
+    if kind not in ("fn", "stand"):
+        return None
+    got = _disk_get(kind, z, x, y)
+    if got:
+        return Response(got, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+    return None
 
 
 def _blank_png(data: bytes) -> bool:
@@ -439,7 +467,7 @@ def _blank_png(data: bytes) -> bool:
 
 
 @app.get("/api/fgis/tile/{kind}/{z}/{x}/{y}")
-@_own_threads("fgis")
+@_own_threads("fgis", fast=_fgis_saved)
 def fgis_tile(kind: str, z: int, x: int, y: int, r: int = 0):
     """필지정보통합조회 지도에 겹치는 산림청 지도 (산림기능구분도·나무지도).
     일부만 받았으면 503 → 화면이 조금씩 더 기다리며 다시 받음 (r = 몇 번째). 여덟 번째부터는 받은 만큼이라도 보여 줌"""
