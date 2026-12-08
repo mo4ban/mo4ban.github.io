@@ -28,6 +28,12 @@ OVERLAY_MIN_Z = 11
 # 나무지도 = 산림청 화면이 부르는 TB_FGDI_IM5000 (2026-12-07 PC 화면 Network 로 확인). 산림기능(map-fdms)과 다른 서비스.
 # 비슷한 이름 TB_FGIS_C5_IM5000 은 빈 그림
 STAND_BASE = "https://map.forest.go.kr/gis1/iserver/services/map-TB_FGDI_IM5000/rest/maps/TB_FGDI_IM5000"
+# 대축척 임상도는 북쪽 끝(철원·화천 북부 등 북위 약 38.15° 이북)에 자료가 없음 — 산림청 화면에서도 비어 있음 (2026-12-08 확인).
+# 그 빈 곳은 산림청 화면의 '임상별(소축척)' 지도로 채우고 빗금을 그어 구별한다.
+SMALL_BASE = "https://map.forest.go.kr/gis1/iserver/services/map-TB_FGDI_IM400/rest/maps/TB_FGDI_IM400"
+EDGE = 4           # 빈 곳을 넓힐 때 작은 네모 크기(화소)
+FILL_BLOCK = 16    # 대축척 그림에서 이 크기(화소) 네모가 통째로 비었을 때만 소축척으로 채움 (도로 같은 작은 틈은 그대로)
+HATCH = 8          # 소축척으로 채운 곳의 빗금 간격(화소) — 256 의 약수라 이웃 칸과 빗금이 이어짐
 _state: dict = {}
 _lock = threading.Lock()
 
@@ -180,7 +186,7 @@ DISK_DAYS = 30
 
 def _disk_path(kind: str, z: int, x: int, y: int):
     from .paths import CONF
-    return CONF / "fgis_tiles2" / kind / str(z) / str(x) / f"{y}.png"
+    return CONF / "fgis_tiles3" / kind / str(z) / str(x) / f"{y}.png"
 
 
 def _disk_get(kind: str, z: int, x: int, y: int) -> bytes | None:
@@ -232,9 +238,6 @@ def _tile_retry(tx: int, ty: int, z: int, fetch, base: str):
 
 def overlay_tile_ex(kind: str, z: int, x: int, y: int, fetch=None, strict: bool = False) -> tuple[bytes, bool]:
     """(PNG, 다 받았는지). 일부만 받았으면 False → 화면이 보관하지 않고 다음에 다시 받게 (빈 칸이 계속 남지 않게)."""
-    from concurrent.futures import ThreadPoolExecutor
-
-    from PIL import Image
     if kind not in ("fn", "stand"):
         raise FgisError("모르는 지도입니다: " + kind)
     if z < OVERLAY_MIN_Z:
@@ -252,6 +255,27 @@ def overlay_tile_ex(kind: str, z: int, x: int, y: int, fetch=None, strict: bool 
         if fetch is None and not strict:
             _state["fail_until"] = time.time() + BACKOFF
         raise
+    out, err = _compose(base, left, top, z, x, y, fetch)
+    if kind == "stand" and err is None:
+        try:
+            out = _fill_small(out, z, x, y, fetch)
+        except FgisError as e:
+            err = e
+    if err and strict:
+        raise err
+    buf = io.BytesIO()
+    out.save(buf, "PNG")
+    # 다 받았어도 완전히 빈 그림은 PC 에 보관하지 않음 (예전에 빈 그림이 30일 동안 남아 화면 위쪽이 계속 비었음)
+    if err is None and fetch is None and out.getextrema()[3][1] > 0:
+        _disk_put(kind, z, x, y, buf.getvalue())
+    return buf.getvalue(), err is None
+
+
+def _compose(base: str, left: float, top: float, z: int, x: int, y: int, fetch):
+    """웹 타일 z/x/y 자리에 걸친 산림청 타일(최대 2×2)을 붙여 잘라 줌 → (그림, 마지막 오류 또는 None)"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from PIL import Image
     res = MERC0 / 2 ** z
     ts = TILE * res
     x0, y1 = -WORLD + x * ts, WORLD - y * ts   # 웹 타일 왼쪽 위 (지도 좌표)
@@ -272,15 +296,52 @@ def overlay_tile_ex(kind: str, z: int, x: int, y: int, fetch=None, strict: bool 
             big.paste(f.result(), (i * TILE, j * TILE))
         except FgisError as e:
             err = e
-    if err and strict:
+    return big.crop((ox, oy, ox + TILE, oy + TILE)), err
+
+
+def _empty_blocks(im) -> list[tuple[int, int, int]]:
+    """대축척 자료가 없는 곳 (왼쪽 위 x, y, 크기). 통째로 투명한 FILL_BLOCK 네모에서 시작해,
+    맞닿은 작은(EDGE) 빈 네모까지 넓힘 — 자료 경계에 남던 얇은 빈 띠를 메움 (안쪽 도로 같은 작은 틈은 그대로)"""
+    a = im.getchannel("A")
+    e = EDGE
+    n = TILE // e
+    empty = [[a.crop((i * e, j * e, i * e + e, j * e + e)).getextrema()[1] == 0 for j in range(n)] for i in range(n)]
+    k = FILL_BLOCK // e
+    on = {(i, j) for i in range(n) for j in range(n)
+          if all(empty[i // k * k + di][j // k * k + dj] for di in range(k) for dj in range(k))}
+    for _ in range(FILL_BLOCK // e):
+        grow = {(i + di, j + dj) for i, j in on for di in (-1, 0, 1) for dj in (-1, 0, 1)
+                if 0 <= i + di < n and 0 <= j + dj < n and empty[i + di][j + dj]}
+        if grow <= on:
+            break
+        on |= grow
+    return [(i * e, j * e, e) for i, j in sorted(on)]
+
+
+def _fill_small(out, z: int, x: int, y: int, fetch):
+    """대축척 나무지도가 빈 네모를 소축척 임상도로 채우고 빗금 (빈 곳이 없으면 소축척은 묻지 않음)"""
+    from PIL import Image, ImageChops, ImageDraw
+    holes = _empty_blocks(out)
+    if not holes:
+        return out
+    left, top = bounds(SMALL_BASE, fetch)
+    small, err = _compose(SMALL_BASE, left, top, z, x, y, fetch)
+    if err:
         raise err
-    buf = io.BytesIO()
-    out = big.crop((ox, oy, ox + TILE, oy + TILE))
-    out.save(buf, "PNG")
-    # 다 받았어도 완전히 빈 그림은 PC 에 보관하지 않음 (예전에 빈 그림이 30일 동안 남아 화면 위쪽이 계속 비었음)
-    if err is None and fetch is None and out.getextrema()[3][1] > 0:
-        _disk_put(kind, z, x, y, buf.getvalue())
-    return buf.getvalue(), err is None
+    if small.getextrema()[3][1] == 0:   # 바다 등 소축척도 빈 곳
+        return out
+    hatch = Image.new("RGBA", (TILE, TILE))
+    d = ImageDraw.Draw(hatch)
+    for k in range(-TILE, TILE, HATCH):  # 왼쪽 아래 → 오른쪽 위 빗금 (지도 칸끼리 이어지게 칸 위치로 맞춤)
+        d.line([(k, TILE), (k + TILE, 0)], fill=(255, 255, 255, 255), width=1)
+    small_a = small.getchannel("A")
+    mask = Image.new("L", (TILE, TILE))
+    for bx, by, sz in holes:
+        mask.paste(small_a.crop((bx, by, bx + sz, by + sz)), (bx, by))
+    lined = Image.composite(hatch, small, ImageChops.multiply(hatch.getchannel("A"), mask))  # 채운 곳에만 빗금
+    res = out.copy()
+    res.paste(lined, (0, 0), mask)
+    return res
 
 
 # ---------- 범례 ----------
@@ -301,6 +362,15 @@ STAND_LEGEND = [("기타침엽수", "#815E29"), ("소나무", "#A59168"), ("잣�
                 ("굴거리나무", "#66B821"), ("황칠나무", "#66BD6C"), ("사스레피나무", "#66C2A5"), ("후박나무", "#00999B"),
                 ("새덕이", "#009270"), ("침활혼효림", "#9BC029"), ("죽림", "#D9B673"), ("미립목지", "#CCCCCC"),
                 ("제지", "#E4B19B"), ("관목덤불", "#ECF9C7"), ("비산림", "#FFFFC1")]
+
+# 소축척 임상도(임상별): 산림청 지도 화면 범례 그림(legend/TB_FGDI_IM400.png)에서 옮김 (범례 파일·층 정보가 막혀 있음)
+SMALL_LEGEND = [("경작지", "#DBCD00"), ("낙엽송림", "#00FF00"), ("리기다소나무", "#002A00"), ("목장", "#EBF1DF"),
+                ("벌채적지", "#E3D88A"), ("소나무 인공림", "#A59169"), ("소나무림", "#A59168"), ("수체", "#BED2FF"),
+                ("이립목지", "#CCCCCC"), ("잣나무림", "#F8E6C6"), ("제지", "#FFCC9F"), ("죽림", "#F8F0CA"),
+                ("참나무림", "#CFF943"), ("침활혼효림", "#9BC029"), ("해당없음", "#702107"), ("활엽수 인공림", "#C6EB62"),
+                ("활엽수림", "#00DA00"), ("황폐지", "#E0D47E"), ("기타", "#A69992")]
+SMALL_FILL = {"items": [list(x) for x in SMALL_LEGEND], "src": "산림청 소축척 임상도 (임상별, 2017-07-18 갱신)",
+              "note": "빗금 친 곳은 대축척 나무지도 자료가 없어 소축척 임상도로 채웠습니다"}
 
 
 def _icon_color(b64: str) -> str | None:
@@ -353,6 +423,11 @@ def legend(kind: str, fetch=None) -> dict:
         return {"items": [list(x) for x in FN_LEGEND], "src": "산림청 지도 화면 범례 (2024-03-27 갱신)"}
     if kind != "stand":
         raise FgisError("모르는 지도입니다: " + kind)
+    got = _stand_legend(fetch)
+    return {**got, "fill": SMALL_FILL}
+
+
+def _stand_legend(fetch=None) -> dict:
     if "stand_legend" in _state:
         return _state["stand_legend"]
     base = stand_base(fetch)

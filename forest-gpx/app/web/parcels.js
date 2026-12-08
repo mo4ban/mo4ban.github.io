@@ -66,12 +66,19 @@
         const lg = LEG[k];
         out.push('<div class="pclg"><b>' + TITLE[k] + '</b>' + (!lg ? '<p>범례 불러오는 중</p>'
           : lg.items.length ? lg.items.map(([t, c]) => '<span><i style="background:' + esc(c) + '"></i>' + esc(t) + '</span>').join('')
-            : '<p>범례를 받지 못했습니다' + (lg.src ? '<br><small>' + esc(lg.src) + '</small>' : '') + '</p>') + '</div>');
+            : '<p>범례를 받지 못했습니다' + (lg.src ? '<br><small>' + esc(lg.src) + '</small>' : '') + '</p>') +
+          (lg && lg.fill ? fillLeg(lg.fill) : '') + '</div>');
       });
       if ((savedOv.fn || savedOv.stand) && m.getZoom() < 11) out.push('<p class="pclgz">지도를 더 확대하면 보입니다</p>');
       box.innerHTML = out.join('');
       box.style.display = out.length ? '' : 'none';
     };
+    // 나무지도: 대축척 자료가 없는 곳(북쪽 끝)은 소축척 임상도로 채우고 빗금 → 그 범례는 접어 둠
+    let fillOpen = false;
+    legBox.getContainer().addEventListener('toggle', (e) => { if (e.target.classList.contains('pclgfill')) fillOpen = e.target.open; }, true);
+    const fillLeg = (f) => '<details class="pclgfill"' + (fillOpen ? ' open' : '') + '><summary><i class="hatch"></i>빗금: 소축척 임상도</summary>' +
+      '<small>' + esc(f.note || '') + '<br>' + esc(f.src || '') + '</small>' +
+      f.items.map(([t, c]) => '<span><i style="background:' + esc(c) + '"></i>' + esc(t) + '</span>').join('') + '</details>';
     const loadLeg = (k) => {
       if (LEG[k] || LEG[k + '_ing']) return;
       LEG[k + '_ing'] = true;
@@ -83,7 +90,7 @@
     // 그 주소가 안 되는 PC 면 처음 몇 장이 실패할 때 원래 주소로 돌아감. 실패한 칸은 3초 뒤 두 번까지 다시 받음
     const fgisLayer = (kind) => {
       const local = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port;
-      const path = '/api/fgis/tile/' + kind + '/{z}/{x}/{y}?v=3';
+      const path = '/api/fgis/tile/' + kind + '/{z}/{x}/{y}?v=4';
       const lay = L.tileLayer(local ? 'http://{s}.localhost:' + location.port + path : path, { subdomains: ['t1', 't2', 't3', 't4'],
         minZoom: 11, maxNativeZoom: 18, maxZoom: 21, opacity: kind === 'fn' ? 0.5 : 0.6, zIndex: 4, updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 4, attribution: '산림청' });
       let ok = 0, bad = 0, multi = !!local;

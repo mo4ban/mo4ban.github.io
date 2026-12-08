@@ -210,3 +210,91 @@ def test_tile_endpoint_retries_blank_and_partial(monkeypatch):
     monkeypatch.setattr(G, "overlay_tile_ex", lambda *a, **k: (blank, False))
     assert c.get("/api/fgis/tile/stand/16/1/1?r=7").status_code == 503
     assert c.get("/api/fgis/tile/stand/16/1/1?r=8").headers["cache-control"] == "no-store"
+
+
+GREEN = (0, 218, 0, 255)
+
+
+def north_gap_server(north_y):
+    """대축척 나무지도는 north_y(지도 좌표) 북쪽이 비어 있고, 소축척(IM400)은 어디나 초록인 가짜 산림청 (철원·화천 북부)"""
+    fetch, calls = fake_server(14147000.123, maps=("TB_FGDI_CNMP", "TB_FGDI_IM5000", "TB_FGDI_IM400"))
+
+    def f(url):
+        raw = fetch(url)
+        if ".png?" not in url:
+            return raw
+        q = dict(urllib.parse.parse_qsl(url.split("?", 1)[1]))
+        im = Image.open(io.BytesIO(raw)).convert("RGBA")
+        if "/image.png?" in url:
+            vb = json.loads(q["viewBounds"])
+            y_top, res = vb["rightTop"]["y"], (vb["rightTop"]["x"] - vb["leftBottom"]["x"]) / 256
+        else:
+            res = 0.0254 / (96 * float(q["scale"]))
+            y_top = TOP - int(q["y"]) * 256 * res
+        if "TB_FGDI_IM400" in url:
+            im = Image.new("RGBA", (256, 256), GREEN)
+        elif "TB_FGDI_IM5000" in url:
+            for r in range(256):
+                if y_top - (r + 0.5) * res > north_y:
+                    im.paste((0, 0, 0, 0), (0, r, 256, r + 1))
+        buf = io.BytesIO()
+        im.save(buf, "PNG")
+        return buf.getvalue()
+    return f, calls
+
+
+def test_stand_gap_filled_with_small_scale_hatched():
+    """대축척 나무지도가 빈 북쪽은 소축척 임상도로 채우고 빗금, 자료 있는 남쪽은 그대로"""
+    z = 16
+    ts = 256 * G.MERC0 / 2 ** z
+    ty = int((G.WORLD - 4580000) / ts)
+    north = G.WORLD - (ty + 0.5) * ts  # 웹 타일 한가운데에서 대축척 자료가 끊김
+    fetch, calls = north_gap_server(north)
+    tx, _ = web_tile(z, 14147000.123)
+    png, complete = G.overlay_tile_ex("stand", z, tx, ty, fetch)
+    im = Image.open(io.BytesIO(png))
+    assert complete and any("TB_FGDI_IM400" in u for u in calls)
+    top_rows = {im.getpixel((c, r)) for r in range(0, 128) for c in range(256)}  # 경계 바로 위까지 빈 띠 없이
+    assert top_rows <= {GREEN, (255, 255, 255, 255)} and (255, 255, 255, 255) in top_rows  # 소축척 + 빗금
+    assert sum(1 for c in range(256) if im.getpixel((c, 50)) == GREEN) > 200   # 빗금은 가늘게
+    bottom = {im.getpixel((c, r)) for r in range(144, 256) for c in range(256)}
+    assert bottom <= {RED, BLUE}  # 대축척 자료가 있는 곳은 소축척을 섞지 않음
+    # 빗금이 이웃 칸과 이어짐: 왼쪽 칸 오른쪽 끝 열과 이 칸 왼쪽 끝 열의 빗금 위치가 한 줄로
+    left_png, _ = G.overlay_tile_ex("stand", z, tx - 1, ty, fetch)
+    li = Image.open(io.BytesIO(left_png))
+    white = (255, 255, 255, 255)
+    rows_l = [r for r in range(0, 100) if li.getpixel((255, r)) == white]
+    rows_r = [r for r in range(0, 100) if im.getpixel((0, r)) == white]
+    assert rows_l and all(r - 1 in rows_r for r in rows_l if r >= 1)  # 오른쪽 위로 가는 빗금 → 한 칸 오른쪽은 한 줄 위
+
+
+def test_stand_full_coverage_does_not_ask_small_scale():
+    """대축척 자료가 다 있는 칸은 소축척을 묻지 않음 (요청 수 그대로)"""
+    z = 16
+    fetch, calls = north_gap_server(1e9)
+    tx, _ = web_tile(z, 14147000.123)
+    ty = int((G.WORLD - 4580000) / (256 * G.MERC0 / 2 ** z))
+    _, complete = G.overlay_tile_ex("stand", z, tx, ty, fetch)
+    assert complete and not any("TB_FGDI_IM400" in u for u in calls)
+
+
+def test_stand_small_scale_failure_is_incomplete():
+    """소축척을 못 받으면 다 받지 못함 → 화면이 다시 받음 (빈 칸을 보관하지 않게)"""
+    z = 16
+    ts = 256 * G.MERC0 / 2 ** z
+    ty = int((G.WORLD - 4580000) / ts)
+    fetch, _ = north_gap_server(G.WORLD - (ty + 0.5) * ts)
+
+    def f(url):
+        if "TB_FGDI_IM400" in url and ".png?" in url:
+            raise G.FgisError("산림청 지도 서버 응답 500")
+        return fetch(url)
+    tx, _ = web_tile(z, 14147000.123)
+    _, complete = G.overlay_tile_ex("stand", z, tx, ty, f)
+    assert complete is False
+
+
+def test_stand_legend_has_small_scale_fill():
+    lg = G.legend("stand", fake_server(0)[0])
+    assert len(lg["fill"]["items"]) == 19 and lg["fill"]["items"][0] == ["경작지", "#DBCD00"] and "빗금" in lg["fill"]["note"]
+    assert "fill" not in G.legend("fn")
