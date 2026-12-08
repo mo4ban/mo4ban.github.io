@@ -2,6 +2,7 @@
 
 브라우저로 받은 파일에는 '인터넷에서 받음' 표시(Zone.Identifier)가 붙어 Windows SmartScreen 이 뜨지만,
 프로그램이 직접 받은 파일에는 붙지 않아 뜨지 않는다.
+받은 설치 파일은 함께 올린 `<설치파일>.sig` 서명(sigcheck, Ed25519)이 맞을 때만 실행한다.
 """
 from __future__ import annotations
 
@@ -44,12 +45,15 @@ def latest(fetch=None) -> dict | None:
         m = TAG.match(rel.get("tag_name", ""))
         if not m or rel.get("draft") or rel.get("prerelease"):
             continue
-        exe = next((a for a in rel.get("assets", []) if a.get("name", "").lower().endswith(".exe")), None)
+        assets = rel.get("assets", [])
+        exe = next((a for a in assets if a.get("name", "").lower().endswith(".exe")), None)
         if not exe:
             continue
+        sig = next((a for a in assets if a.get("name", "") == exe.get("name", "") + ".sig"), None)
         v = m.group(1)
         if best is None or _ver(v) > _ver(best["version"]):
             best = {"version": v, "url": exe["browser_download_url"], "size": exe.get("size", 0),
+                    "sig_url": sig["browser_download_url"] if sig else "",
                     "notes": rel.get("body") or "", "published": (rel.get("published_at") or "")[:10]}
     return best
 
@@ -79,7 +83,11 @@ def start_install(fetch=None, launch=None, exit_after: float = 2.0) -> None:
             r = latest(fetch)
             if not r:
                 raise UpdateError("받을 새 버전이 없습니다.")
-            dst = Path(tempfile.gettempdir()) / f"forest-suite-setup-{r['version']}.exe"
+            if not r.get("sig_url"):
+                raise UpdateError("새 버전에 서명 파일이 없어 설치하지 않습니다 (안전 확인).")
+            sig_text = (fetch or _get)(r["sig_url"]).decode("ascii", "replace")
+            # 받는 곳은 매번 새로 만든 폴더 (같은 PC 의 다른 프로그램이 미리 바꿔치기할 수 없게)
+            dst = Path(tempfile.mkdtemp(prefix="forest-suite-update-")) / f"forest-suite-setup-{r['version']}.exe"
             req = urllib.request.Request(r["url"], headers={"User-Agent": "forest-suite-updater"})
             with urllib.request.urlopen(req, timeout=60) as resp, open(dst, "wb") as f:
                 total = int(resp.headers.get("Content-Length") or r["size"] or 0)
@@ -94,6 +102,10 @@ def start_install(fetch=None, launch=None, exit_after: float = 2.0) -> None:
             if total and done != total:  # 받다가 끊김 → 깨진 설치 파일을 실행하지 않음
                 dst.unlink(missing_ok=True)
                 raise UpdateError(f"설치 파일을 다 받지 못했습니다 ({done:,}/{total:,} 바이트). 다시 눌러 주세요.")
+            from .sigcheck import verify_file
+            if not verify_file(dst, sig_text):
+                dst.unlink(missing_ok=True)
+                raise UpdateError("받은 설치 파일의 서명이 맞지 않아 설치하지 않습니다. 관리자에게 알려 주세요.")
             STATE.update(progress=1.0, message="설치 시작 — 프로그램이 잠시 꺼졌다가 다시 켜집니다")
             args = [str(dst), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE=1"]
             if launch:

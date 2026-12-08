@@ -3,21 +3,26 @@ import json
 import time
 
 from boundary_mark import __version__
+from boundary_mark import sigcheck as S
 from boundary_mark import updater as U
 
+TEST_SK = bytes(range(32))  # 시험용 키 (진짜 키 아님)
 
-def rels(tmp_path):
+
+def rels(tmp_path, sig="good"):
     exe = tmp_path / "ForestSuite-Setup-9.9.9.exe"
     exe.write_bytes(b"MZ" + b"x" * 5000)
+    sig_text = S.sign_file(exe, TEST_SK.hex()) if sig == "good" else "00" * 64
+    sig_asset = [] if sig == "none" else [{"name": "ForestSuite-Setup-9.9.9.exe.sig", "browser_download_url": "sig://x", "size": 129}]
     data = [
         {"tag_name": "forest-suite-v1.0.0", "assets": [{"name": "a.exe", "browser_download_url": "file:///nope", "size": 1}]},
         {"tag_name": "forest-suite-v9.9.9", "published_at": "2026-12-04T00:00:00Z", "body": "새 기능",
-         "assets": [{"name": "ForestSuite-Setup-9.9.9.exe", "browser_download_url": exe.as_uri(), "size": 5002}]},
+         "assets": [{"name": "ForestSuite-Setup-9.9.9.exe", "browser_download_url": exe.as_uri(), "size": 5002}] + sig_asset},
         {"tag_name": "forest-suite-v10.0.0", "prerelease": True, "assets": [{"name": "b.exe", "browser_download_url": "x", "size": 1}]},
         {"tag_name": "other-v99", "assets": [{"name": "c.exe", "browser_download_url": "x", "size": 1}]},
         {"tag_name": "forest-suite-v9.10.0", "assets": []},  # 설치 파일 없음 → 건너뜀
     ]
-    return lambda url: json.dumps(data).encode()
+    return lambda url: sig_text.encode() if url.startswith("sig://") else json.dumps(data).encode()
 
 
 def test_latest_and_check(tmp_path):
@@ -36,15 +41,46 @@ def test_check_offline():
     assert c["ok"] is False and "확인하지 못했습니다" in c["error"]
 
 
-def test_install_downloads_and_launches(tmp_path):
-    got = []
-    U.start_install(fetch=rels(tmp_path), launch=got.append)
-    for _ in range(100):
+def _wait():
+    for _ in range(200):
         if not U.STATE["busy"]:
             break
         time.sleep(0.02)
+
+
+def test_install_downloads_and_launches(tmp_path, monkeypatch):
+    monkeypatch.setattr(S, "PUBLIC_KEY", S.public_key(TEST_SK).hex())
+    got = []
+    U.start_install(fetch=rels(tmp_path), launch=got.append)
+    _wait()
     assert not U.STATE["error"], U.STATE["error"]
     args = got[0]
     assert args[1:] == ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE=1"]
     from pathlib import Path
     assert Path(args[0]).read_bytes()[:2] == b"MZ" and Path(args[0]).stat().st_size == 5002
+    assert Path(args[0]).parent != Path(tmp_path)  # 매번 새 폴더에 받음
+
+
+def test_install_refuses_bad_or_missing_signature(tmp_path, monkeypatch):
+    monkeypatch.setattr(S, "PUBLIC_KEY", S.public_key(TEST_SK).hex())
+    for kind, word in (("bad", "서명이 맞지 않아"), ("none", "서명 파일이 없어")):
+        got = []
+        U.start_install(fetch=rels(tmp_path, kind), launch=got.append)
+        _wait()
+        assert not got and word in U.STATE["error"]
+
+
+def test_real_public_key_rejects_test_signature(tmp_path):
+    f = tmp_path / "a.exe"
+    f.write_bytes(b"MZ")
+    assert not S.verify_file(f, S.sign_file(f, TEST_SK.hex()))
+    assert len(S.PUBLIC_KEY) == 64
+
+
+def test_ed25519_rfc8032_vector():
+    # RFC 8032 7.1 TEST 1 (빈 메시지)
+    sk = bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+    pk = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+    sig = bytes.fromhex("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b")
+    assert S.public_key(sk) == pk and S.sign(sk, b"") == sig
+    assert S.verify(pk, b"", sig) and not S.verify(pk, b"x", sig)
