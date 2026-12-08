@@ -8,6 +8,21 @@ PNU = "4278025326200120000"
 SQ = {"type": "Polygon", "coordinates": [[[127.0, 38.0], [127.002, 38.0], [127.002, 38.0018], [127.0, 38.0018], [127.0, 38.0]]]}
 
 
+@pytest.fixture(autouse=True)
+def no_real_forest(monkeypatch):
+    """PC 에 넣어 둔 산림기능구분도 파일·산림청 서버를 건드리지 않게 (이 PC 에 파일이 있으면 결과가 달라졌음)"""
+    from boundary_mark import fgis_info, forestfn
+    monkeypatch.setattr(forestfn, "lookup_ex", lambda g: ([], False))
+    asked = []
+    monkeypatch.setattr(fgis_info, "functions", lambda g: asked.append("fn") or [{"main": "수원함양림", "sub": "", "pct": 100}])
+    monkeypatch.setattr(fgis_info, "stands", lambda g: asked.append("stand") or [{"수종": "소나무", "pct": 100}])
+    P._cache.clear()
+    P._partial.clear()
+    yield asked
+    P._cache.clear()
+    P._partial.clear()
+
+
 def ok(result):
     return {"response": {"status": "OK", "result": result}}
 
@@ -204,8 +219,40 @@ def test_basic_then_detail():
     assert not any("ned" in c for c in calls)  # 빠른 조회는 상세 API를 부르지 않음
     d = P.detail(b["pnu"], *b["point"], b["geometry"], fake())
     assert d["loaded"] and d["owner"]["kind"] == "국유림" and d["area"]["ha"] == "3.2150"
+    assert d["forest_pending"] is True  # 임야 → 나무지도는 뒤이어 (산림청 정보조회는 상세에서 하지 않음)
+    assert P.basic_point(127.001, 38.0009, fake())["loaded"] is False  # 산림 정보까지 오기 전엔 기억하지 않음
+    f = P.forest(b["pnu"])
+    assert f["stand"] == [{"수종": "소나무", "pct": 100}] and f["forest_pending"] is False and "forest_fn" not in f
     again = P.basic_point(127.001, 38.0009, fake())
-    assert again["loaded"] and again["owner"]["kind"] == "국유림"  # 상세가 캐시에 있으면 바로
+    assert again["loaded"] and again["owner"]["kind"] == "국유림" and again["stand"][0]["수종"] == "소나무"  # 다 오면 캐시에서 바로
+    assert "forest_pending" not in again and "forest_need" not in again
+
+
+def test_detail_without_forest_need_is_cached_at_once(monkeypatch, no_real_forest):
+    """임야가 아니고 산림기능 파일에 자료가 있으면 산림청에 묻지 않고 바로 기억"""
+    def f(url, params):
+        r = fake()(url, params)
+        if url.endswith("getLandCharacteristics"):
+            return {"landCharacteristicss": {"field": [{"stdrYear": "2025", "lndpclAr": "500", "lndcgrCodeNm": "전"}]}}
+        return r
+    d = P.detail(PNU, 127.001, 38.0009, SQ, f)
+    assert d["forest_pending"] is False and "forest_need" not in d and no_real_forest == []
+    assert PNU in P._cache
+
+
+def test_forest_asks_both_in_parallel_when_needed(monkeypatch, no_real_forest):
+    from boundary_mark import forestfn
+    monkeypatch.setattr(forestfn, "lookup_ex", lambda g: (None, False))  # PC 에 파일 없음 → 산림기능도 산림청에
+    d = P.detail(PNU, 127.001, 38.0009, SQ, fake())
+    assert d["forest_pending"] and d["forest_need"] == {"fn": True, "stand": True}
+    f = P.forest(PNU)
+    assert sorted(no_real_forest) == ["fn", "stand"] and f["forest_fn"][0]["main"] == "수원함양림" and f["forest_fn_src"]
+
+
+def test_forest_without_saved_detail_uses_jimok():
+    """서버를 다시 켜서 기다리던 상세가 없어도 화면이 보낸 도형·지목으로 물음"""
+    f = P.forest(PNU, SQ, "임야")
+    assert f["stand"] and f["forest_fn"] and f["errors"] == {}
 
 
 def _uses(*names):

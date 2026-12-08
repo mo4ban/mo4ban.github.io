@@ -126,7 +126,8 @@ def _latest(rows: list[dict], key: str = "stdrYear") -> dict:
     return max(rows, key=lambda r: str(r.get(key) or r.get("stdrYm") or ""), default={})
 
 
-def build(feature: dict, raw: dict, lon: float, lat: float) -> dict:
+def build(feature: dict, raw: dict, lon: float, lat: float, remote: bool = True) -> dict:
+    """remote=False 면 산림청 정보조회(느림, 1~3초)는 하지 않고 forest_pending 표시 → forest() 로 뒤이어"""
     props = feature.get("properties", {})
     pnu = props.get("pnu") or feature.get("id", "")
     info = {"pnu": pnu, "jibun": jibun_label(pnu, props.get("jibun", "")), "addr": props.get("addr", ""),
@@ -188,23 +189,46 @@ def build(feature: dict, raw: dict, lon: float, lat: float) -> dict:
         info["forest_fn"] = None
         info["failed"].append("산림기능")
         info["raw"]["산림기능"] = {"error": str(e)}
-    if info["geometry"] and (info.get("forest_fn") is None or info.get("forest_fn_nodata")):
-        r = None
-        try:  # 넣어 둔 파일이 없거나 파일에 빠진 지역(접경지역 등) → 산림청 지도 정보조회(정확한 값)
-            from . import fgis_info
-            r = fgis_info.functions(info["geometry"])
-            if r:
-                info["forest_fn"], info["forest_fn_nodata"], info["forest_fn_src"] = r, False, fgis_info.LABEL
-        except Exception as e:
-            info["raw"]["산림기능(산림청 정보조회)"] = {"error": str(e)}
     info["stand"] = None
-    if info["geometry"] and "임" in (info["jimok"] or ""):
-        try:  # 나무지도(대축척 임상도): 산림청 지도 정보조회로 필지 안 수종·영급 등
-            from . import fgis_info
-            info["stand"] = fgis_info.stands(info["geometry"])
-        except Exception as e:
-            info["raw"]["나무지도(산림청 지도)"] = {"error": str(e)}
+    need = _forest_need(info)
+    if remote:
+        info.update(_remote_forest(info["geometry"], need))
+    else:
+        info["forest_pending"] = bool(need["fn"] or need["stand"])
+        info["forest_need"] = need
     return info
+
+
+def _forest_need(info: dict) -> dict:
+    """산림청 정보조회로 물어야 할 것: 산림기능(PC 파일이 없거나 그 지역이 빠졌을 때), 나무지도(지목이 임야일 때)"""
+    g = bool(info.get("geometry"))
+    return {"fn": g and (info.get("forest_fn") is None or bool(info.get("forest_fn_nodata"))),
+            "stand": g and "임" in (info.get("jimok") or "")}
+
+
+def _remote_forest(geometry: dict | None, need: dict) -> dict:
+    """산림청 지도 정보조회 — 산림기능·나무지도를 동시에 (차례로 묻던 때보다 절반쯤 빠름)"""
+    from . import fgis_info
+    out: dict = {"raw": {}}
+    jobs = {}
+    with ThreadPoolExecutor(2) as ex:
+        if need.get("fn"):
+            jobs["fn"] = ex.submit(fgis_info.functions, geometry)
+        if need.get("stand"):
+            jobs["stand"] = ex.submit(fgis_info.stands, geometry)
+    if "fn" in jobs:
+        try:  # 넣어 둔 파일이 없거나 파일에 빠진 지역(접경지역 등) → 산림청 지도 정보조회(정확한 값)
+            r = jobs["fn"].result()
+            if r:
+                out.update(forest_fn=r, forest_fn_nodata=False, forest_fn_src=fgis_info.LABEL)
+        except Exception as e:
+            out["raw"]["산림기능(산림청 정보조회)"] = {"error": str(e)}
+    if "stand" in jobs:
+        try:  # 나무지도(대축척 임상도): 필지 안 수종·영급 등
+            out["stand"] = jobs["stand"].result()
+        except Exception as e:
+            out["raw"]["나무지도(산림청 지도)"] = {"error": str(e)}
+    return out
 
 
 def _geom_area(geom: dict) -> dict | None:
@@ -595,9 +619,42 @@ def detail(pnu: str, lon: float, lat: float, geometry: dict | None = None, fetch
     if hit and time.time() - hit[0] < CACHE_SEC:
         return dict(hit[1], point=[lon, lat], loaded=True)
     fetch = fetch or _default_fetch()
-    info = build({"id": pnu, "properties": {"pnu": pnu}, "geometry": geometry}, _details(pnu, lon, lat, fetch), lon, lat)
+    info = build({"id": pnu, "properties": {"pnu": pnu}, "geometry": geometry}, _details(pnu, lon, lat, fetch), lon, lat, remote=False)
     info["loaded"] = True
+    if info.get("forest_pending"):  # 산림청 정보조회는 화면이 forest() 로 뒤이어 (면적·소유는 먼저 보여 줌)
+        with _lock:
+            _partial[pnu] = info
+            while len(_partial) > 200:
+                _partial.pop(next(iter(_partial)))
+    else:
+        info.pop("forest_need", None)
+        _remember(info)
+    return info
+
+
+_partial: dict[str, dict] = {}  # 산림청 정보조회를 기다리는 상세
+
+
+def _remember(info: dict) -> None:
     if not info["failed"] and not info.get("forest_fn_nodata"):  # 산림기능을 못 찾은 결과는 기억하지 않음 (다음에 다시 물음)
         with _lock:
-            _cache[pnu] = (time.time(), info)
-    return info
+            _cache[info["pnu"]] = (time.time(), info)
+
+
+def forest(pnu: str, geometry: dict | None = None, jimok: str = "") -> dict:
+    """상세 뒤이어: 산림기능·나무지도(산림청 지도 정보조회). 화면에 합칠 칸만 돌려줌"""
+    with _lock:
+        base = _partial.pop(pnu, None)
+    need = base.get("forest_need") if base else {"fn": bool(geometry), "stand": bool(geometry) and "임" in (jimok or "")}
+    got = _remote_forest((base or {}).get("geometry") or geometry, need)
+    keys = ("forest_fn", "forest_fn_nodata", "forest_fn_src", "stand")
+    out = {k: got[k] for k in keys if k in got}
+    if base:
+        merged = dict(base, **out)
+        merged["raw"] = dict(base.get("raw") or {}, **got["raw"])
+        merged.pop("forest_pending", None)
+        merged.pop("forest_need", None)
+        _remember(merged)
+    out["forest_pending"] = False
+    out["errors"] = {k: v["error"] for k, v in got["raw"].items()}
+    return out

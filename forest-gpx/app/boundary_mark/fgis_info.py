@@ -23,6 +23,7 @@ UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) forest-suite"
 LABEL = "산림청 지도 정보조회"
 MAX_ASK = 8        # 필지 하나에 묻는 최대 횟수
 MIN_LEFT = 0.02    # 남은 면적이 필지의 2% 아래면 그만
+MAX_MISS = 2       # 연달아 이만큼 도형이 없으면 그만
 BACKOFF = 600
 
 # 주제도 이름 (산림청 화면 정보조회 창의 체크 항목)
@@ -142,8 +143,11 @@ def parcel(theme: str, geometry: dict | None, post=None) -> list[dict] | None:
     left = g
     got: dict = {}  # 속성 묶음 → 면적
     seen_shapes = []
+    miss = 0
     try:
         for _ in range(MAX_ASK):
+            if miss >= MAX_MISS:  # 연달아 도형이 없으면 그 필지엔 자료가 없는 것 (나무지도가 없는 북쪽 끝 등) → 그만
+                break
             if left.is_empty or left.area / total < MIN_LEFT:
                 break
             piece = max(getattr(left, "geoms", [left]), key=lambda p: p.area)
@@ -158,7 +162,9 @@ def parcel(theme: str, geometry: dict | None, post=None) -> list[dict] | None:
                 hit = feats[0]
             if hit is None or hit[1] is None:  # 그 점에 도형 없음 (숲 아님 등) → 그 둘레만 빼고 계속
                 left = left.difference(pt.buffer(max(5.0, (piece.area ** 0.5) / 4)))
+                miss += 1
                 continue
+            miss = 0
             attrs, shp = hit
             if any(shp.equals(s) for s in seen_shapes):  # 같은 도형이 또 오면 더 묻지 않음
                 left = left.difference(pt.buffer(5.0))

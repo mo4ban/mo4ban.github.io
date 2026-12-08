@@ -86,3 +86,14 @@ def test_body_shape_matches_site():
     assert json.loads(json.dumps(b)) == {"themeCode": "FOREST_FUNCTION_MAP", "geometry": {"id": 0, "style": None, "parts": [1],
                                          "points": [{"x": 1.5, "y": 2.5}], "type": "POINT", "prjCoordSys": {"epsgCode": None}},
                                          "operation": "INTEGRATED_FOREST_MAP_INFO_SEARCH"}
+
+
+def test_no_data_parcel_stops_after_two_misses():
+    """나무지도 자료가 없는 곳(북쪽 끝 등): 도형 없는 답이 연달아 오면 여덟 번 다 묻지 않고 그만 (필지 조회가 느리던 원인)"""
+    calls = []
+
+    def post(body):
+        calls.append(body)
+        return {"result": {"features": [], "totalCount": 0}, "success": True}
+    r = I.parcel(I.STAND, parcel_geo(X0, Y0, 100, 100), post)
+    assert len(calls) == I.MAX_MISS and r == []

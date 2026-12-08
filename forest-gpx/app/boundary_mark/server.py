@@ -588,7 +588,21 @@ class ParcelDetailReq(BaseModel):
 @app.post("/api/parcel/detail")
 def parcel_detail(req: ParcelDetailReq):
     from .parcelinfo import detail
-    return _parcel_call(detail, req.pnu, req.lon, req.lat, req.geometry)
+    r = _parcel_call(detail, req.pnu, req.lon, req.lat, req.geometry)
+    return {k: v for k, v in r.items() if k != "forest_need"}
+
+
+class ParcelForestReq(BaseModel):
+    pnu: str
+    geometry: dict | None = None
+    jimok: str = ""
+
+
+@app.post("/api/parcel/forest")
+def parcel_forest(req: ParcelForestReq):
+    """상세 뒤이어 산림기능·나무지도 (산림청 지도 정보조회, 1~2초)"""
+    from .parcelinfo import forest
+    return _parcel_call(forest, req.pnu, req.geometry, req.jimok)
 
 
 class ParcelDxfReq(BaseModel):

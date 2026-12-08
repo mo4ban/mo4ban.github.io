@@ -49,8 +49,8 @@
   function renderPanel() {
     const u = ST.conn.user || {};
     $('#phPanel').innerHTML =
-      '<section class="sec"><div class="sec-head"><h3>연결됨</h3></div><p class="facts"><b>' + esc(u.display_name || u.username || '') + '</b> (' + esc(ST.conn.url) + ')</p>' +
-      '<label class="field">연도<select id="phYear"></select></label><button class="ghost" type="button" id="phOut">로그아웃</button></section>' +
+      '<section class="sec"><div class="sec-head"><h3>연결됨</h3></div><p class="facts ph-who"><i class="st-dot" aria-hidden="true"></i><b>' + esc(u.display_name || u.username || '') + '</b>' + (u.role === 'admin' && !/관리자/.test(u.display_name || u.username || '') ? ' · 관리자' : '') + '</p>' +
+      '<label class="field">연도<select id="phYear"></select></label><button class="btn danger" type="button" id="phOut">로그아웃</button></section>' +
       '<section class="sec" id="phLink"><div class="sec-head"><h3>사업과 연결</h3></div><p class="facts" id="phMatch"></p></section>' +
       '<section class="sec" id="phSiteBox"></section>' +
       '<section class="sec"><div class="sec-head"><h3>준공사진 관리</h3></div><p class="facts">직원 계정 · 휴지통 사진 되살리기 · NAS 폴더 가져오기 · 폴더 권한 점검</p>' +
@@ -74,17 +74,17 @@
     $('#phContent').innerHTML = '<div class="ph-adm"><h2>준공사진 관리</h2><p class="also" id="paMsg" role="status" aria-live="polite"></p>' +
       '<section class="ph-card"><h3>직원 계정</h3>' +
       '<form class="ph-row" id="paAdd"><input id="paU" placeholder="아이디 (영문·숫자)" required spellcheck="false" autocomplete="off"><input id="paN" placeholder="이름 (사진에 표시)" required>' +
-      '<input id="paP" type="password" placeholder="처음 비밀번호 (8자+, 숫자·문자)" autocomplete="new-password" required><select id="paR"><option value="staff">직원</option><option value="admin">관리자</option></select><button class="primary narrow">추가</button></form>' +
+      '<input id="paP" type="password" placeholder="처음 비밀번호 (8자+, 숫자·문자)" autocomplete="new-password" required><select id="paR"><option value="staff">직원</option><option value="admin">관리자</option></select><button class="btn pri">추가</button></form>' +
       '<p class="facts">퇴사·분실 때 \'사용 중지\'를 누르면 그 계정의 모든 폰이 바로 로그아웃됩니다.</p>' +
       '<table class="st-tbl"><thead><tr><th>이름</th><th>아이디</th><th>권한</th><th>마지막 사용</th><th></th></tr></thead><tbody id="paUsers"><tr><td colspan="5" class="st-empty">받는 중</td></tr></tbody></table></section>' +
       '<section class="ph-card"><h3>휴지통 <span class="facts">앱에서 지운 사진 (NAS 현장 폴더의 .휴지통에 보관)</span></h3>' +
       '<table class="st-tbl"><thead><tr><th>현장</th><th>사진</th><th>지운 사람</th><th>지운 때</th><th></th></tr></thead><tbody id="paTrash"><tr><td colspan="5" class="st-empty">받는 중</td></tr></tbody></table></section>' +
       '<section class="ph-card"><h3>NAS 폴더 가져오기</h3><p class="facts">연도 폴더 밖에 있는 현장 폴더(예전 업로드, 직접 넣은 폴더)를 연도 폴더로 옮기고 앱에 등록합니다. 서버가 10분마다 자동으로도 합니다.</p>' +
-      '<button class="ghost" type="button" id="paScan">지금 가져오기</button></section>' +
+      '<button class="btn line" type="button" id="paScan">지금 가져오기</button></section>' +
       '<section class="ph-card"><h3>NAS 폴더 권한 점검</h3><p class="facts">\'고칠 것\'은 서버가 만들고 아직 DSM 예약 작업(5분마다)이 처리하지 않은 것입니다. [권한 고치기]는 그런 것을 예약 작업 목록에 다시 올립니다.</p>' +
-      '<div class="ph-row"><button class="ghost" type="button" id="paPC">점검</button><button class="ghost" type="button" id="paPF">권한 고치기</button></div><div id="paPerm"></div></section>' +
+      '<div class="ph-row"><button class="btn line" type="button" id="paPC">점검</button><button class="btn line" type="button" id="paPF">권한 고치기</button></div><div id="paPerm"></div></section>' +
       '<section class="ph-card"><h3>내 비밀번호 바꾸기</h3><form class="ph-row" id="paPw"><input id="paCur" type="password" placeholder="지금 비밀번호" autocomplete="current-password" required>' +
-      '<input id="paNew" type="password" placeholder="새 비밀번호 (8자+)" autocomplete="new-password" required><button class="primary narrow">바꾸기</button></form></section></div>';
+      '<input id="paNew" type="password" placeholder="새 비밀번호 (8자+)" autocomplete="new-password" required><button class="btn pri">바꾸기</button></form></section></div>';
     const msg = (t) => { $('#paMsg').textContent = t || ''; };
     const fail = (e) => { if (/로그인이 끝/.test(e.message)) onErr(e); else msg(e.message); };
     $('#paAdd').addEventListener('submit', async (e) => {
@@ -108,7 +108,7 @@
       let rows; try { rows = await A('admin/users'); } catch (er) { tb.innerHTML = '<tr><td colspan="5" class="st-empty">' + esc(er.message) + '</td></tr>'; return; }
       tb.innerHTML = rows.map((u) => '<tr' + (u.active ? '' : ' class="st-off"') + '><td><b>' + esc(u.display_name) + '</b>' + (u.active ? '' : ' <span class="st-chip off">중지</span>') + '</td><td>' + esc(u.username) + '</td>' +
         '<td>' + (u.role === 'admin' ? '관리자' : '직원') + '</td><td>' + esc(when(u.last_seen)) + '</td>' +
-        '<td class="st-acts"><button class="ghost" data-act="' + u.id + '">' + (u.active ? '사용 중지' : '다시 사용') + '</button><button class="ghost" data-pw="' + u.id + '">비밀번호 재설정</button></td></tr>').join('');
+        '<td class="st-acts"><button class="btn sm ' + (u.active ? 'danger' : 'line') + '" data-act="' + u.id + '">' + (u.active ? '사용 중지' : '다시 사용') + '</button><button class="btn line sm" data-pw="' + u.id + '">비밀번호 재설정</button></td></tr>').join('');
       tb.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', async () => {
         const u = rows.find((x) => x.id === +b.dataset.act);
         if (u.active && !confirm(u.display_name + ' 계정을 중지할까요? 모든 폰에서 로그아웃됩니다.')) return;
@@ -124,7 +124,7 @@
       const tb = $('#paTrash'); if (!tb) return;
       let rows; try { rows = await A('admin/trash'); } catch (er) { tb.innerHTML = '<tr><td colspan="5" class="st-empty">' + esc(er.message) + '</td></tr>'; return; }
       tb.innerHTML = rows.length ? rows.map((p) => '<tr><td>' + esc(p.year + ' / ' + p.site) + '</td><td>' + esc(p.file_name) + '</td><td>' + esc(p.deleted_by || '-') + '</td><td>' + esc(when(p.deleted_at)) + '</td>' +
-        '<td class="st-acts"><button class="ghost" data-rs="' + p.id + '">되살리기</button></td></tr>').join('') : '<tr><td colspan="5" class="st-empty">비어 있음</td></tr>';
+        '<td class="st-acts"><button class="btn line sm" data-rs="' + p.id + '">되살리기</button></td></tr>').join('') : '<tr><td colspan="5" class="st-empty">비어 있음</td></tr>';
       tb.querySelectorAll('[data-rs]').forEach((b) => b.addEventListener('click', async () => {
         b.disabled = true;
         try { await A('admin/photos/' + b.dataset.rs + '/restore', { method: 'POST' }); msg('사진을 되살렸습니다.'); loadTrash(); } catch (er) { b.disabled = false; fail(er); }
@@ -212,7 +212,7 @@
     const pos = p.lat != null ? p.lat.toFixed(6) + ', ' + p.lon.toFixed(6) : '-';
     d.innerHTML = '<figure><img alt="' + esc(p.file_name || '') + '" src="' + img(p.id, 'm') + '"><figcaption><b>' + esc(p.stage_name) + (p.set_no != null ? ' · ' + p.set_no + '세트' : '') + '</b><br>' +
       esc(String(p.taken_at || '').replace('T', ' ').slice(0, 16)) + (p.author_name ? ', ' + esc(p.author_name) : '') + '<br>' + esc(p.address || '') + '<br><span class="num">' + pos + '</span>' + (p.memo ? '<br>' + esc(p.memo) : '') + '</figcaption></figure>' +
-      '<div class="dialog-actions"><a class="ghost" href="' + img(p.id, 'full') + '" target="_blank" rel="noopener">원본 크기로 열기</a>' + (p.lat != null ? '<a class="ghost" href="https://map.kakao.com/link/map/' + encodeURIComponent(p.file_name || '사진') + ',' + p.lat + ',' + p.lon + '" target="_blank" rel="noopener">지도에서 보기</a>' : '') + '<button class="primary narrow" type="button" id="phClose">닫기</button></div>';
+      '<div class="dialog-actions"><a class="btn line" href="' + img(p.id, 'full') + '" target="_blank" rel="noopener">원본 크기로 열기</a>' + (p.lat != null ? '<a class="btn line" href="https://map.kakao.com/link/map/' + encodeURIComponent(p.file_name || '사진') + ',' + p.lat + ',' + p.lon + '" target="_blank" rel="noopener">지도에서 보기</a>' : '') + '<button class="btn pri" type="button" id="phClose">닫기</button></div>';
     d.querySelector('#phClose').addEventListener('click', () => d.close());
     d.showModal();
   }

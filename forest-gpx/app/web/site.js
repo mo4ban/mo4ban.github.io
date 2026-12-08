@@ -44,7 +44,7 @@
 
   function renderNoConn(msg) {
     root().innerHTML = '<div class="bz-login"><h1>현장관리</h1><p class="facts">근로자 GPS 기록은 회사 NAS 의 <b>산림사업 서버</b>(0.2 이상)에 모입니다. ' +
-      '먼저 <b>사업</b> 메뉴에서 서버에 연결하세요.</p><p><a class="primary narrow" href="#/biz" style="display:inline-block;text-decoration:none;padding:10px 16px">사업 메뉴에서 연결</a></p>' +
+      '먼저 <b>사업</b> 메뉴에서 서버에 연결하세요.</p><p><a class="btn pri" href="#/biz">사업 메뉴에서 연결</a></p>' +
       '<p class="also" role="status">' + esc(msg || '') + '</p></div>';
   }
 
@@ -52,8 +52,7 @@
     root().innerHTML = '<div class="st"><nav class="st-side" aria-label="현장관리">' +
       TABS.map(([k, n]) => '<button type="button" data-tab="' + k + '">' + n + '</button>').join('') +
       '<a class="st-side-link" href="#/biz">사업 목록 ↗</a>' +
-      '<p class="st-conn">산림사업 서버 <b>연결됨</b><br>' + esc((ST.conn.url || '').replace(/^https?:\/\//, '')) +
-      (ST.conn.server_version ? ' · v' + esc(ST.conn.server_version) : '') + '</p></nav><section class="st-body" id="stBody"></section></div>';
+      '<p class="st-conn" title="연결 주소는 설정에서 볼 수 있습니다"><i class="st-dot" aria-hidden="true"></i>서버 연결됨</p></nav><section class="st-body" id="stBody"></section></div>';
     root().querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => tab(b.dataset.tab)));
   }
 
@@ -80,17 +79,17 @@
     $('#stBody').innerHTML =
       '<div class="st-bar"><label class="st-f">검색<input type="search" id="stQ" placeholder="이름·번호" value="' + esc(ST.q) + '"></label>' +
       '<span class="facts">근로자 ' + ST.workers.filter((w) => w.active).length + '명</span>' +
-      '<button class="primary narrow" type="button" id="stAdd">+ 근로자 추가</button></div>' +
+      '<button class="btn pri" type="button" id="stAdd">+ 근로자 추가</button></div>' +
       '<div class="st-tblwrap"><table class="st-tbl"><thead><tr><th>이름</th><th>휴대폰</th><th>폰 등록</th><th>배정 사업</th><th>마지막 연결</th><th></th></tr></thead><tbody>' +
       (rows.length ? rows.map((w) => '<tr class="' + (w.active ? '' : 'st-off') + '"><td><b>' + esc(w.name) + '</b>' + (w.memo ? '<div class="facts">' + esc(w.memo) + '</div>' : '') + '</td>' +
         '<td>' + esc(phone(w.phone)) + '</td><td>' + wState(w) + '</td>' +
         '<td>' + (w.projects.length ? w.projects.map((p) => esc(p.name)).join('<br>') : '<span class="facts">없음</span>') + '</td>' +
         '<td>' + (w.last_seen ? ago(w.last_seen * 1000) : '') + '</td>' +
         '<td class="st-acts">' + (w.active
-          ? '<button class="ghost" data-code="' + w.id + '">' + (w.devices ? '새 등록코드' : '등록코드') + '</button>' +
-            (w.devices ? '<button class="ghost" data-cut="' + w.id + '">폰 연결 끊기</button>' : '') +
-            '<button class="ghost" data-edit="' + w.id + '">고치기</button>'
-          : '<button class="ghost" data-on="' + w.id + '">다시 사용</button>') + '</td></tr>').join('')
+          ? '<button class="btn line sm" data-code="' + w.id + '">' + (w.devices ? '새 등록코드' : '등록코드') + '</button>' +
+            (w.devices ? '<button class="btn line sm" data-cut="' + w.id + '">폰 연결 끊기</button>' : '') +
+            '<button class="btn line sm" data-edit="' + w.id + '">고치기</button>'
+          : '<button class="btn line sm" data-on="' + w.id + '">다시 사용</button>') + '</td></tr>').join('')
         : '<tr><td colspan="6" class="st-empty">' + (q ? '찾는 근로자가 없습니다' : '근로자를 추가하면 등록코드가 나옵니다. 근로자는 폰 앱에 번호와 코드를 넣어 등록합니다.') + '</td></tr>') +
       '</tbody></table></div>' +
       '<p class="facts st-note">폰을 바꾸거나 잃어버리면 <b>폰 연결 끊기</b> → <b>새 등록코드</b>. 그만둔 사람은 <b>고치기 → 사용 중지</b> (기록은 남음).</p>';
@@ -119,8 +118,8 @@
       '<label class="field">휴대폰 번호<input id="stWP" required inputmode="tel" placeholder="010-0000-0000" value="' + esc(w ? phone(w.phone) : '') + '"></label>' +
       '<label class="field">메모 (선택)<input id="stWM" maxlength="500" value="' + esc(w ? w.memo : '') + '"></label>' +
       '<p class="also" id="stWMsg" role="status"></p>' +
-      '<div class="st-dacts">' + (w ? '<button class="ghost st-danger" type="button" id="stWOff">사용 중지</button>' : '') +
-      '<span style="flex:1"></span><button class="ghost" type="button" data-close>취소</button><button class="primary narrow" type="submit">' + (w ? '저장' : '추가하고 등록코드 받기') + '</button></div></form>');
+      '<div class="st-dacts">' + (w ? '<button class="btn danger" type="button" id="stWOff">사용 중지</button>' : '') +
+      '<span style="flex:1"></span><button class="btn line" type="button" data-close>취소</button><button class="btn pri" type="submit">' + (w ? '저장' : '추가하고 등록코드 받기') + '</button></div></form>');
     $('#stWF').addEventListener('submit', async (e) => {
       e.preventDefault();
       const body = { name: $('#stWN').value.trim(), phone: $('#stWP').value, memo: $('#stWM').value };
@@ -155,7 +154,7 @@
       '<dl class="bz-rows"><div><dt>서버 주소</dt><dd>' + esc(host) + '</dd></div><div><dt>휴대폰 번호</dt><dd>' + esc(phone(r.phone)) + '</dd></div>' +
       '<div><dt>쓸 수 있는 때</dt><dd>' + (until.getMonth() + 1) + '/' + until.getDate() + ' ' + until.toTimeString().slice(0, 5) + '까지 · 한 번만 · 문자 비용 없음</dd></div></dl>' +
       '<p class="facts" style="margin-top:12px">이 창을 닫으면 코드를 다시 볼 수 없습니다 (잊으면 새로 만들기).</p>' +
-      '<div class="st-dacts"><button class="ghost" type="button" id="stCopy">문자로 보낼 글 복사</button><span style="flex:1"></span><button class="primary narrow" type="button" data-close>닫기</button></div>');
+      '<div class="st-dacts"><button class="btn line" type="button" id="stCopy">문자로 보낼 글 복사</button><span style="flex:1"></span><button class="btn pri" type="button" data-close>닫기</button></div>');
     $('#stCopy').addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(text); fx().toast('복사했습니다. 문자·카카오톡에 붙여 넣으세요'); } catch (e) { prompt('아래 글을 복사하세요', text); }
     });
@@ -167,7 +166,7 @@
     if (!ST.apid || !ST.projects.some((p) => p.id === ST.apid)) ST.apid = ST.pid || (ST.projects[0] || {}).id || '';
     const counts = {};
     ST.workers.forEach((w) => w.projects.forEach((p) => { counts[p.project_id] = (counts[p.project_id] || 0) + 1; }));
-    $('#stBody').innerHTML = '<div class="st-split"><div class="st-plist"><div class="st-ph"><b>사업 ' + ST.projects.length + '개</b><a href="#/biz" class="linkish">+ 새 사업</a></div>' +
+    $('#stBody').innerHTML = '<div class="st-split"><div class="st-plist"><div class="st-ph"><b>사업 ' + ST.projects.length + '개</b><a href="#/biz" class="btn line sm"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>새 사업</a></div>' +
       (ST.projects.length ? ST.projects.map((p) => '<button type="button" class="st-pitem" data-p="' + esc(p.id) + '" aria-current="' + (p.id === ST.apid) + '"><b>' + esc(p.name) + '</b>' +
         '<span class="facts">' + esc(p.status || '') + ' · 근로자 ' + (counts[p.id] || 0) + '명</span></button>').join('')
         : '<p class="st-empty">사업이 없습니다. 사업 메뉴에서 먼저 만드세요.</p>') +
@@ -182,7 +181,7 @@
     try { rows = await call('/api/site/projects/' + encodeURIComponent(p.id) + '/assignments'); } catch (e) { return onErr(e); }
     try { groups = await call('/api/site/projects/' + encodeURIComponent(p.id) + '/groups'); } catch (e) { groups = null; }  // 옛 서버(0.4.0 이하)면 작업조 없음
     const zoneTxt = (r) => {
-      if ((r.zones || []).length) return '개인 ' + r.zones.length + '개';
+      if ((r.zones || []).length) return '개인 ' + r.zones.length + '구역';
       const g = (groups || []).find((x) => x.id === r.group_id);
       return g && g.zones.length ? esc(g.name) + ' 구역 ' + g.zones.length + '개' : '전체';
     };
@@ -194,22 +193,22 @@
       '<p class="facts st-keyline" id="stKey" hidden></p>' +
       (groups ? '<div class="st-groups"><b>작업조</b>' + groups.map((g) => '<span class="st-grp"><b>' + esc(g.name) + '</b> ' + g.members.length + '명 · ' + (g.zones.length ? '구역 ' + g.zones.length + '개' : '구역 전체') +
         ' <button type="button" class="linkish" data-gz="' + g.id + '">구역 지정</button> <button type="button" class="linkish" data-gdel="' + g.id + '">지우기</button></span>').join('') +
-        '<button type="button" class="ghost" id="stGAdd">+ 작업조 만들기</button>' +
-        '<span class="facts">조에 구역을 주면 조원 모두 그 구역. 한 사람만 다르게 하려면 그 줄의 \'개인 지정\'.</span></div>' : '') +
+        '<button type="button" class="btn line" id="stGAdd">+ 작업조 만들기</button>' +
+        '<span class="facts">조에 구역을 주면 조원 모두 그 구역. 한 사람만 다르게 하려면 그 줄의 \'구역 지정\'.</span></div>' : '') +
       '<table class="st-tbl"><thead><tr><th>근로자</th><th>휴대폰</th><th>시작일</th><th>끝날</th><th>오늘</th>' + (groups ? '<th>작업조</th>' : '') + '<th>작업구역</th><th></th></tr></thead><tbody>' +
       (rows.length ? rows.map((r) => '<tr data-a="' + r.id + '" data-w="' + r.worker_id + '"><td><b>' + esc(r.name) + '</b>' + (r.active ? '' : ' <span class="st-chip off">중지</span>') + '</td><td>' + esc(phone(r.phone)) + '</td>' +
         '<td><input type="date" class="st-d" data-k="start_date" value="' + esc(r.start_date) + '"></td><td><input type="date" class="st-d" data-k="end_date" value="' + esc(r.end_date) + '"></td>' +
         '<td>' + (on(r) ? '<span class="st-chip ok">작업 가능</span>' : '<span class="st-chip none">기간 밖</span>') + '</td>' +
         (groups ? '<td><select class="st-gsel" data-ga="' + r.id + '"><option value="">없음</option>' + groups.map((g) => '<option value="' + g.id + '"' + (g.id === r.group_id ? ' selected' : '') + '>' + esc(g.name) + '</option>').join('') + '</select></td>' : '') +
-        '<td><span class="st-zt">' + zoneTxt(r) + '</span> <button type="button" class="ghost st-zbtn" data-z="' + r.id + '" title="이 사람만 따로 구역 고르기 (조 구역보다 먼저)">개인 지정</button></td>' +
-        '<td class="st-acts"><button class="ghost" data-del="' + r.id + '">빼기</button></td></tr>').join('')
+        '<td><span class="st-zt">' + zoneTxt(r) + '</span> <button type="button" class="btn line sm st-zbtn" data-z="' + r.id + '" title="이 사람만 따로 구역 고르기">구역 지정</button></td>' +
+        '<td class="st-acts"><button type="button" class="btn danger sm" data-del="' + r.id + '">빼기</button></td></tr>').join('')
         : '<tr><td colspan="' + (groups ? 8 : 7) + '" class="st-empty">아직 배정된 근로자가 없습니다</td></tr>') +
       '</tbody></table><div id="stZone"></div>' +
       '<form class="st-addrow" id="stAF"><label class="st-f">근로자<select id="stAW" required><option value="">고르세요</option>' +
       free.map((w) => '<option value="' + w.id + '">' + esc(w.name) + ' (' + esc(phone(w.phone)) + ')</option>').join('') + '</select></label>' +
       '<label class="st-f">시작일<input type="date" id="stAS"></label><label class="st-f">끝날<input type="date" id="stAE"></label>' +
-      '<button class="primary narrow" type="submit">배정</button>' +
-      (free.length ? '' : '<span class="facts">배정할 근로자가 없습니다 — <button type="button" class="linkish" id="stToW">근로자 추가</button></span>') + '</form>';
+      '<button class="btn pri" type="submit"' + (free.length ? '' : ' disabled') + '>배정</button>' +
+      (free.length ? '' : '<span class="st-nofree">배정할 근로자가 없습니다<button type="button" class="btn line" id="stToW"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>근로자 추가</button></span>') + '</form>';
     const base = '/api/site/projects/' + encodeURIComponent(p.id) + '/assignments';
     const save = async (wid, s, e) => { try { await call(base, json('POST', { worker_id: wid, start_date: s, end_date: e })); await reloadWorkers(); renderAssign(); } catch (er) { onErr(er); drawAssign(); } };
     $('#stAF').addEventListener('submit', (e) => { e.preventDefault(); if ($('#stAW').value) save(+$('#stAW').value, $('#stAS').value, $('#stAE').value); });
@@ -344,9 +343,9 @@
     const sel = new Set(r.zones || []);
     box.innerHTML = '<div class="st-zone"><div class="st-zhead"><b>' + esc(r.title) + '</b>' +
       '<span class="facts" id="stZN"></span><span class="st-btns">' +
-      '<button type="button" class="primary narrow" id="stNSel" hidden>이름 바꾸기</button><button type="button" class="ghost" id="stNClr" hidden>선택 해제</button>' +
-      '<button type="button" class="ghost" id="stZAll">모두 해제 (전체)</button>' +
-      '<button type="button" class="ghost" id="stZX">닫기</button><button type="button" class="primary narrow" id="stZS">작업구역 저장</button></span></div>' +
+      '<button type="button" class="btn pri" id="stNSel" hidden>이름 바꾸기</button><button type="button" class="btn line sm" id="stNClr" hidden>선택 해제</button>' +
+      '<button type="button" class="btn line sm" id="stZAll">모두 해제 (전체)</button>' +
+      '<button type="button" class="btn line sm" id="stZX">닫기</button><button type="button" class="btn pri" id="stZS">작업구역 저장</button></span></div>' +
       '<p class="facts st-zhelp">구역을 누르면 작업구역 고르기 · <b>구역 이름을 누르면 이름·색 바꾸기</b> — 바꾼 이름이 근로자 폰 지도에 보입니다 (여러 구역은 Ctrl 누른 채 클릭) · 폰에 이름 ' +
       '<button type="button" class="linkish" id="stNOn">모두 보이기</button> / <button type="button" class="linkish" id="stNOff">모두 숨기기</button></p>' +
       '<div id="stZMap" class="st-zmap"></div></div>';
@@ -435,7 +434,7 @@
         '<textarea maxlength="200" rows="2" placeholder="' + esc(list.length > 1 ? '예) 오전 작업, 급경사 주의' : shortName(list[0]) + ' → 예) 오전 작업, 급경사 주의') + '">' + esc(same && n0 ? n0.text : '') + '</textarea>' +
         '<label><input type="checkbox"' + (!n0 || n0.show ? ' checked' : '') + '> 폰 지도에 이름 보이기</label>' +
         '<div class="st-ncol"><span class="facts">구역 색</span>' + COLORS.map(([c, nm]) => '<button type="button" class="st-sw" data-c="' + c + '" title="' + nm + '" style="background:' + (c || YELLOW) + '"></button>').join('') + '</div>' +
-        '<div class="st-btns"><button type="button" class="ghost" data-x title="바꾼 이름·색을 지우고 원래대로">원래대로</button><button type="button" class="primary narrow" data-s>저장</button></div>';
+        '<div class="st-btns"><button type="button" class="btn line sm" data-x title="바꾼 이름·색을 지우고 원래대로">원래대로</button><button type="button" class="btn pri" data-s>저장</button></div>';
       const pop = L.popup({ minWidth: 300 }).setLatLng(at).setContent(div).openOn(m);
       const sws = div.querySelectorAll('.st-sw');
       const mark = () => sws.forEach((b) => b.classList.toggle('on', b.dataset.c === color));
@@ -498,17 +497,17 @@
       '<label class="st-f">근로자<select id="stWid"><option value="">전체</option>' + ST.workers.map((w) => '<option value="' + w.id + '"' + (String(w.id) === ST.wid ? ' selected' : '') + '>' + esc(w.name) + '</option>').join('') + '</select></label>' +
       '<span class="facts" id="stUpd"></span>' +
       '<span class="st-btns"><button class="ghost st-line" type="button" id="stGpx">GPX 받기</button>' +
-      '<button class="primary narrow" type="button" id="stExp">GPX 내보내기</button></span></div>' +
+      '<button class="btn pri" type="button" id="stExp">GPX 내보내기</button></span></div>' +
       '<div class="st-track"><div class="st-mapwrap"><div id="stMap" class="st-map"></div>' +
       '<div class="pcbase st-mapctl"><button type="button" class="pccont st-bnd" id="stBnd" title="경계추출 결과를 사업에 저장해 둔 경계 (사업별 색)">사업 경계</button><span class="pccnote" id="stBNote"></span>' +
       '<button type="button" class="pccont" id="stCad" title="지번 붙은 지적도 (15단계부터)">지적도</button><span class="pccnote" id="stCNote"></span>' +
       '<button type="button" class="pccont pcri" id="stRi" title="법정리 경계와 이름 (브이월드)">리 경계</button><span class="pccnote" id="stRNote"></span>' +
       '<select id="stBase" aria-label="바탕지도"></select></div>' +
       '<div class="st-legend" id="stLeg"></div>' +
-      '<div class="st-play" id="stPlay"><button type="button" class="primary narrow" id="stPB" title="시간 순서대로 동선 재생">▶ 재생</button>' +
+      '<div class="st-play" id="stPlay"><button type="button" class="btn pri" id="stPB" title="시간 순서대로 동선 재생">▶ 재생</button>' +
       '<input type="range" id="stPR" min="0" max="1000" value="0" aria-label="재생 위치"><b id="stPT" class="st-pt">--:--</b>' +
       '<select id="stPS" aria-label="재생 속도"><option value="60">1초에 1분</option><option value="300">1초에 5분</option><option value="600" selected>1초에 10분</option><option value="1800">1초에 30분</option></select>' +
-      '<button type="button" class="ghost" id="stPX" hidden>재생 끝내기</button></div>' +
+      '<button type="button" class="btn line sm" id="stPX" hidden>재생 끝내기</button></div>' +
       '</div><aside class="st-list" id="stList"></aside></div>';
     const reset = () => { ST.only = null; ST.sel = null; if (PL.on) playExit(); };
     $('#stDay').addEventListener('change', (e) => { ST.day = e.target.value || today(); reset(); loadTrack(true); });
@@ -751,7 +750,7 @@
         (w.gaps.length ? '<div class="st-wd">' + w.gaps.slice(0, 3).map((g) => hm(g[0]) + '~' + hm(g[1])).join(', ') + (w.gaps.length > 3 ? ' 외' : '') + ' 공백</div>' : '') +
         (w.end ? '<div class="st-wd">' + hm(w.end) + ' ' + esc(w.reason || '작업 종료') + '</div>' : '') +
         (w.late ? '<div class="st-wd st-warn">통신이 안 되는 곳일 수 있음 — 폰에 보관 중이면 연결될 때 들어옵니다</div>' : '') +
-        '<div class="st-wb"><button class="ghost" data-only="' + w.id + '">' + (ST.only === w.id ? '모두 보기' : '이 사람만 보기') + '</button><button class="ghost" data-gpx="' + w.id + '">GPX</button></div></div>').join('') +
+        '<div class="st-wb"><button class="btn line sm" data-only="' + w.id + '">' + (ST.only === w.id ? '모두 보기' : '이 사람만 보기') + '</button><button class="btn line sm" data-gpx="' + w.id + '">GPX</button></div></div>').join('') +
       idle.map((a) => '<div class="st-w idle"><div class="st-wt"><b>' + esc(a.name) + '</b><span class="facts">기록 없음</span></div><div class="st-wd">배정됨 · 작업 시작 안 함</div></div>').join('') +
       (ws.length + idle.length ? '' : '<p class="st-empty">' + (t === today() ? '오늘' : t) + ' 기록이 없습니다.' + (ST.pid ? '' : '<br>사업을 고르면 배정된 사람 중 기록 없는 사람도 보입니다.') + '</p>');
     el.querySelectorAll('[data-only]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); const id = +b.dataset.only; ST.only = ST.only === id ? null : id; ST.sel = ST.only ? id : ST.sel; drawTrack(true); }));
@@ -875,7 +874,7 @@
       '<label><input type="radio" name="stXM" value="one" checked> 한 파일 — 근로자별 트랙으로 (지도 프로그램에서 한 번에 열기)</label>' +
       '<label><input type="radio" name="stXM" value="zip"> 근로자별 파일 따로 (zip 으로 묶음)</label></fieldset>' +
       '<p class="also" id="stXMsg" role="status"></p>' +
-      '<div class="st-dacts"><span style="flex:1"></span><button class="ghost" type="button" data-close>취소</button><button class="primary narrow" type="submit" id="stXGo">내보내기</button></div></form>');
+      '<div class="st-dacts"><span style="flex:1"></span><button class="btn line" type="button" data-close>취소</button><button class="btn pri" type="submit" id="stXGo">내보내기</button></div></form>');
     const boxes = () => [...d.querySelectorAll('.st-xl input')];
     const count = () => { const n = boxes().filter((b) => b.checked).length; $('#stXGo').textContent = n ? '내보내기 (' + n + '명)' : '내보내기'; $('#stXGo').disabled = !n; };
     boxes().forEach((b) => b.addEventListener('change', count)); count();
@@ -922,14 +921,14 @@
       '<section class="st-card"><h2 class="st-h">내 계정</h2><dl class="bz-rows"><div><dt>이름</dt><dd>' + esc(me.display_name) + '</dd></div>' +
       '<div><dt>아이디</dt><dd>' + esc(me.username) + '</dd></div><div><dt>역할</dt><dd>' + (me.role === 'admin' ? '관리자' : '직원') + '</dd></div>' +
       '<div><dt>이 PC</dt><dd>' + esc((ST.conn.url || '').replace(/^https?:\/\//, '')) + '</dd></div></dl>' +
-      '<div class="st-dacts"><button class="ghost" type="button" id="stMyPw">내 비밀번호 바꾸기</button><button class="ghost" type="button" id="stRelog">' + (isDefault ? '내 이름 계정으로 다시 연결' : '다른 계정으로 다시 연결') + '</button></div></section>' +
+      '<div class="st-dacts"><button class="btn line" type="button" id="stMyPw">내 비밀번호 바꾸기</button><button class="btn line" type="button" id="stRelog">' + (isDefault ? '내 이름 계정으로 다시 연결' : '다른 계정으로 다시 연결') + '</button></div></section>' +
       (users ? tip + '<div class="st-bar" style="margin-top:18px"><h2 class="st-h" style="margin:0">사무실 계정 ' + users.filter((u) => u.active).length + '개</h2>' +
-        '<button class="primary narrow" type="button" id="stUAdd">+ 계정 추가</button></div>' +
+        '<button class="btn pri" type="button" id="stUAdd">+ 계정 추가</button></div>' +
         '<div class="st-tblwrap"><table class="st-tbl"><thead><tr><th>이름</th><th>아이디</th><th>역할</th><th>상태</th><th></th></tr></thead><tbody>' +
         users.map((u) => '<tr class="' + (u.active ? '' : 'st-off') + '"><td><b>' + esc(u.display_name) + '</b>' + (u.id === me.id ? ' <span class="facts">(나)</span>' : '') + '</td><td>' + esc(u.username) + '</td>' +
           '<td>' + (u.role === 'admin' ? '관리자' : '직원') + '</td><td>' + (u.active ? '<span class="st-chip ok">사용 중</span>' : '<span class="st-chip off">사용 중지</span>') + '</td>' +
-          '<td class="st-acts"><button class="ghost" data-uedit="' + u.id + '">고치기</button>' +
-          (u.id === me.id ? '' : u.active ? '<button class="ghost st-danger" data-uoff="' + u.id + '">사용 중지</button>' : '<button class="ghost" data-uon="' + u.id + '">다시 사용</button>') + '</td></tr>').join('') +
+          '<td class="st-acts"><button class="btn line sm" data-uedit="' + u.id + '">고치기</button>' +
+          (u.id === me.id ? '' : u.active ? '<button class="btn danger sm" data-uoff="' + u.id + '">사용 중지</button>' : '<button class="btn line sm" data-uon="' + u.id + '">다시 사용</button>') + '</td></tr>').join('') +
         '</tbody></table></div><p class="facts st-note">PC 마다 각자 계정으로 연결하면 누가 사업·파일을 고쳤는지 기록에 남습니다. 직원은 사업·현장관리를 쓰고, 관리자는 계정 관리도 합니다. 그만둔 사람·잃어버린 PC 는 <b>사용 중지</b> → 그 계정 연결이 모두 바로 끊깁니다.</p>'
         : '<p class="facts st-note">계정 추가·중지는 관리자 계정에서 합니다.</p>') + '</div>';
     $('#stMyPw').addEventListener('click', () => pwDialog(me));
@@ -958,7 +957,7 @@
       '<label class="field">' + (u ? '새 비밀번호 (바꿀 때만)' : '비밀번호') + '<input id="stUP" type="password" autocomplete="new-password"' + (u ? '' : ' required') + '></label>' +
       '<label class="field">역할<select id="stUR"' + (u && u.id === me.id ? ' disabled' : '') + '><option value="staff">직원 — 사업·현장관리</option><option value="admin">관리자 — 계정 관리까지</option></select></label>' +
       '<p class="also" id="stUMsg" role="status"></p>' +
-      '<div class="st-dacts"><span style="flex:1"></span><button class="ghost" type="button" data-close>취소</button><button class="primary narrow" type="submit">' + (u ? '저장' : '추가') + '</button></div></form>');
+      '<div class="st-dacts"><span style="flex:1"></span><button class="btn line" type="button" data-close>취소</button><button class="btn pri" type="submit">' + (u ? '저장' : '추가') + '</button></div></form>');
     $('#stUR').value = u ? u.role : (me.username === 'admin' ? 'admin' : 'staff');
     $('#stUF').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -981,7 +980,7 @@
       '<label class="field">지금 비밀번호<input id="stP0" type="password" required autocomplete="current-password"></label>' +
       '<label class="field">새 비밀번호<input id="stP1" type="password" required autocomplete="new-password"></label>' +
       '<label class="field">한 번 더<input id="stP2" type="password" required autocomplete="new-password"></label>' +
-      '<p class="also" id="stPMsg" role="status"></p><div class="st-dacts"><span style="flex:1"></span><button class="ghost" type="button" data-close>취소</button><button class="primary narrow" type="submit">바꾸기</button></div></form>');
+      '<p class="also" id="stPMsg" role="status"></p><div class="st-dacts"><span style="flex:1"></span><button class="btn line" type="button" data-close>취소</button><button class="btn pri" type="submit">바꾸기</button></div></form>');
     $('#stPF').addEventListener('submit', async (e) => {
       e.preventDefault();
       const a = $('#stP1').value;

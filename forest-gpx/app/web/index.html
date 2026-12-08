@@ -37,16 +37,22 @@
 
 <main class="view home" id="view-home" hidden>
   <div class="home-in">
-    <h1>산림사업 통합 프로그램</h1>
-    <div class="cards">
-      <a class="card" href="#/biz"><span class="card-k">사업</span><b>사업명으로 모든 자료를 한곳에 (회사 NAS)</b></a>
-      <a class="card" href="#/analysis"><span class="card-k">사업분석</span><b>원가·수익률부터 필지 소유자까지</b></a>
-      <a class="card" href="#/boundary"><span class="card-k">경계추출</span><b>도면에서 GPX 까지</b></a>
-      <a class="card" href="#/photos"><span class="card-k">준공사진</span><b>회사 NAS 준공사진 서버</b></a>
-      <a class="card" href="#/bids"><span class="card-k">나라장터 입찰정보</span><b>산림사업 공고와 낙찰 결과</b></a>
-      <a class="card" href="#/parcels"><span class="card-k">필지정보통합조회</span><b>지적도에서 필지 주소·면적·소유구분</b></a>
-      <a class="card" href="#/site"><span class="card-k">현장관리</span><b>근로자 폰 등록·배정·작업 동선(GPX)</b></a>
-    </div>
+    <header class="home-hero">
+      <img class="home-logo" src="logo.svg" width="56" height="56" alt="">
+      <div>
+        <h1>산림사업 통합</h1>
+        <p class="home-sub">사업 자료부터 도면·현장까지, 한 프로그램에서</p>
+      </div>
+    </header>
+    <nav class="hcards" aria-label="메뉴">
+      <a class="hcard" href="#/biz"><span class="hcard-i"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg></span><span class="hcard-t"><b>사업</b><span>사업별 자료를 한곳에</span></span><svg class="hcard-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+      <a class="hcard" href="#/analysis"><span class="hcard-i"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><span class="hcard-t"><b>사업분석</b><span>원가·수익률·필지 소유자</span></span><svg class="hcard-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+      <a class="hcard" href="#/boundary"><span class="hcard-i"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17 7.5 6 17 4.5l3 8-6.5 7H7z"/><circle cx="7.5" cy="6" r="1.4" fill="currentColor"/><circle cx="20" cy="12.5" r="1.4" fill="currentColor"/></svg></span><span class="hcard-t"><b>경계추출</b><span>설계도면에서 GPX 만들기</span></span><svg class="hcard-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+      <a class="hcard" href="#/photos"><span class="hcard-i"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2l1.5-2h6L16.5 7h2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.2"/></svg></span><span class="hcard-t"><b>준공사진</b><span>현장 사진 모아 보기</span></span><svg class="hcard-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+      <a class="hcard" href="#/bids"><span class="hcard-i"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h7l4 4v13H6z"/><path d="M13 3.5v4h4M9 12h5M9 15.5h5"/></svg></span><span class="hcard-t"><b>입찰정보</b><span>나라장터 공고와 낙찰</span></span><svg class="hcard-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+      <a class="hcard" href="#/parcels"><span class="hcard-i"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg></span><span class="hcard-t"><b>필지정보통합조회</b><span>필지 주소·면적·소유 구분</span></span><svg class="hcard-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+      <a class="hcard" href="#/site"><span class="hcard-i"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6.5" r="2.2"/><circle cx="18" cy="17.5" r="2.2"/><path d="M8.2 6.5H15a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h6.8"/></svg></span><span class="hcard-t"><b>현장관리</b><span>근로자 배정과 작업 동선</span></span><svg class="hcard-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+    </nav>
   </div>
 </main>
 
@@ -180,56 +186,63 @@
 </main>
 </div>
 
-<dialog id="settings" aria-labelledby="settingsTitle">
+<dialog id="settings" class="setdlg" aria-labelledby="settingsTitle">
   <form method="dialog" id="settingsForm">
-    <h2 id="settingsTitle">브이월드 설정</h2>
-    <label class="field">API 키<input id="vkey" name="vkey" autocomplete="off" spellcheck="false"></label>
-    <label class="field">등록한 서비스 URL (도메인)<input id="vdomain" name="vdomain" autocomplete="off" spellcheck="false" placeholder="예: http://localhost"></label>
-    <h2>배경지도 추가 (XYZ 타일)</h2>
-    <div id="xyzList" class="xyz-list"></div>
-    <div class="links"><button class="ghost" type="button" id="xyzAdd">줄 추가</button><button class="ghost" type="button" id="xyzReset">기본값(구글 위성)으로</button></div>
-    <h2>구글 위성지도 API (선택)</h2>
-    <label class="field">API 키 (Map Tiles API 사용 설정)<input id="gkey" name="gkey" autocomplete="off" spellcheck="false"></label>
-    <details class="howto"><summary>키 발급 방법</summary><ol>
-      <li>console.cloud.google.com 에 구글 계정으로 로그인 → 위쪽 프로젝트 선택 → <b>새 프로젝트</b> (예: 산림사업통합)</li>
-      <li>왼쪽 메뉴 <b>결제</b>에서 결제 계정(카드)을 연결 (월 무료 사용량 안에서는 요금이 나오지 않음)</li>
-      <li><b>API 및 서비스 → 라이브러리</b>에서 <b>Map Tiles API</b> 검색 → <b>사용</b></li>
-      <li><b>API 및 서비스 → 사용자 인증 정보 → 사용자 인증 정보 만들기 → API 키</b></li>
-      <li>만든 키의 <b>API 제한사항</b>에서 '키 제한' → Map Tiles API 만 체크 → 저장</li>
-      <li>키(AIza로 시작)를 위 칸에 붙여 넣고 저장 → 연결 시험</li>
-    </ol></details>
-    <h2>나라장터 (공공데이터포털)</h2>
-    <label class="field">입찰공고정보서비스 키 (일반 인증키)<input id="kkey" name="kkey" autocomplete="off" spellcheck="false"></label>
-    <label class="field">낙찰정보서비스 키 (일반 인증키)<input id="kakey" name="kakey" autocomplete="off" spellcheck="false"></label>
-    <h2>산림기능구분도 (필지정보통합조회)</h2>
-    <p class="also">브이월드 전국 파일(TB_FGDI_CNMP.zip, 1.2GB)을 한 번 넣어 두면 필지를 누를 때 주기능·부기능이 나옵니다. 넣는 데 5분 안팎, PC 에 약 550MB 저장.</p>
-    <p class="also" id="ffStatus">확인 중</p>
-    <div class="ffbar" id="ffBar" hidden><i></i></div>
-    <div class="links"><button class="ghost" type="button" id="ffPick">zip 파일 넣기</button><input type="file" id="ffFile" accept=".zip,.shp" hidden>
-      <button class="ghost" type="button" id="ffCheck">새 버전 확인</button>
-      <a href="https://www.vworld.kr/dtmk/dtmk_ntads_s002.do?dsId=30131" target="_blank" rel="noopener">브이월드에서 받기</a>
-      <button class="ghost" type="button" id="ffFgis">산림청 지도 연결 시험</button></div>
-    <p class="also">파일에 없는 지역(철원·화천·양구 북쪽 등 접경지역)이나 파일을 넣지 않았을 때는 산림청 지도(map.forest.go.kr)에 물어 채웁니다.</p>
-    <p class="also" id="ffFgisMsg" hidden></p>
+    <h1 id="settingsTitle" class="set-title">설정</h1>
+
+    <section class="set-sec">
+      <h2>연결된 서버</h2>
+      <dl class="set-conn" id="setConn"><div><dt>산림사업 서버</dt><dd>확인 중</dd></div></dl>
+    </section>
+
+    <section class="set-sec">
+      <h2>브이월드</h2>
+      <label class="field">API 키<input id="vkey" name="vkey" autocomplete="off" spellcheck="false"></label>
+      <label class="field">등록한 서비스 주소<input id="vdomain" name="vdomain" autocomplete="off" spellcheck="false" placeholder="http://localhost"></label>
+      <div class="set-row"><button class="btn line sm" type="button" id="testKey">연결 시험</button></div>
+    </section>
+
+    <section class="set-sec">
+      <h2>나라장터</h2>
+      <label class="field">공공데이터포털 인증키<input id="kkey" name="kkey" autocomplete="off" spellcheck="false"></label>
+    </section>
+
+    <section class="set-sec">
+      <h2>산림기능구분도</h2>
+      <p class="also">필지를 누르면 주기능·부기능을 보여 줍니다.</p>
+      <p class="also set-stat" id="ffStatus">확인 중</p>
+      <div class="ffbar" id="ffBar" hidden><i></i></div>
+      <div class="set-row"><button class="btn line sm" type="button" id="ffPick">zip 파일 넣기</button><input type="file" id="ffFile" accept=".zip,.shp" hidden>
+        <a class="set-link" href="https://www.vworld.kr/dtmk/dtmk_ntads_s002.do?dsId=30131" target="_blank" rel="noopener">브이월드에서 받기 ↗</a></div>
+    </section>
+
+    <section class="set-sec">
+      <h2>등고선</h2>
+      <p class="also">수치지형도 zip 을 넣은 지역은 정확한 등고선으로 보입니다.</p>
+      <p class="also set-stat" id="topoStatus">확인 중</p>
+      <div class="ffbar" id="topoBar" hidden><i></i></div>
+      <div class="set-row"><button class="btn line sm" type="button" id="topoPick">zip 파일 넣기</button><input type="file" id="topoFile" accept=".zip" multiple hidden>
+        <button class="btn danger sm" type="button" id="topoClear">모두 지우기</button>
+        <a class="set-link" href="https://map.ngii.go.kr" target="_blank" rel="noopener">국토정보플랫폼 ↗</a></div>
+    </section>
+
+    <details class="set-sec set-more">
+      <summary>배경지도 직접 추가</summary>
+      <div id="xyzList" class="xyz-list"></div>
+      <div class="set-row"><button class="btn line sm" type="button" id="xyzAdd">줄 추가</button><button class="btn line sm" type="button" id="xyzReset">처음 상태로</button></div>
+    </details>
+
     <div id="updSec" hidden><!-- 설치 파일을 공개하지 않기로 해서 숨김 (받는 곳이 생기면 다시 켬) -->
     <h2>프로그램 업데이트</h2>
     <p class="also" id="updStatus">확인 중</p>
     <div class="ffbar" id="updBar" hidden><i></i></div>
-    <div class="links"><button class="ghost" type="button" id="updCheck">새 버전 확인</button>
-      <button class="primary narrow" type="button" id="updGo" hidden>지금 업데이트</button></div>
+    <div class="links"><button class="btn line sm" type="button" id="updCheck">새 버전 확인</button>
+      <button class="btn pri" type="button" id="updGo" hidden>지금 업데이트</button></div>
     </div>
-    <h2>수치지형도 등고선 (필지정보통합조회)</h2>
-    <p class="also">국토정보플랫폼에서 받은 수치지도 zip(SHP 또는 NGI, 1:1,000·1:2,500·1:5,000)을 넣으면 그 지역은 정확한 등고선·표고점을 씁니다. 여러 지역을 계속 더 넣을 수 있고, 같은 도엽은 새것으로 바뀝니다. 넣지 않은 곳은 추정 등고선으로 표시합니다.</p>
-    <p class="also" id="topoStatus">확인 중</p>
-    <div class="ffbar" id="topoBar" hidden><i></i></div>
-    <div class="links"><button class="ghost" type="button" id="topoPick">zip 파일 넣기</button><input type="file" id="topoFile" accept=".zip" multiple hidden>
-      <button class="ghost" type="button" id="topoClear">모두 지우기</button>
-      <a href="https://map.ngii.go.kr" target="_blank" rel="noopener">국토정보플랫폼에서 받기</a></div>
     <p class="also" id="settingsMsg" role="status" aria-live="polite"></p>
-    <div class="dialog-actions">
-      <button class="ghost" type="button" id="testKey">연결 시험</button>
-      <button class="ghost" value="cancel" formnovalidate>닫기</button>
-      <button class="primary narrow" type="button" id="saveKey">저장</button>
+    <div class="dialog-actions set-foot">
+      <button class="btn line" value="cancel" formnovalidate>닫기</button>
+      <button class="btn pri" type="button" id="saveKey">저장</button>
     </div>
   </form>
 </dialog>

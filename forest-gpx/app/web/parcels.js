@@ -31,7 +31,8 @@
     let S = {}; try { S = await fx().api('/api/settings'); } catch (e) { /* 무시 */ }
     $('#pcStatus').textContent = S.has_key ? '' : '브이월드 키가 없습니다. 오른쪽 위 설정에서 넣어 주세요.';
     const el = $('#pcMap');
-    const m = L.map(el, { zoomControl: false, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, wheelDebounceTime: 20,
+    // 휠은 반 단계씩 (0.25 단계로 잘게 나누면 휠 한 칸마다 확대·타일 요청이 새로 시작돼 버벅임)
+    const m = L.map(el, { zoomControl: false, zoomSnap: 0.5, zoomDelta: 0.5, wheelPxPerZoomLevel: 110, wheelDebounceTime: 40,
       inertia: true, inertiaDeceleration: 2600, easeLinearity: 0.2, maxZoom: 21, minZoom: 6, preferCanvas: true });
     m.attributionControl.setPrefix(false);
     L.control.zoom({ position: 'topright' }).addTo(m);
@@ -156,7 +157,7 @@
   function setBase(name) {
     const m = ST.map; if (ST.base) m.removeLayer(ST.base);
     ST.base = ST.bases[name]; if (!ST.base) return; ST.base.addTo(m); ST.base.bringToBack();
-    if (ST.hyb) { if (/위성/.test(name)) ST.hyb.addTo(m); else m.removeLayer(ST.hyb); }
+    if (ST.hyb) { if (/위성/.test(name) && !/지명/.test(name)) ST.hyb.addTo(m); else m.removeLayer(ST.hyb); }  // 지명이 이미 있는 바탕엔 겹치지 않음
     try { localStorage.setItem('fx.base', name); } catch (e) { /* 무시 */ }
   }
 
@@ -209,10 +210,31 @@
     if (!ST.sel.has(pnu)) return;
     if (ST.cur === pnu) showPopup(s.info, true);
     renderList();
+    if (s.info.forest_pending) loadForest(pnu);
+  }
+  // 산림기능·나무지도(산림청 지도 정보조회, 1~2초)는 면적·소유를 먼저 보여 준 뒤 채운다
+  async function loadForest(pnu) {
+    const s = ST.sel.get(pnu); if (!s || s.forestLoading) return;
+    s.forestLoading = true;
+    const p = s.info;
+    let f;
+    try {
+      f = await fx().api('/api/parcel/forest', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pnu, geometry: p.geometry, jimok: p.jimok || '' }) });
+    } catch (e) { f = { forest_pending: false, errors: { '산림청 정보조회': e.message } }; }
+    s.forestLoading = false;
+    const raw = Object.assign({}, p.raw || {}); Object.entries(f.errors || {}).forEach(([k, v]) => { raw[k] = { error: v }; });
+    delete f.errors;
+    s.info = Object.assign({}, s.info, f, { raw });
+    if (!ST.sel.has(pnu)) return;
+    if (ST.cur === pnu) showPopup(s.info, true);
+    renderList();
   }
 
   // ---------- 산림기능구분도 (PC 에 넣어 둔 자료) ----------
+  const PENDING = '<span class="wait pcload">산림청에서 받는 중</span>';
   function ffHtml(p) {
+    if (p.forest_pending && (p.forest_fn == null || p.forest_fn_nodata)) return PENDING;
     if (p.forest_fn === null || p.forest_fn === undefined) return ST.ff && !ST.ff.ready ? '<button type="button" class="linkbtn" data-ffopen>자료 넣기</button>' : '';
     if (p.forest_fn_nodata) return '<span class="wait" title="산림기능구분도 파일에 이 지역 도형이 없습니다. 접경지역 등 공개 자료에서 빠진 곳일 수 있습니다.">구분도 자료 없는 지역</span>';
     if (!p.forest_fn.length) return '<span class="wait" title="둘레에는 구분도 도형이 있지만 이 필지와 겹치는 도형은 없습니다.">해당 없음</span>';
@@ -220,6 +242,7 @@
       (p.forest_fn_src ? '<br><small class="wait">출처: ' + esc(p.forest_fn_src) + '</small>' : '');
   }
   function standHtml(p) {  // 나무지도(대축척 임상도): 산림청 지도 정보조회
+    if (p.forest_pending && /임/.test(p.jimok || '')) return PENDING;
     if (!p.stand || !p.stand.length) return (p.raw && p.raw['나무지도(산림청 지도)']) ? '<span class="wait" title="' + esc(p.raw['나무지도(산림청 지도)'].error || '') + '">조회 안 됨</span>' : '';
     return p.stand.map((x) => '<span class="pchip ff">' + esc(x['수종'] || '?') + (x.pct < 100 ? ' ' + x.pct + '%' : '') + '</span>' +
       '<small> ' + esc([x['임상'], x['영급'], x['경급'], x['밀도']].filter(Boolean).join(' · ')) + '</small>').join('<br>') +
@@ -231,8 +254,8 @@
     if (el) {
       el.className = 'also' + (st.error ? ' bad' : '');
       el.textContent = st.error ? st.error : st.building ? (st.message || '넣는 중') + ' ' + Math.round(st.progress * 100) + '%'
-        : st.ready ? st.source + ' · ' + Number(st.count).toLocaleString('ko-KR') + '개 구역 · 파일 날짜 ' + st.file_date + ' · 넣은 날 ' + st.imported_at.slice(0, 10)
-          : '아직 없음. 브이월드에서 산림기능구분도 zip 을 받아 넣어 주세요.';
+        : st.ready ? '넣음 · ' + st.file_date + ' 자료'
+          : '아직 넣지 않았습니다';
       bar.hidden = !st.building; bar.firstElementChild.style.width = Math.round(st.progress * 100) + '%';
     }
     if (st.building) setTimeout(ffRefresh, 700);
@@ -264,7 +287,7 @@
     el.className = 'also' + (st.error ? ' bad' : '');
     const sc = (st.scales || []).map((x) => '1:' + num(x.scale) + ' ' + num(x.sheets) + '도엽 (' + (x.date_from === x.date_to ? x.date_to : x.date_from + '~' + x.date_to) + ')').join(' · ');
     el.textContent = st.building ? (st.message || '넣는 중') + ' ' + Math.round(st.progress * 100) + '%'
-      : (st.error ? st.error + (sc ? ' — 넣어 둔 것: ' + sc : '') : sc ? '넣어 둔 수치지형도: ' + sc : '아직 없음. 넣지 않은 곳은 추정 등고선(30m 표고자료)으로 표시합니다.');
+      : (st.error ? st.error + (sc ? ' — 넣어 둔 것: ' + sc : '') : sc ? '넣음 · ' + sc : '아직 넣지 않았습니다');
     bar.hidden = !st.building; bar.firstElementChild.style.width = Math.round(st.progress * 100) + '%';
     if (st.building) setTimeout(topoRefresh, 700);
     return st;
@@ -306,13 +329,6 @@
       } catch (er) { fx().toast(er.message); }
       await ffRefresh();
       const wait = setInterval(async () => { if (ST.ff && !ST.ff.building) { clearInterval(wait); if (ST.ff.ready && !ST.ff.error) fx().toast('산림기능구분도를 넣었습니다.'); } }, 800);
-    });
-    $('#ffCheck').addEventListener('click', () => ffCheck(false));
-    $('#ffFgis').addEventListener('click', async () => {  // 산림청 지도 서버에 실제로 물어보고 단계별 결과를 그대로 보여 준다
-      const msg = $('#ffFgisMsg'); const bt = $('#ffFgis'); msg.hidden = false; msg.textContent = '산림청 지도에 묻는 중…'; bt.disabled = true;
-      try { const r = await fx().api('/api/forestfn/fgis-test', { method: 'POST' }); msg.innerHTML = '<b>' + (r.ok ? '연결됨' : '안 됨') + '</b><br>' + r.steps.map(esc).join('<br>'); }
-      catch (e) { msg.textContent = '안 됨 — ' + e.message; }
-      bt.disabled = false;
     });
     $('#settingsBtn').addEventListener('click', ffRefresh);
   }
@@ -476,7 +492,7 @@
   }
   async function selParcels(geom) {  // 고른 필지 정보 (자세한 정보가 다 올 때까지 기다림)
     await Promise.all([...ST.sel.keys()].map(loadDetail));
-    await new Promise((res) => { const t = setInterval(() => { if (![...ST.sel.values()].some((x) => x.loading)) { clearInterval(t); res(); } }, 100); });
+    await new Promise((res) => { const t = setInterval(() => { if (![...ST.sel.values()].some((x) => x.loading || x.forestLoading || x.info.forest_pending)) { clearInterval(t); res(); } }, 100); });
     return [...ST.sel.values()].map(({ info: p }) => Object.assign({ name: shortName(p), pnu: p.pnu, addr: p.addr, zipcode: p.zipcode, jimok: p.jimok,
       area: p.area, forest: p.forest, forest_guess: p.forest_guess, zone: p.zone, stand: p.stand, forest_fn: p.forest_fn, forest_fn_nodata: p.forest_fn_nodata, forest_fn_src: p.forest_fn_src, owner: p.owner, failed: p.failed },
     geom ? { geometry: p.geometry } : {}));
@@ -499,6 +515,6 @@
     bt.disabled = false;
   }
 
-  ffBind();  // 설정 창의 산림기능구분도 칸 (어느 화면에서 설정을 열어도)
+  ffBind(); topoBind();  // 설정 창의 산림기능구분도·등고선 칸 (어느 화면에서 설정을 열어도)
   window.FXParcels = { open };
 })();

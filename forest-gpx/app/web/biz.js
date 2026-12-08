@@ -82,11 +82,11 @@
       years.map((y) => '<option value="' + y.year + '">' + y.year + '년 (' + y.projects + ')</option>').join('') + '</select>' +
       '<select id="bzStatus" aria-label="상태"><option value="">전체 상태</option>' + STATUSES.map((s) => '<option>' + s + '</option>').join('') + '</select>' +
       '<input id="bzQ" type="search" placeholder="사업명·지역·발주처 검색" value="' + esc(ST.q) + '">' +
-      '<button class="primary narrow" type="button" id="bzNew">+ 새 사업 (착수계 올리기)</button></div></div>' +
+      '<button class="btn pri" type="button" id="bzNew" title="착수계(엑셀·PDF·한글)를 올리면 칸이 채워집니다"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>새 사업</button></div></div>' +
       '<div class="bz-grid">' + (ST.list.length ? ST.list.map(card).join('') :
         '<p class="facts bz-empty">사업이 없습니다. <b>+ 새 사업</b>에 착수계를 올려 만들거나(목록에 끌어다 놓아도 됨), 사업분석·경계추출 결과에서 \'이 사업에 저장\'을 누르세요.</p>') + '</div>' +
-      '<p class="facts bz-conn">연결: <b>' + esc(u.display_name || u.username || '') + '</b> · ' + esc(ST.conn.url) +
-      ' <button class="linkish" type="button" id="bzOut">연결 끊기</button></p>';
+      '<p class="facts bz-conn"><i class="st-dot" aria-hidden="true"></i>서버 연결됨 · <b>' + esc(u.display_name || u.username || '') + '</b>' +
+      '<button class="btn danger sm" type="button" id="bzOut">연결 끊기</button></p>';
     $('#bzYear').value = ST.year; $('#bzStatus').value = ST.status;
     $('#bzYear').addEventListener('change', (e) => { ST.year = e.target.value; try { localStorage.setItem('fx.bizYear', ST.year); } catch (x) { /* 무시 */ } loadList(); });
     $('#bzStatus').addEventListener('change', (e) => { ST.status = e.target.value; loadList(); });
@@ -114,8 +114,8 @@
     const links = p.links || {};
     root().innerHTML =
       '<div class="bz-dhead"><div><div class="facts"><a href="#/biz">사업</a> ‹ ' + p.year + '</div><h1>' + esc(p.name) + '</h1><div class="facts">' + esc(sub) + '</div></div>' +
-      '<div class="bz-acts">' + pill(p.status) + '<button class="ghost" type="button" id="bzEdit">정보 고치기</button>' +
-      '<label class="primary narrow bz-up">자료 넣기<input type="file" id="bzFile" multiple hidden></label></div></div>' +
+      '<div class="bz-acts">' + pill(p.status) + '<button class="btn line" type="button" id="bzEdit">정보 고치기</button>' +
+      '<label class="btn pri bz-up">자료 넣기<input type="file" id="bzFile" multiple hidden></label></div></div>' +
       '<div class="bz-tiles">' +
       '<section class="bz-tile"><h3>사업 정보</h3><dl class="bz-rows">' +
       row('연도', p.year + '년') + row('지역', p.region) + row('발주처', p.client) + row('기간', (p.start_date || '') + (p.end_date ? ' ~ ' + p.end_date : '')) +
@@ -127,7 +127,7 @@
       '</section></div>' +
       '<section class="bz-files"><div class="bz-fhead"><h3>이 사업의 파일 (NAS 사업 폴더)</h3><label class="facts">넣을 종류 <select id="bzKind">' + KINDS.map((k) => '<option>' + k + '</option>').join('') + '</select></label></div>' +
       (ST.files.length ? '<table class="bz-ftab"><tbody>' + ST.files.map(frow).join('') + '</tbody></table>' : '<p class="facts">파일을 이 화면에 끌어다 놓거나 \'자료 넣기\'를 누르세요.</p>') + '</section>' +
-      '<p class="facts bz-del"><button class="linkish" type="button" id="bzDel">이 사업을 목록에서 지우기</button> (NAS 폴더와 파일은 남음)</p>';
+      '<p class="facts bz-del"><button class="btn danger sm" type="button" id="bzDel">목록에서 지우기</button> <span>NAS 폴더와 파일은 남습니다</span></p>';
     $('#bzEdit').addEventListener('click', () => editDialog(p));
     livePhoto(links.photo_site);
     const mk = $('#bzMkSite');
@@ -178,7 +178,7 @@
   }
   function photoTile(ps) {
     const head = '<section class="bz-tile"><div class="bz-th"><h3>준공사진</h3><a href="#/photos">준공사진 열기 ›</a></div>';
-    if (!ps) return head + '<p class="facts">아직 연결된 준공사진 현장이 없습니다.</p><button class="ghost" type="button" id="bzMkSite">준공사진 현장 만들기 (사업명으로)</button></section>';
+    if (!ps) return head + '<p class="facts">아직 연결된 준공사진 현장이 없습니다.</p><button class="btn line" type="button" id="bzMkSite">준공사진 현장 만들기 (사업명으로)</button></section>';
     return head + '<p class="bz-big" id="bzPhotoBig">…<small>' + esc(ps.name) + '</small></p><dl class="bz-rows" id="bzPhotoRows">' + row('현장', ps.name) + row('연도', ps.year) + '</dl></section>';
   }
   async function livePhoto(ps) {  // 준공사진 서버에서 지금 장수 (연결 안 됐으면 그대로)
@@ -200,7 +200,7 @@
     if (!d) { d = document.createElement('dialog'); d.id = 'bzSaveDlg'; d.setAttribute('aria-label', '이 사업에 저장'); document.body.appendChild(d); }
     try { ST.conn = await call('/api/biz/status'); } catch (e) { ST.conn = { logged_in: false }; }
     if (!ST.conn.logged_in) {
-      d.innerHTML = '<h2>이 사업에 저장</h2><p class="facts">먼저 <b>사업</b> 메뉴에서 회사 NAS 산림사업 서버에 연결하세요.</p><div class="dialog-actions"><button class="ghost" type="button" id="bsClose">닫기</button><a class="primary narrow" href="#/biz" id="bsGo">사업 메뉴로</a></div>';
+      d.innerHTML = '<h2>이 사업에 저장</h2><p class="facts">먼저 <b>사업</b> 메뉴에서 회사 NAS 산림사업 서버에 연결하세요.</p><div class="dialog-actions"><button class="btn line" type="button" id="bsClose">닫기</button><a class="btn pri" href="#/biz" id="bsGo">사업 메뉴로</a></div>';
       d.showModal(); $('#bsClose').onclick = $('#bsGo').onclick = () => d.close(); return;
     }
     const name = (o.name || '').trim();
@@ -213,7 +213,7 @@
     d.innerHTML = '<form method="dialog" id="bsForm"><h2>' + (o.link ? '사업에 연결 (회사 NAS)' : '이 사업에 저장 (회사 NAS)') + '</h2><p class="facts">' + (o.link ? esc(o.what) + '을(를) 고른 사업에 연결합니다. 사업 화면에 보입니다.' : esc(o.what || '결과 파일') + '을(를) 사업 폴더에 올리고, 사업 화면에 요약을 남깁니다. 같은 이름 파일은 새것으로 바뀝니다(예전 것은 NAS 휴지통).') + '</p>' +
       '<div class="bs-list">' + cands.map(opt).join('') +
       '<label class="bs-opt"><input type="radio" name="bsP" value="__new"' + (cands.length ? '' : ' checked') + '><span><b>새 사업 만들기</b><span class="bs-new"><input id="bsName" maxlength="120" value="' + esc(name) + '" aria-label="사업명"><input id="bsYear" type="number" min="2000" max="2100" value="' + guessYear(name) + '" aria-label="연도"></span></span></label></div>' +
-      '<p class="also" id="bsMsg" role="status" aria-live="polite"></p><div class="dialog-actions"><button class="ghost" type="button" id="bsClose">닫기</button><button class="primary narrow" type="submit" id="bsOk">저장</button></div></form>';
+      '<p class="also" id="bsMsg" role="status" aria-live="polite"></p><div class="dialog-actions"><button class="btn line" type="button" id="bsClose">닫기</button><button class="btn pri" type="submit" id="bsOk">저장</button></div></form>';
     d.showModal();
     $('#bsClose').onclick = () => d.close();
     $('#bsName').addEventListener('focus', () => { d.querySelector('input[value="__new"]').checked = true; });
@@ -246,7 +246,7 @@
         try { localStorage.setItem('fx.bizLast', JSON.stringify({ id: r.project.id, name: r.project.name, year: r.project.year })); } catch (x) { /* 무시 */ }
         d.innerHTML = '<h2>' + (r.files.length ? '저장했습니다' : '연결했습니다') + '</h2><p class="facts"><b>' + esc(r.project.name) + '</b>' + (r.files.length ? ' 사업 폴더에 ' + r.files.length + '개 파일' : ' 사업에 연결') + '</p><ul class="bs-files">' +
           r.files.map((f) => '<li>' + esc(f.kind) + ' · ' + esc(f.name) + '</li>').join('') + '</ul>' +
-          '<div class="dialog-actions"><button class="ghost" type="button" id="bsClose">닫기</button><a class="primary narrow" href="#/biz/' + esc(r.project.id) + '" id="bsGo">사업 화면 열기</a></div>';
+          '<div class="dialog-actions"><button class="btn line" type="button" id="bsClose">닫기</button><a class="btn pri" href="#/biz/' + esc(r.project.id) + '" id="bsGo">사업 화면 열기</a></div>';
         $('#bsClose').onclick = $('#bsGo').onclick = () => d.close();
       } catch (err) { ok.disabled = false; msg.textContent = err.message; }
     });
@@ -256,7 +256,7 @@
     const href = '/api/biz/projects/' + encodeURIComponent(ST.cur.id) + '/files/' + f.id + '?name=' + encodeURIComponent(f.name);
     return '<tr><td><a href="' + href + '" download="' + esc(f.name) + '">' + esc(f.name) + '</a></td><td>' + esc(f.kind) + '</td>' +
       '<td class="num">' + size(f.size) + '</td><td>' + esc([f.source, f.uploaded_by, when(f.created_at)].filter(Boolean).join(' · ')) + '</td>' +
-      '<td><button class="linkish" type="button" data-fdel="' + f.id + '">지우기</button></td></tr>';
+      '<td><button class="btn danger sm" type="button" data-fdel="' + f.id + '">지우기</button></td></tr>';
   }
   async function upload(list, replace) {
     if (!list || !list.length || !ST.cur) return;
@@ -321,7 +321,7 @@
       '<label class="field">입찰 공고번호<input name="bid_no" maxlength="40" value="' + esc((v.links || {}).bid_no || '') + '"></label></div>' +
       '<label class="field">메모<textarea name="memo" rows="3" maxlength="2000">' + esc(v.memo) + '</textarea></label>' +
       '<div id="bzSim"></div><p class="also" id="bzEMsg" role="status" aria-live="polite"></p>' +
-      '<div class="dialog-actions"><button class="ghost" type="button" value="cancel" id="bzCancel">닫기</button><button class="primary narrow" type="submit" id="bzSave">' + (p ? '저장' : '만들기') + '</button></div></form>';
+      '<div class="dialog-actions"><button class="btn line" type="button" value="cancel" id="bzCancel">닫기</button><button class="btn pri" type="submit" id="bzSave">' + (p ? '저장' : '만들기') + '</button></div></form>';
     d.showModal();
     $('#bzCancel').addEventListener('click', () => d.close());
     if (!p) { startDrop(st); if (firstFile) readStart(firstFile, st); }

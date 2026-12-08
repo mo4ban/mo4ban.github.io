@@ -1279,14 +1279,16 @@
     const L_ = { bases: {}, hyb: null, cad: null, cadLbl: null };
     // 타일은 끌거나 확대하는 동안 받지 않고 멈췄을 때 한꺼번에 받는다 (중간 타일 요청이 쌓여 버벅이던 것), 주변 타일은 넉넉히 남겨 둔다
     const T = { updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 4 };
-    const vw = (layer, ext, name) => L.tileLayer('/api/tiles/vworld/' + layer + '/{z}/{y}/{x}', { ...T, maxNativeZoom: 19, maxZoom: 21, attribution: '브이월드 (국토교통부)', name });
+    // 바탕지도만은 끄는 중에도 받는다 (멈춘 뒤에야 받으면 가장자리가 비었다가 한꺼번에 채워져 버벅여 보임), 둘레도 더 넉넉히 남김
+    const B = { ...T, updateWhenIdle: false, updateInterval: 150, keepBuffer: 6 };
+    const vw = (layer, ext, name) => L.tileLayer('/api/tiles/vworld/' + layer + '/{z}/{y}/{x}', { ...B, maxNativeZoom: 19, maxZoom: 21, attribution: '브이월드 (국토교통부)', name });
     if (S.has_key) { L_.bases['브이월드 위성'] = vw('Satellite', 'jpeg'); L_.bases['브이월드 일반'] = vw('Base', 'png'); L_.bases['브이월드 회색'] = vw('gray', 'png'); }
     let xyz = []; try { xyz = (await api('/api/basemaps')).items; } catch (e) { /* 무시 */ }
-    xyz.forEach((b) => { L_.bases[b.name] = L.tileLayer(b.url, { ...T, subdomains: b.subdomains || 'abc', maxNativeZoom: b.maxzoom || 19, maxZoom: 21, attribution: /google/i.test(b.url) ? 'Google' : '' }); });
+    xyz.forEach((b) => { L_.bases[b.name] = L.tileLayer(b.url, { ...B, subdomains: b.subdomains || 'abc', maxNativeZoom: b.maxzoom || 19, maxZoom: 21, attribution: /google/i.test(b.url) ? 'Google' : '' }); });
     if (S.has_google) {
-      L_.bases['구글 위성 (API)'] = L.tileLayer('/api/tiles/google/{z}/{x}/{y}', { ...T, maxNativeZoom: 21, maxZoom: 21 }); // 저작권 문구는 googleAttribution()
+      L_.bases['구글 위성 (API)'] = L.tileLayer('/api/tiles/google/{z}/{x}/{y}', { ...B, maxNativeZoom: 21, maxZoom: 21 }); // 저작권 문구는 googleAttribution()
     }
-    L_.bases['오픈스트리트맵'] = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { ...T, maxNativeZoom: 19, maxZoom: 21, attribution: '&copy; OpenStreetMap' });
+    L_.bases['오픈스트리트맵'] = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { ...B, maxNativeZoom: 19, maxZoom: 21, attribution: '&copy; OpenStreetMap' });
     if (S.has_key) {
       L_.hyb = L.tileLayer('/api/tiles/vworld/Hybrid/{z}/{y}/{x}', { ...T, maxNativeZoom: 19, maxZoom: 21, opacity: 0.9 });
       L_.cad = L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?v=3', { ...T, minZoom: 15, maxNativeZoom: 19, maxZoom: 21, zIndex: 5 });
@@ -1451,10 +1453,21 @@
   // ---------- 설정 ----------
   const dlg = $('#settings');
   $('#settingsBtn').addEventListener('click', async () => {
-    try { const s = await api('/api/settings'); $('#vdomain').value = s.domain || ''; $('#vkey').placeholder = s.has_key ? '저장됨 (끝자리 ' + s.key_tail + ')' : '브이월드에서 발급받은 키'; $('#kkey').placeholder = s.has_koneps ? '저장됨 (끝자리 ' + s.koneps_tail + ')' : '공공데이터포털 일반 인증키'; $('#kakey').placeholder = s.has_koneps_award ? '저장됨 (끝자리 ' + s.koneps_award_tail + ')' : (s.has_koneps ? '비우면 위 키를 같이 씀' : '공공데이터포털 일반 인증키'); $('#gkey').placeholder = s.has_google ? '저장됨 (끝자리 ' + s.google_tail + ')' : 'AIza로 시작하는 키'; } catch (e) { /* 서버가 없어도 창은 연다 */ }
+    try { const s = await api('/api/settings'); $('#vdomain').value = s.domain || ''; $('#vkey').placeholder = s.has_key ? '저장됨 (끝자리 ' + s.key_tail + ')' : '브이월드에서 발급받은 키'; $('#kkey').placeholder = s.has_koneps ? '저장됨 (끝자리 ' + s.koneps_tail + ')' : '공공데이터포털에서 받은 일반 인증키'; } catch (e) { /* 서버가 없어도 창은 연다 */ }
+    showConn();
     $('#settingsMsg').textContent = '';
     dlg.showModal();
   });
+  // 연결된 서버 주소 (각 화면에서는 숨기고 여기서만 보여 줌)
+  async function showConn() {
+    const row = (k, c) => '<div><dt>' + k + '</dt><dd>' + (c && c.logged_in
+      ? '<span class="set-on"><i class="st-dot" aria-hidden="true"></i>' + esc((c.url || '').replace(/^https?:\/\//, '')) + '</span>' +
+        '<small>' + esc(((c.user || {}).display_name || (c.user || {}).username || '')) + (c.server_version ? ' · v' + esc(c.server_version) : '') + '</small>'
+      : '<span class="set-off">연결 안 됨</span>') + '</dd></div>';
+    const get = (u) => api(u).catch(() => null);
+    const [b, p] = await Promise.all([get('/api/biz/status'), get('/api/photo/status')]);
+    $('#setConn').innerHTML = row('산림사업 서버', b) + row('준공사진 서버', p);
+  }
   // 배경지도 추가 (XYZ)
   let xyzDefaults = [];
   function xyzRow(b) {
@@ -1475,10 +1488,10 @@
   $('#saveKey').addEventListener('click', async () => {
     try { await api('/api/basemaps', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: readXyz() }) }); }
     catch (e) { $('#settingsMsg').textContent = e.message; return; }
-    const key = $('#vkey').value.trim(); const kk = $('#kkey').value.trim(); const kak = $('#kakey').value.trim(); const gk = $('#gkey').value.trim();
-    if (!key && !kk && !kak && !gk) { $('#settingsMsg').textContent = '저장했습니다.'; resetMap(); return; }
-    await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ vworld_key: key, vworld_domain: $('#vdomain').value, koneps_key: kk, koneps_award_key: kak, google_key: gk }) });
-    $('#vkey').value = ''; $('#kkey').value = ''; $('#kakey').value = ''; $('#gkey').value = '';
+    const key = $('#vkey').value.trim(); const kk = $('#kkey').value.trim();
+    if (!key && !kk) { $('#settingsMsg').textContent = '저장했습니다.'; resetMap(); return; }
+    await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ vworld_key: key, vworld_domain: $('#vdomain').value, koneps_key: kk }) });
+    $('#vkey').value = ''; $('#kkey').value = '';
     resetMap(); $('#settingsMsg').textContent = '저장했습니다. 연결 시험을 눌러 확인하세요.';
   });
   $('#testKey').addEventListener('click', async () => {
