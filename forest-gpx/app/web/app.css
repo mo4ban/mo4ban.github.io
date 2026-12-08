@@ -1201,3 +1201,8 @@ body.pl-open { overflow: hidden; }
 .pl-h2 { margin-top: 14px !important; }
 .pl-root.pl-printing .leaflet-tile, .pl-root.pl-printing .leaflet-tile-container { opacity: 1 !important; transition: none !important; }
 .pl-seamless img.leaflet-tile { scale: 1.04; }
+
+/* 지도 지번 글자 (jibunlayer.js) — 필지마다 하나, 확대해도 같은 크기 */
+.pc-jb { position: absolute; left: 0; top: 0; }
+.pc-jb span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font-family: var(--font-sans); font-weight: 700; line-height: 1; color: #fff; letter-spacing: -.01em;
+  text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px rgba(0,0,0,.8); }

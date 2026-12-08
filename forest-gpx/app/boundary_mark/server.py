@@ -415,7 +415,7 @@ def forestfn_status():
 # 서버 일꾼(기본 40)을 다 붙잡아 설정·필지 조회 같은 다른 요청이 십몇 초씩 줄을 섰다(프로그램이 멈춘 듯 보임).
 # → 칸 요청은 종류별로 정해 둔 수만큼만 동시에 처리하고, 나머지 요청은 바로 처리되게 한다.
 _LIMITS: dict = {}
-LIMIT_N = {"fgis": 8, "tiles": 16, "layers": 4}
+LIMIT_N = {"fgis": 8, "tiles": 16, "layers": 4, "jibun": 6}
 
 
 def _own_threads(kind: str, fast=None):
@@ -1493,6 +1493,24 @@ def tile_vworld(layer: str, z: int, y: int, x: int):
     from .tiles import vworld_tile
     data, ctype = _tile(vworld_tile, layer, z, y, x)
     return Response(data, media_type=ctype, headers={"Cache-Control": "max-age=604800"})
+
+
+def _saved_jibun(x: int, y: int):
+    from .jibun_labels import saved
+    got = saved(x, y)
+    return Response(got, media_type="application/json", headers={"Cache-Control": "max-age=86400"}) if got else None
+
+
+@app.get("/api/parcel/jibun/{x}/{y}")
+@_own_threads("jibun", fast=_saved_jibun)
+def parcel_jibun(x: int, y: int):
+    """지도의 지번 글자: 16단계 칸 하나에 든 필지마다 글자 놓을 점 하나 (jibun_labels)"""
+    from .jibun_labels import fetch
+    from .vworld import VWorldError
+    try:
+        return Response(fetch(x, y), media_type="application/json", headers={"Cache-Control": "max-age=86400"})
+    except VWorldError as e:
+        raise HTTPException(502, str(e))
 
 
 @app.get("/api/tiles/cadastral/{z}/{x}/{y}")

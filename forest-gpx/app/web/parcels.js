@@ -39,8 +39,11 @@
     L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(m);
     const ly = await fx().mapLayers(S);
     ST.bases = ly.bases; ST.hyb = ly.hyb;
-    if (ly.cad) L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?labels=1&v=3', { updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 2,
-      minZoom: 15, maxNativeZoom: 19, maxZoom: 21, zIndex: 6 }).addTo(m);  // 클릭 조회가 되는 15단계부터 지번 붙은 지적도
+    // 클릭 조회가 되는 15단계부터 지적도. 그림은 선만 받고 지번은 필지마다 하나씩 따로 크게 (jibunlayer.js)
+    // (그림에 박힌 지번은 그림 칸마다 되풀이되고 확대할수록 작아졌음)
+    if (ly.cad) L.tileLayer('/api/tiles/cadastral/{z}/{x}/{y}?labels=0&v=4', { updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 2,
+      minZoom: 15, maxNativeZoom: 19, maxZoom: 21, zIndex: 6 }).addTo(m);
+    if (ly.cad && window.FXJibun) ST.jibun = window.FXJibun.attach(m);
     const sel = $('#pcBase');
     sel.innerHTML = Object.keys(ST.bases).map((n) => '<option>' + esc(n) + '</option>').join('');
     let pick = null; try { pick = localStorage.getItem('fx.base'); } catch (e) { /* 무시 */ }
