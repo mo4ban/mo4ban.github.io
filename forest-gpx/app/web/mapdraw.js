@@ -10,13 +10,22 @@
   const WIDTHS = [[2, '가늘게'], [3.5, '보통'], [6, '굵게']];
   const SIZES = [[13, '작게'], [17, '보통'], [24, '크게']];
   // QGIS SVG 기호 (web/vendor/qgis-svg, 출처는 그 폴더 NOTICE.txt)
+  // QGIS '단순 마커' 모양 (s: 로 시작) — 기호 없이 모양만 색으로
+  const SHAPES = [['s:circle', '원'], ['s:square', '네모'], ['s:rsquare', '둥근 네모'], ['s:diamond', '마름모'], ['s:triangle', '삼각형'], ['s:pentagon', '오각형'], ['s:hexagon', '육각형'], ['s:octagon', '팔각형'],
+    ['s:star', '별'], ['s:cross', '십자'], ['s:x', '엑스'], ['s:heart', '하트'], ['s:shield', '방패'], ['s:trapezoid', '사다리꼴'], ['s:semi', '반원'], ['s:arrow', '화살표']];
   const MARKERS = [
-    ['기본', [['pin', '핀'], ['flag', '깃발'], ['star', '별'], ['cross', '십자'], ['point', '점'], ['waypoint', '경유점'], ['question', '물음표'], ['survey_point', '측량점']]],
-    ['산림', [['tree', '나무'], ['coniferous', '침엽수'], ['deciduous', '활엽수'], ['mixed_forest', '혼효림'], ['scrub', '관목'], ['grass', '풀밭'], ['swamp', '습지'], ['deer', '야생동물']]],
-    ['지형', [['peak', '산꼭대기'], ['cave', '동굴'], ['mine', '광산'], ['quarry', '채석장'], ['spring', '샘·물'], ['view_point', '전망'], ['memorial', '묘·기념물']]],
-    ['시설', [['house', '건물'], ['gate', '문'], ['lift_gate', '차단기'], ['parking', '주차'], ['car', '차'], ['walker', '등산로'], ['helipad', '헬기장'], ['tower_power', '송전탑'],
-      ['tower_comm', '통신탑'], ['water_tower', '물탱크'], ['firestation', '소방'], ['hospital', '병원'], ['information', '안내'], ['picnic', '쉼터'], ['waste_bin', '쓰레기'], ['camera', '사진']]],
+    ['단순 마커', SHAPES],
+    ['기본', [['pin', '핀'], ['flag', '깃발'], ['star', '별'], ['cross', '십자'], ['point', '점'], ['waypoint', '경유점'], ['question', '물음표'], ['survey_point', '측량점'], ['danger', '위험'], ['boundary', '경계']]],
+    ['산림', [['tree', '나무'], ['coniferous', '침엽수'], ['deciduous', '활엽수'], ['mixed_forest', '혼효림'], ['scrub', '관목'], ['grass', '풀밭'], ['swamp', '습지'], ['deer', '야생동물'], ['fish', '물고기']]],
+    ['지형', [['peak', '산꼭대기'], ['hills', '언덕'], ['cave', '동굴'], ['mine', '광산'], ['quarry', '채석장'], ['spring', '샘·물'], ['ford', '여울'], ['view_point', '전망'], ['climbing', '바위'], ['ruin', '옛터'],
+      ['memorial', '묘·기념물'], ['monument', '비석']]],
+    ['시설', [['house', '건물'], ['hut', '산막'], ['shelter', '대피소'], ['camping', '야영'], ['temple', '절'], ['school', '학교'], ['gate', '문'], ['lift_gate', '차단기'],
+      ['bollard', '말뚝'], ['stile', '계단'], ['parking', '주차'], ['car', '차'], ['bus', '버스'], ['fuel', '주유'], ['walker', '등산로'], ['helipad', '헬기장'],
+      ['tower_power', '송전탑'], ['tower_comm', '통신탑'], ['water_tower', '물탱크'], ['bunker', '벙커'], ['firestation', '소방'], ['hospital', '병원'], ['information', '안내'], ['picnic', '쉼터'],
+      ['bench', '의자'], ['toilets', '화장실'], ['waste_bin', '쓰레기'], ['recycling', '재활용'], ['anchor', '선착장'], ['camera', '사진']]],
   ];
+  // 기호 바탕 (QGIS backgrounds 처럼)
+  const FRAMES = [['pin', '풍선'], ['circle', '원'], ['square', '네모'], ['diamond', '마름모'], ['triangle', '삼각'], ['none', '기호만']];
   const MNAME = {}; MARKERS.forEach(([, l]) => l.forEach(([k, t]) => { MNAME[k] = t; }));
   const TOOLS = [
     ['line', '선 그리기', '1', '<path d="M4 18 10 9l4 5 6-9"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="5" r="1.6"/>'],
@@ -94,14 +103,57 @@
       .replace(/<svg\b/, '<svg class="fxd-g" preserveAspectRatio="xMidYMid meet"').replace(/\s(width|height)="[^"]*"/g, (m, a, i) => i < 400 ? '' : m);
   }
   const vbSize = (svg) => { const m = /viewBox="[\d.\-]+\s+[\d.\-]+\s+([\d.]+)\s+([\d.]+)"/.exec(svg); return m ? Math.max(+m[1], +m[2]) : 100; };
+  // 단순 마커 모양 (24×24, 가운데 12,12)
+  const reg = (n, r, rot) => Array.from({ length: n }, (_, i) => { const a = (rot + i * 360 / n) * Math.PI / 180; return (12 + r * Math.sin(a)).toFixed(2) + ',' + (12 - r * Math.cos(a)).toFixed(2); }).join(' ');
+  const starPts = () => Array.from({ length: 10 }, (_, i) => { const a = i * 36 * Math.PI / 180, r = i % 2 ? 4.4 : 10.5; return (12 + r * Math.sin(a)).toFixed(2) + ',' + (12.6 - r * Math.cos(a)).toFixed(2); }).join(' ');
+  const SHAPE_SVG = {
+    circle: '<circle cx="12" cy="12" r="9"/>',
+    square: '<rect x="3.5" y="3.5" width="17" height="17"/>',
+    rsquare: '<rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/>',
+    diamond: '<polygon points="12,1.8 22.2,12 12,22.2 1.8,12"/>',
+    triangle: '<polygon points="12,2.5 22,20.5 2,20.5"/>',
+    pentagon: '<polygon points="' + reg(5, 10, 0) + '"/>',
+    hexagon: '<polygon points="' + reg(6, 10, 0) + '"/>',
+    octagon: '<polygon points="' + reg(8, 10, 22.5) + '"/>',
+    star: '<polygon points="' + starPts() + '"/>',
+    cross: '<path d="M9 2.5h6v6.5h6.5v6H15v6.5H9V15H2.5V9H9z"/>',
+    x: '<path d="M9 2.5h6v6.5h6.5v6H15v6.5H9V15H2.5V9H9z" transform="rotate(45 12 12)"/>',
+    heart: '<path d="M12 21C5 15.6 2.5 12.4 2.5 8.6A4.9 4.9 0 0 1 12 6.4a4.9 4.9 0 0 1 9.5 2.2c0 3.8-2.5 7-9.5 12.4z"/>',
+    shield: '<path d="M12 2 20.5 5v6.5c0 5-3.6 8.8-8.5 10.5C7.1 20.3 3.5 16.5 3.5 11.5V5z"/>',
+    trapezoid: '<polygon points="7,4.5 17,4.5 22,19.5 2,19.5"/>',
+    semi: '<path d="M2.5 16a9.5 9.5 0 0 1 19 0z"/>',
+    arrow: '<path d="M12 2 21 11.5h-5.5V22h-7V11.5H3z"/>',
+  };
+  const FRAME_SVG = {
+    circle: '<circle cx="16" cy="16" r="14.5"/>',
+    square: '<rect x="2" y="2" width="28" height="28" rx="6"/>',
+    diamond: '<rect x="6" y="6" width="20" height="20" rx="3" transform="rotate(45 16 16)"/>',
+    triangle: '<path d="M16 2.2c.9 0 1.7.5 2.2 1.3l12.6 22.4c1 1.7-.3 3.8-2.2 3.8H3.4c-1.9 0-3.2-2.1-2.2-3.8L13.8 3.5c.5-.8 1.3-1.3 2.2-1.3z"/>',
+  };
   async function markerHtml(it) {
-    const g = await glyph(it.icon || 'pin');
-    const inner = g ? colorize(g, '#FFFFFF', '#FFFFFF', vbSize(g) * 0.01) : '<circle cx="0" cy="0" r="0"/>';
-    const c = it.color || '#E5484D';
-    const ring = light(c) ? 'rgba(0,0,0,.55)' : 'rgba(255,255,255,.95)';
-    const lab = it.text ? '<span class="fxd-mlab' + (light(c) ? ' dk' : '') + '">' + esc(it.text) + '</span>' : '';
-    return '<span class="fxd-pin" style="--c:' + c + ';--ring:' + ring + '"><svg class="fxd-pinb" viewBox="0 0 36 46" aria-hidden="true"><path d="M18 44.5c-1-1.6-15.5-16-15.5-26A15.5 15.5 0 0 1 33.5 18.5c0 10-14.5 24.4-15.5 26z"/></svg>' +
-      (g ? '<span class="fxd-gl' + (light(c) ? ' dk' : '') + '">' + (light(c) ? colorize(g, '#1A1A1A', '#1A1A1A', vbSize(g) * 0.01) : inner) + '</span>' : '<i class="fxd-dot"></i>') + '</span>' + lab;
+    const c = it.color || '#E5484D', lt = light(c);
+    const ring = lt ? 'rgba(0,0,0,.55)' : 'rgba(255,255,255,.95)';
+    const icon = it.icon || 'pin';
+    const lab = (cls) => it.text ? '<span class="fxd-mlab ' + cls + '">' + esc(it.text) + '</span>' : '';
+    if (icon.startsWith('s:')) {
+      return '<span class="fxd-sym fxd-shp" style="--c:' + c + ';--ring:' + ring + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + (SHAPE_SVG[icon.slice(2)] || SHAPE_SVG.circle) + '</svg></span>' + lab('mid');
+    }
+    const g = await glyph(icon);
+    const ink = lt ? '#1A1A1A' : '#FFFFFF';
+    const gl = g ? colorize(g, ink, ink, vbSize(g) * 0.01) : '';
+    const frame = it.frame || 'pin';
+    if (frame === 'none') {
+      // 기호만: 기호를 고른 색으로, 둘레는 흰(밝은 색이면 검은) 테두리
+      const halo = lt ? '#1A1A1A' : '#FFFFFF';
+      const body = g ? colorize(g, c, halo, vbSize(g) * 0.1) : '<svg class="fxd-g" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="' + c + '" stroke="' + halo + '" stroke-width="2"/></svg>';
+      return '<span class="fxd-sym fxd-bare">' + body + '</span>' + lab('mid');
+    }
+    if (FRAME_SVG[frame]) {
+      return '<span class="fxd-sym fxd-fr fr-' + frame + '" style="--c:' + c + ';--ring:' + ring + '"><svg class="fxd-frb" viewBox="0 0 32 32" aria-hidden="true">' + FRAME_SVG[frame] + '</svg>' +
+        (g ? '<span class="fxd-gl">' + gl + '</span>' : '<i class="fxd-dot"></i>') + '</span>' + lab('mid');
+    }
+    return '<span class="fxd-sym fxd-pin" style="--c:' + c + ';--ring:' + ring + '"><svg class="fxd-pinb" viewBox="0 0 36 46" aria-hidden="true"><path d="M18 44.5c-1-1.6-15.5-16-15.5-26A15.5 15.5 0 0 1 33.5 18.5c0 10-14.5 24.4-15.5 26z"/></svg>' +
+      (g ? '<span class="fxd-gl">' + gl + '</span>' : '<i class="fxd-dot"></i>') + '</span>' + lab('');
   }
 
   // ---------- 붙이기 ----------
@@ -112,7 +164,7 @@
     const rend = L.svg({ pane: 'fxDraw', padding: 0.5 });
     const group = L.layerGroup().addTo(map);
     let items = []; try { items = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { items = []; }
-    let style = { color: '#FFD60A', width: 3.5, size: 17, icon: 'flag' };
+    let style = { color: '#FFD60A', width: 3.5, size: 17, icon: 'flag', frame: 'pin' };
     try { Object.assign(style, JSON.parse(localStorage.getItem(KEY + '.style')) || {}); } catch (e) { /* 무시 */ }
     let open = false; try { open = !!localStorage.getItem(KEY + '.open'); } catch (e) { /* 무시 */ }
     let tool = null, draft = null, sel = null, undo = [];
@@ -171,13 +223,18 @@
     function renderMarkerPop() {
       const it = sel && items.find((x) => x.id === sel && x.type === 'marker');
       const curIcon = it ? it.icon : style.icon;
+      const curFrame = (it ? it.frame : style.frame) || 'pin';
       const c = it ? it.color : style.color;
-      $('[data-pop="marker"]').innerHTML = '<p class="fxd-ph">' + (it ? '기호 바꾸기' : '놓을 마커') + ' <small>QGIS 기호</small></p>' +
+      const isShape = (curIcon || '').startsWith('s:');
+      const fIcon = isShape || curIcon === 'pin' ? 'flag' : curIcon;
+      const pop = $('[data-pop="marker"]');
+      pop.innerHTML = '<p class="fxd-ph">' + (it ? '기호 바꾸기' : '놓을 마커') + ' <small>QGIS 기호</small></p>' +
         '<div class="fxd-cols sm">' + COLORS.map(([cc, t]) => '<button type="button" class="fxd-c' + (c === cc ? ' on' : '') + '" data-mcolor="' + cc + '" title="' + t + '" style="--c:' + cc + '"></button>').join('') + '</div>' +
-        MARKERS.map(([g, list]) => '<p class="fxd-mg">' + g + '</p><div class="fxd-mgrid">' + list.map(([k, t]) => '<button type="button" class="fxd-mi' + (curIcon === k ? ' on' : '') + '" data-icon="' + k + '" title="' + t + '"><span class="fxd-miw" data-ic="' + k + '"></span><small>' + t + '</small></button>').join('') + '</div>').join('');
-      $('[data-pop="marker"]').querySelectorAll('[data-ic]').forEach(async (s) => {
-        s.innerHTML = await markerHtml({ icon: s.dataset.ic, color: c });
-      });
+        '<p class="fxd-mg">바탕 모양' + (isShape ? ' <small>(단순 마커는 바탕 없음 — 아래 기호를 고르면 씀)</small>' : '') + '</p><div class="fxd-mgrid fxd-frames' + (isShape ? ' off' : '') + '">' +
+          FRAMES.map(([k, t]) => '<button type="button" class="fxd-mi' + (!isShape && curFrame === k ? ' on' : '') + '" data-frame="' + k + '" title="' + t + '"><span class="fxd-miw" data-fr="' + k + '"></span><small>' + t + '</small></button>').join('') + '</div>' +
+        MARKERS.map(([g, list]) => '<p class="fxd-mg">' + g + (g === '단순 마커' ? ' <small>QGIS 단순 마커 모양</small>' : '') + '</p><div class="fxd-mgrid">' + list.map(([k, t]) => '<button type="button" class="fxd-mi' + (curIcon === k ? ' on' : '') + '" data-icon="' + k + '" title="' + t + '"><span class="fxd-miw" data-ic="' + k + '"></span><small>' + t + '</small></button>').join('') + '</div>').join('');
+      pop.querySelectorAll('[data-fr]').forEach(async (s) => { s.innerHTML = await markerHtml({ icon: fIcon, color: c, frame: s.dataset.fr }); });
+      pop.querySelectorAll('[data-ic]').forEach(async (s) => { s.innerHTML = await markerHtml({ icon: s.dataset.ic, color: c, frame: curFrame }); });
     }
 
     box.addEventListener('click', (e) => {
@@ -206,6 +263,12 @@
       if (b.dataset.mcolor) {
         const mi = sel && items.find((x) => x.id === sel && x.type === 'marker');
         if (mi) { snapshot(); mi.color = b.dataset.mcolor; redraw(mi); } else { style.color = b.dataset.mcolor; paintSwatch(); }
+        save(); renderMarkerPop(); return;
+      }
+      if (b.dataset.frame) {
+        const mi = sel && items.find((x) => x.id === sel && x.type === 'marker');
+        if (mi) { snapshot(); mi.frame = b.dataset.frame; if ((mi.icon || '').startsWith('s:')) mi.icon = 'flag'; redraw(mi); }
+        else { style.frame = b.dataset.frame; if ((style.icon || '').startsWith('s:')) style.icon = 'flag'; }
         save(); renderMarkerPop(); return;
       }
       if (b.dataset.icon) {
@@ -307,7 +370,7 @@
     }
     function placeMarker(p) {
       snapshot();
-      const it = { id: uid(), type: 'marker', pts: [[p.lat, p.lng]], icon: style.icon || 'pin', color: style.color, size: style.size, text: '' };
+      const it = { id: uid(), type: 'marker', pts: [[p.lat, p.lng]], icon: style.icon || 'pin', frame: style.frame || 'pin', color: style.color, size: style.size, text: '' };
       items.push(it); redraw(it); save();
       inlineInput(p, '', '이름 (없으면 Enter)', (t) => { if (t) { it.text = t; redraw(it); save(); } });
     }
@@ -407,7 +470,7 @@
     const keys = (e) => {
       if (!cont.isConnected || cont.offsetParent === null) return;
       if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
-      if (e.key === 'Escape') { if (draft) { draft = null; drawDraft(null); } else if (tool) setTool(null); else if (sel) select(null); return; }
+      if (e.key === 'Escape') { if (draft) { draft = null; drawDraft(null); } else if (tool) setTool(null); else if (sel) select(null); else return; e.preventDefault(); return; }  // 그리기 쪽에서 쓴 Esc 는 표시해 둠 (필지 선택 취소와 겹치지 않게)
       if (e.key === 'Enter' && draft) { finishDraft(true); return; }
       if (e.key === 'Backspace' && draft) { e.preventDefault(); draft.pts.pop(); if (!draft.pts.length) draft = null; drawDraft(null); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel && !draft) { e.preventDefault(); snapshot(); items = items.filter((x) => x.id !== sel); select(null); redrawAll(); save(); return; }

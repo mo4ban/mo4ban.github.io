@@ -1043,6 +1043,10 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .fxd-mi small { font-size: 10px; white-space: nowrap; }
 .fxd-miw { position: relative; display: block; width: 30px; height: 36px; }
 .fxd-miw .fxd-pin { position: absolute; left: 50%; top: 0; transform: translateX(-50%) scale(.78); transform-origin: 50% 0; }
+.fxd-miw .fxd-sym:not(.fxd-pin) { left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.84); }
+.fxd-mg small { font-weight: 400; color: #6E8277; margin-left: 4px; }
+.fxd-frames { grid-template-columns: repeat(6, 1fr); }
+.fxd-frames.off .fxd-mi { opacity: .45; }
 .fxd-hint { order: 4; padding: 6px 12px; border-radius: 999px; background: rgba(20,27,23,.82); color: #DDE7E0; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
 .fxd-hb { margin-left: 6px; padding: 2px 9px; border: 1px solid rgba(255,255,255,.2); border-radius: 999px; background: none; color: #A8EBC4; font: inherit; font-size: 11.5px; cursor: pointer; }
 .fxd-res { order: 5; display: flex; align-items: baseline; gap: 10px; padding: 8px 16px; border-radius: 12px; background: #fff; color: #17201B; box-shadow: 0 6px 20px rgba(0,0,0,.28); }
@@ -1063,7 +1067,7 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .fxd-text span { display: block; transform: translate(-50%, -50%); white-space: nowrap; font-family: var(--font-sans); font-weight: 700; line-height: 1.15; letter-spacing: -.01em; cursor: pointer;
   text-shadow: -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff, 1.5px 1.5px 0 #fff, 0 -1.5px 0 #fff, 0 1.5px 0 #fff, -1.5px 0 0 #fff, 1.5px 0 0 #fff, 0 0 5px rgba(255,255,255,.7); }
 .fxd-text.dk span { text-shadow: -1.5px -1.5px 0 #111, 1.5px -1.5px 0 #111, -1.5px 1.5px 0 #111, 1.5px 1.5px 0 #111, 0 -1.5px 0 #111, 0 1.5px 0 #111, -1.5px 0 0 #111, 1.5px 0 0 #111, 0 0 5px rgba(0,0,0,.6); }
-.fxd-text.sel span, .fxd-mk.sel .fxd-pin { outline: 2px dashed #fff; outline-offset: 4px; border-radius: 4px; }
+.fxd-text.sel span, .fxd-mk.sel .fxd-sym { outline: 2px dashed #fff; outline-offset: 4px; border-radius: 4px; }
 .fxd-mk { overflow: visible; }
 .fxd-mkw { position: absolute; left: 0; top: 0; display: block; transform: scale(var(--s, 1)); transform-origin: 0 0; }
 .fxd-pin { position: absolute; left: -18px; top: -46px; width: 36px; height: 46px; display: block; cursor: pointer; filter: drop-shadow(0 2px 3px rgba(0,0,0,.45)); }
@@ -1075,6 +1079,27 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .fxd-mk .fxd-dot { box-shadow: 0 0 0 1px rgba(0,0,0,.1); }
 .fxd-mlab { position: absolute; left: 0; top: 4px; transform: translateX(-50%); white-space: nowrap; font: 700 12.5px/1.2 var(--font-sans); color: #111;
   text-shadow: -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff, 1.5px 1.5px 0 #fff, 0 0 4px #fff; }
+/* 바탕 있는 기호 (원·네모·마름모·삼각) — 점이 가운데 */
+.fxd-fr { position: absolute; left: -16px; top: -16px; width: 32px; height: 32px; display: block; cursor: pointer; filter: drop-shadow(0 1.5px 2.5px rgba(0,0,0,.45)); }
+.fxd-frb { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.fxd-frb > * { fill: var(--c); stroke: var(--ring); stroke-width: 1.6; }
+.fxd-fr .fxd-gl { left: 6px; top: 6px; width: 20px; height: 20px; }
+.fxd-fr .fxd-gl .fxd-g { width: 17px; height: 17px; }
+.fxd-fr.fr-diamond .fxd-gl .fxd-g { width: 15px; height: 15px; }
+.fxd-fr.fr-triangle .fxd-gl { top: 10px; }
+.fxd-fr.fr-triangle .fxd-gl .fxd-g { width: 13px; height: 13px; }
+.fxd-fr .fxd-dot { left: 10px; top: 10px; }
+.fxd-fr.fr-triangle .fxd-dot { top: 14px; left: 11px; width: 10px; height: 10px; }
+/* 기호만 */
+.fxd-bare { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; cursor: pointer;
+  filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.4)); }
+.fxd-bare .fxd-g { width: 26px; height: 26px; overflow: visible; }
+.fxd-bare .fxd-g * { paint-order: stroke fill; stroke-linejoin: round; }
+/* 단순 마커 */
+.fxd-shp { position: absolute; left: -12px; top: -12px; width: 24px; height: 24px; display: block; cursor: pointer; filter: drop-shadow(0 1px 2px rgba(0,0,0,.45)); }
+.fxd-shp svg { width: 100%; height: 100%; overflow: visible; }
+.fxd-shp svg > * { fill: var(--c); stroke: var(--ring); stroke-width: 1.6; stroke-linejoin: round; }
+.fxd-mlab.mid { top: 17px; }
 .fxd-vx { width: 14px !important; height: 14px !important; margin: -7px 0 0 -7px !important; border-radius: 50%; background: #fff; border: 2.5px solid #1F2A24; box-shadow: 0 1px 4px rgba(0,0,0,.4); cursor: move; }
 .fxd-input { position: absolute; z-index: 800; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .fxd-input input { width: 220px; height: 34px; padding: 0 10px; border: 2px solid #1F2A24; border-radius: 8px; background: #fff; color: #111; font: 600 14px var(--font-sans); box-shadow: 0 6px 18px rgba(0,0,0,.35); outline: none; }

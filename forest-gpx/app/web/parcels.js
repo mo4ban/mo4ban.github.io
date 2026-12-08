@@ -127,6 +127,15 @@
     drawContours(); riO.set(ST.ri);
     // 그리기·측정·글자·마커 + 인쇄·PDF
     ST.draw = window.FXDraw.attach(m, $('#view-parcels'), { onPrint: () => openPrint(el, savedOv, LEG) });
+    // Esc: 클릭으로 고른 필지 모두 취소 (그리기 도구가 먼저 Esc 를 썼으면 건너뜀)
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || !ST.sel.size) return;
+      if (!el.isConnected || el.offsetParent === null || document.querySelector('.pl-root')) return;
+      if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
+      [...ST.sel.keys()].forEach(removeSel);
+      if (ST.shape) { ST.map.removeLayer(ST.shape); ST.shape = null; }
+      ST.map.closePopup(); renderList();
+    });
   }
 
   // ---------- 인쇄·PDF ----------
