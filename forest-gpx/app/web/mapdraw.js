@@ -163,13 +163,15 @@
     map.createPane('fxDrawLbl').style.zIndex = 645;
     const rend = L.svg({ pane: 'fxDraw', padding: 0.5 });
     const group = L.layerGroup().addTo(map);
-    let items = []; try { items = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { items = []; }
+    // 그린 것은 켤 때마다 비어 있음 — 남기려면 '저장'으로 파일(GeoJSON)에, 다시 쓰려면 '불러오기'
+    let items = [], dirty = false;
+    try { localStorage.removeItem(KEY); } catch (e) { /* 무시 (예전엔 PC 에 자동으로 남겼음) */ }
     let style = { color: '#FFD60A', width: 3.5, size: 17, icon: 'flag', frame: 'pin' };
     try { Object.assign(style, JSON.parse(localStorage.getItem(KEY + '.style')) || {}); } catch (e) { /* 무시 */ }
     let open = false; try { open = !!localStorage.getItem(KEY + '.open'); } catch (e) { /* 무시 */ }
     let tool = null, draft = null, sel = null, undo = [];
     const views = new Map();  // id → {layers:[], handles:[]}
-    const save = () => { try { localStorage.setItem(KEY, JSON.stringify(items)); localStorage.setItem(KEY + '.style', JSON.stringify(style)); } catch (e) { /* 무시 */ } };
+    const save = () => { dirty = items.length > 0; paintDirty(); try { localStorage.setItem(KEY + '.style', JSON.stringify(style)); } catch (e) { /* 무시 */ } };
     const snapshot = () => { undo.push(JSON.stringify(items)); if (undo.length > 50) undo.shift(); };
     const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const LL = (p) => L.latLng(p[0], p[1]);
@@ -187,6 +189,8 @@
       '<button type="button" class="fxd-t fxd-sw" data-act="style" title="색·굵기·크기" aria-label="색·굵기·크기"><i class="fxd-swc"></i><b>색</b></button>' +
       '<i class="fxd-sep"></i>' +
       '<button type="button" class="fxd-t" data-act="undo" title="되돌리기 (Ctrl+Z)" aria-label="되돌리기">' + ICON('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>') + '<b>되돌리기</b></button>' +
+      '<button type="button" class="fxd-t" data-act="fsave" title="그린 것 파일로 저장 (Ctrl+S)" aria-label="저장">' + ICON('<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3"/><rect x="8" y="13" width="8" height="5" rx="1"/>') + '<b>저장</b></button>' +
+      '<button type="button" class="fxd-t" data-act="fopen" title="저장한 파일 불러오기 (Ctrl+O)" aria-label="불러오기">' + ICON('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3z"/><path d="M3 10h18l-2 9H5z"/>') + '<b>불러오기</b></button>' +
       '<button type="button" class="fxd-t danger" data-act="clear" title="그린 것 모두 지우기" aria-label="모두 지우기">' + ICON('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>') + '<b>모두 지우기</b></button>' +
       (opts.onPrint ? '<i class="fxd-sep"></i><button type="button" class="fxd-t fxd-print" data-act="print" title="인쇄·PDF (Ctrl+P)" aria-label="인쇄·PDF">' + ICON('<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>') + '<b>인쇄·PDF</b></button>' : '') +
       '<button type="button" class="fxd-t fxd-close" data-act="toggle" title="접기" aria-label="접기">' + ICON('<path d="M6 15l6-6 6 6"/>', ' style="transform:rotate(180deg)"') + '</button>' +
@@ -252,6 +256,8 @@
         if (!confirm('그린 것 ' + items.length + '개를 모두 지울까요? (되돌리기로 살릴 수 있음)')) return;
         snapshot(); items = []; select(null); redrawAll(); save(); return;
       }
+      if (act === 'fsave') { fileSave(); return; }
+      if (act === 'fopen') { fileOpen(); return; }
       if (act === 'print') { setTool(null); select(null); closePops(); opts.onPrint(); return; }
       if (act === 'del') { if (sel) { snapshot(); items = items.filter((x) => x.id !== sel); select(null); redrawAll(); save(); closePops(); } return; }
       if (act === 'edit') { const it = items.find((x) => x.id === sel); if (it) { closePops(); editText(it); } return; }
@@ -499,6 +505,102 @@
     }
     function doUndo() { if (!undo.length) return; items = JSON.parse(undo.pop()); sel = null; closePops(); redrawAll(); save(); liveRes(''); }
 
+    // ----- 파일로 저장·불러오기 (GeoJSON — QGIS 에서도 열림) -----
+    const toast = (t, ms) => { try { (window.FX && window.FX.toast ? window.FX.toast : window.fxToast || alert)(t, ms); } catch (e) { /* 무시 */ } };
+    const papi = () => window.pywebview && window.pywebview.api;
+    function toGeoJSON() {
+      const ring = (pts) => pts.map((p) => [+p[1].toFixed(8), +p[0].toFixed(8)]);
+      return {
+        type: 'FeatureCollection', name: '지도 그림',
+        fx: { app: '산림사업 통합', kind: 'draw', v: 1 },
+        features: items.map((it) => {
+          let geometry;
+          if (it.type === 'line' || it.type === 'dist') geometry = { type: 'LineString', coordinates: ring(it.pts) };
+          else if (it.type === 'poly' || it.type === 'area') { const r = ring(it.pts); r.push(r[0]); geometry = { type: 'Polygon', coordinates: [r] }; }
+          else geometry = { type: 'Point', coordinates: ring(it.pts)[0] };
+          const props = Object.assign({}, it); delete props.pts; delete props.id;
+          props.fx_type = it.type; delete props.type;
+          const L_ = { line: '선', poly: '다각형', dist: '거리', area: '면적', text: '글자', marker: '마커' };
+          props['종류'] = L_[it.type] || it.type;
+          if (it.type === 'dist' || it.type === 'line') props['거리_m'] = Math.round(length(it.pts.map(LL)) * 10) / 10;
+          if (it.type === 'area' || it.type === 'poly') { const a = area(it.pts.map(LL)); props['면적_m2'] = Math.round(a * 10) / 10; props['면적_ha'] = Math.round(a / 10) / 1000; props['면적_평'] = Math.round(a / 3.305785); }
+          return { type: 'Feature', properties: props, geometry };
+        }),
+      };
+    }
+    function fromGeoJSON(gj) {
+      const feats = gj && gj.type === 'FeatureCollection' ? gj.features : gj && gj.type === 'Feature' ? [gj] : [];
+      const out = [];
+      const okColor = (c) => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c) ? c : style.color;
+      for (const f of feats || []) {
+        const g = f && f.geometry, pr = (f && f.properties) || {};
+        if (!g) continue;
+        const parts = g.type.startsWith('Multi') ? g.coordinates.map((c) => ({ type: g.type.slice(5), coordinates: c })) : [g];
+        for (const part of parts) {
+          const ll = (c) => [+c[1], +c[0]];
+          let t = pr.fx_type, pts;
+          if (part.type === 'Point') { pts = [ll(part.coordinates)]; if (!['text', 'marker'].includes(t)) t = 'marker'; }
+          else if (part.type === 'LineString') { pts = part.coordinates.map(ll); if (!['line', 'dist'].includes(t)) t = 'line'; }
+          else if (part.type === 'Polygon') { pts = part.coordinates[0].map(ll); if (pts.length > 1 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) pts.pop(); if (!['poly', 'area'].includes(t)) t = 'poly'; }
+          else continue;
+          if (!pts.length || pts.some((p) => !isFinite(p[0]) || !isFinite(p[1]))) continue;
+          const it = { id: uid(), type: t, pts, color: okColor(pr.color), width: +pr.width || style.width, size: +pr.size || style.size };
+          const txt = pr.text != null ? pr.text : (pr.name || pr.Name || pr.label || '');
+          if (t === 'text' || t === 'marker') it.text = String(txt || (t === 'text' ? '글자' : ''));
+          if (t === 'marker') { it.icon = typeof pr.icon === 'string' ? pr.icon : 'pin'; it.frame = typeof pr.frame === 'string' ? pr.frame : 'pin'; }
+          if (pr.hideBox) it.hideBox = true;
+          if (Array.isArray(pr.boxAt) && pr.boxAt.length === 2) it.boxAt = [+pr.boxAt[0], +pr.boxAt[1]];
+          out.push(it);
+        }
+      }
+      return out;
+    }
+    const stamp = () => { const d = new Date(), z = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); };
+    let lastName = '';
+    function paintDirty() {  // 저장 안 한 그린 것이 있으면 저장 단추에 점
+      const b = box.querySelector('[data-act="fsave"]'); if (b) b.classList.toggle('dirty', dirty && items.length > 0);
+    }
+    async function fileSave() {
+      if (!items.length) { toast('저장할 그린 것이 없습니다.'); return; }
+      setTool(null);
+      const text = JSON.stringify(toGeoJSON(), null, 1);
+      const name = lastName || ((opts.fileName ? opts.fileName() : '') || '지도그림') + '_' + stamp() + '.geojson';
+      if (papi() && papi().save_text) {
+        const r = await papi().save_text(name, text, '지도 그림', 'geojson');
+        if (r && r.ok) { dirty = false; paintDirty(); lastName = r.name; toast('저장했습니다: ' + r.name); }
+        else if (r && r.error) toast('저장하지 못했습니다: ' + r.error, 8000);
+        return;
+      }
+      const a = document.createElement('a');  // 개발 브라우저: 내려받기
+      a.href = URL.createObjectURL(new Blob([text], { type: 'application/geo+json' })); a.download = name;
+      document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      dirty = false; paintDirty();
+    }
+    function useText(text, name) {
+      let got;
+      try { got = fromGeoJSON(JSON.parse(text)); } catch (e) { toast('불러오지 못했습니다: GeoJSON 파일이 아닙니다.', 8000); return; }
+      if (!got.length) { toast('불러올 선·면·점이 없습니다.', 6000); return; }
+      snapshot();
+      if (items.length && confirm('지금 그린 것 ' + items.length + '개를 지우고 불러올까요?\n(취소를 누르면 지금 것에 더해서 불러옵니다)')) items = [];
+      items = items.concat(got); select(null); redrawAll(); dirty = false; paintDirty(); lastName = name || '';
+      if (!open) setOpen(true);
+      const b = L.latLngBounds(got.flatMap((it) => it.pts.map(LL)));
+      if (b.isValid()) map.fitBounds(b, { padding: [60, 60], maxZoom: 18 });
+      toast((name ? name + ' — ' : '') + got.length + '개를 불러왔습니다.');
+    }
+    async function fileOpen() {
+      setTool(null);
+      if (papi() && papi().open_text) {
+        const r = await papi().open_text('지도 그림', 'geojson;json');
+        if (r && r.ok) useText(r.text, r.name); else if (r && r.error) toast('열지 못했습니다: ' + r.error, 8000);
+        return;
+      }
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = '.geojson,.json,application/geo+json,application/json';
+      inp.onchange = () => { const f = inp.files && inp.files[0]; if (!f) return; f.text().then((t) => useText(t, f.name)); };
+      inp.click();
+    }
+
     // ----- 키보드 -----
     const keys = (e) => {
       if (!cont.isConnected || cont.offsetParent === null) return;
@@ -508,6 +610,8 @@
       if (e.key === 'Backspace' && draft) { e.preventDefault(); draft.pts.pop(); if (!draft.pts.length) draft = null; drawDraft(null); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel && !draft) { e.preventDefault(); snapshot(); items = items.filter((x) => x.id !== sel); select(null); redrawAll(); save(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); fileSave(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); fileOpen(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p' && opts.onPrint) { e.preventDefault(); setTool(null); select(null); opts.onPrint(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'd' || e.key === 'D') { setOpen(!open); return; }

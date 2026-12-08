@@ -129,7 +129,8 @@
     renderSearch();
     drawContours(); riO.set(ST.ri);
     // 그리기·측정·글자·마커 + 인쇄·PDF
-    ST.draw = window.FXDraw.attach(m, $('#view-parcels'), { onPrint: () => openPrint(el, savedOv, LEG) });
+    ST.draw = window.FXDraw.attach(m, $('#view-parcels'), { onPrint: () => openPrint(el, savedOv, LEG),
+      fileName: () => { const f = [...ST.sel.values()][0]; return f ? shortName(f.info).replace(/\s+/g, '_') : ''; } });
     // Esc: 클릭으로 고른 필지 모두 취소 (그리기 도구가 먼저 Esc 를 썼으면 건너뜀)
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || e.defaultPrevented || !ST.sel.size) return;

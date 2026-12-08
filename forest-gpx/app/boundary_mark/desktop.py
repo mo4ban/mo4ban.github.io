@@ -185,6 +185,51 @@ class Api:
             return {"ok": False, "error": str(e) or e.__class__.__name__}
 
 
+    def _window(self):
+        import webview
+        return getattr(self, "_win", None) or (webview.windows[0] if webview.windows else None)
+
+    def save_text(self, name: str, text: str, label: str = "지도 그림", ext: str = "geojson") -> dict:
+        """그린 것 저장: 저장 창으로 자리를 고르고 글자(JSON) 파일로 씀"""
+        import webview
+        win = self._window()
+        if win is None:
+            return {"ok": False, "error": "창을 찾지 못했습니다"}
+        ext = re.sub(r"[^a-z0-9]", "", str(ext).lower()) or "geojson"
+        name = re.sub(r'[\\/:*?"<>|]+', " ", str(name or "")).strip() or f"지도그림.{ext}"
+        got = win.create_file_dialog(webview.SAVE_DIALOG, save_filename=name, file_types=(f"{label} (*.{ext})", "모든 파일 (*.*)"))
+        if not got:
+            return {"ok": False, "cancel": True}
+        path = got if isinstance(got, str) else got[0]
+        if "." not in os.path.basename(path):
+            path += "." + ext
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+        except OSError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "path": path, "name": os.path.basename(path)}
+
+    def open_text(self, label: str = "지도 그림", exts: str = "geojson;json") -> dict:
+        """그린 것 불러오기: 열기 창으로 파일을 골라 글자 그대로 돌려줌 (20MB 까지)"""
+        import webview
+        win = self._window()
+        if win is None:
+            return {"ok": False, "error": "창을 찾지 못했습니다"}
+        pats = ";".join("*." + re.sub(r"[^a-z0-9]", "", e.lower()) for e in str(exts).split(";") if e.strip())
+        got = win.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False, file_types=(f"{label} ({pats})", "모든 파일 (*.*)"))
+        if not got:
+            return {"ok": False, "cancel": True}
+        path = got if isinstance(got, str) else got[0]
+        try:
+            if os.path.getsize(path) > 20 * 1024 * 1024:
+                return {"ok": False, "error": "파일이 너무 큽니다 (20MB 넘음)"}
+            with open(path, encoding="utf-8-sig") as f:
+                return {"ok": True, "text": f.read(), "name": os.path.basename(path)}
+        except (OSError, UnicodeDecodeError) as e:
+            return {"ok": False, "error": str(e)}
+
+
 def _print_pdf(win, path: str, w_mm: float, h_mm: float, timeout: float = 60) -> dict:
     from System import Action  # pythonnet (pywebview 가 Windows 에서 씀)
     form = win.native

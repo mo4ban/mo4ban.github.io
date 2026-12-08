@@ -1206,3 +1206,5 @@ body.pl-open { overflow: hidden; }
 .pc-jb { position: absolute; left: 0; top: 0; }
 .pc-jb span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font-family: var(--font-sans); font-weight: 700; line-height: 1; color: #fff; letter-spacing: -.01em;
   text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px rgba(0,0,0,.8); }
+/* 저장 안 한 그린 것 표시 */
+.fxd-t.dirty::after { content: ''; position: absolute; top: 7px; right: 12px; width: 7px; height: 7px; border-radius: 50%; background: #FFB224; box-shadow: 0 0 0 2px rgba(20,27,23,.9); }
