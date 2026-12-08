@@ -1,6 +1,6 @@
 """작업공정(예정공정표·소요인원), 투입 장비, 작업방법 중복 압축, 사업명 비교."""
-from boundary_mark.design_extras import equipment, notes, works
-from boundary_mark.g2b_site import name_score
+from forest_suite.design_extras import equipment, notes, works
+from forest_suite.g2b_site import name_score
 
 
 def test_works_schedule_people_and_items():

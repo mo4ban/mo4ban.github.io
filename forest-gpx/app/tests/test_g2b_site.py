@@ -2,7 +2,7 @@
 import json
 from datetime import datetime
 
-from boundary_mark import g2b_site
+from forest_suite import g2b_site
 
 # 2026-12-03 사용자가 나라장터 입찰공고목록에서 업종 1475 + 참가제한지역 강원특별자치도 철원군으로 검색할 때 보낸 요청
 REAL = json.loads('{"dlBidPbancLstM":{"untyBidPbancNo":"","bidPbancNo":"","bidPbancOrd":"","prcmBsneUntyNoOrd":"","prcmBsneSeCd":"0000 조070001 조070002 조070003 조070004 조070005 민079999","bidPbancNm":"","pbancPstgDt":"","ldocNoVal":"","bidPrspPrce":"","ctrtDmndRcptNo":"","dmstcOvrsSeCd":"","pbancKndCd":"공440002","ctrtTyCd":"","bidCtrtMthdCd":"","scsbdMthdCd":"","fromBidDt":"20261104","toBidDt":"20261203","minBidPrspPrce":"","maxBidPrspPrce":"","bsneAllYn":"Y","frcpYn":"Y","rsrvYn":"Y","laseYn":"Y","untyGrpGb":"","dmstNm":"","pbancPicNm":"","odnLmtLgdngCd":"5178000000","odnLmtLgdngNm":"강원특별자치도 철원군","intpCd":"1475","intpNm":"산림사업법인(숲가꾸기 및 병해충방제)","dtlsPrnmNo":"","dtlsPrnmNm":"","slprRcptDdlnYn":"","lcrtTyCd":"","isMas":"","isElpdt":"","oderInstUntyGrpNo":"","instSearchRangeYn":"","esdacYn":"","infoSysCd":"정010029","contxtSeCd":"콘010006","bidDateType":"R","brcoOrgnCd":"","deptOrgnCd":"","isShop":"","srchTy":"0","cangParmVal":"","currentPage":"","recordCountPerPage":"10","startIndex":1,"endIndex":10}}')

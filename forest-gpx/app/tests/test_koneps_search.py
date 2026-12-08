@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from boundary_mark import koneps
+from forest_suite import koneps
 
 
 def _fake(calls):
@@ -74,7 +74,7 @@ def test_awards_only_when_notice_service_not_approved(monkeypatch):
 
 
 def test_award_key_separate(tmp_path, monkeypatch):
-    from boundary_mark import koneps
+    from forest_suite import koneps
     monkeypatch.setattr(koneps, "CONF", tmp_path)
     monkeypatch.delenv("KONEPS_KEY", raising=False); monkeypatch.delenv("KONEPS_AWARD_KEY", raising=False)
     koneps.save_key("BIDKEY")
@@ -87,7 +87,7 @@ def test_region_and_industry_filtered_on_pc(tmp_path, monkeypatch):
     """공사 검색이 업종코드를 못 받아 0건이면 업종 빼고 받은 뒤, 철원 지역·1475 면허 제한으로 PC 에서 거른다."""
     from datetime import datetime
 
-    from boundary_mark import koneps
+    from forest_suite import koneps
     monkeypatch.setattr(koneps, "CONF", tmp_path)
     koneps._CACHE.clear()
     bids = [
@@ -121,7 +121,7 @@ def test_cnstwk_industry_fallback_per_kind(tmp_path, monkeypatch):
     """용역은 업종코드로 나오는데 공사는 0건일 때, 공사만 업종 빼고 받아 철원·면허로 거른다 (실제 나라장터 사례)."""
     from datetime import datetime
 
-    from boundary_mark import koneps
+    from forest_suite import koneps
     monkeypatch.setattr(koneps, "CONF", tmp_path)
     koneps._CACHE.clear()
     servc = [{"bidNtceNo": f"S{i}", "bidNtceNm": "다른 지역 용역", "ntceInsttNm": "경상북도 봉화군"} for i in range(42)]
@@ -157,7 +157,7 @@ def test_too_long_window_error_07_is_split_not_old_api(tmp_path, monkeypatch):
     """새 주소(02)가 7일 구간에 07 입력범위값 초과를 주면, 옛 주소(11월 자료에서 멈춤)로 넘어가지 않고 구간을 나눠 다시 묻는다."""
     from datetime import datetime
 
-    from boundary_mark import koneps
+    from forest_suite import koneps
     monkeypatch.setattr(koneps, "CONF", tmp_path)
     koneps._CACHE.clear(); koneps.SPAN.update(limit=None)
     monkeypatch.setattr(koneps, "WINDOW_DAYS", 7)

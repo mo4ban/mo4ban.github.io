@@ -5,12 +5,12 @@ import ezdxf
 import pytest
 from shapely.geometry import box
 
-from boundary_mark import cadastral_check as cc
-from boundary_mark.areas import ha_trunc, sums_agree
-from boundary_mark.crs import judge, mixed_layers, proj_self_test, to_wgs84
-from boundary_mark.dxf_export import verify, write_dxf2007
-from boundary_mark.extract import normalize_jibun, read_drawing, select
-from boundary_mark.gpx_export import read_gpx_points, safe_filename, write_gpx
+from forest_suite import cadastral_check as cc
+from forest_suite.areas import ha_trunc, sums_agree
+from forest_suite.crs import judge, mixed_layers, proj_self_test, to_wgs84
+from forest_suite.dxf_export import verify, write_dxf2007
+from forest_suite.extract import normalize_jibun, read_drawing, select
+from forest_suite.gpx_export import read_gpx_points, safe_filename, write_gpx
 
 
 # ---------- 면적: ha 둘째 자리 버림 ----------
@@ -119,8 +119,8 @@ def test_gpx(sample_dxf, tmp_path):
 
 # ---------- 브이월드 응답 해석 (네트워크 없이 모의 응답) ----------
 def test_vworld_parse(monkeypatch):
-    from boundary_mark import vworld
-    from boundary_mark.crs import transformer
+    from forest_suite import vworld
+    from forest_suite.crs import transformer
     x0, y0 = 210000.0, 520000.0
     fwd = transformer(5174)
     ring = [fwd.transform(x, y) for x, y in [(x0, y0), (x0 + 50, y0), (x0 + 50, y0 + 50), (x0, y0 + 50), (x0, y0)]]
@@ -150,7 +150,7 @@ def test_cross_check():
 
 
 def test_pipeline_writes_report(sample_dxf, tmp_path):
-    from boundary_mark.pipeline import Job, run
+    from forest_suite.pipeline import Job, run
     rep = run(Job(str(sample_dxf), "시험 숲가꾸기", ["사업대상지 경계"], str(tmp_path / "out"), ["지적도"], ["지번"],
                   ["대상지적"], None, 1000, None, 5174, False))
     assert rep["결과"] == "완료" and rep["원도면 대조 통과"]
@@ -181,7 +181,7 @@ def test_hatch_boundary_with_hole(tmp_path):
 
 
 def test_looks_like_jibun_and_scores():
-    from boundary_mark.extract import _layer_score, looks_like_jibun
+    from forest_suite.extract import _layer_score, looks_like_jibun
     assert looks_like_jibun("산212-1임") and looks_like_jibun("1192-5 도") and looks_like_jibun("861전")
     assert not looks_like_jibun("1-0-1-0(핵심구역)") and not looks_like_jibun("타권역 사업대상지")
     assert not looks_like_jibun("626000") and not looks_like_jibun("7.00ha")
@@ -190,7 +190,7 @@ def test_looks_like_jibun_and_scores():
 
 # ---------- GPX 지번 웨이포인트, 표제란 사업명 ----------
 def test_waypoints_in_gpx(sample_dxf, tmp_path):
-    from boundary_mark.pipeline import Job, run
+    from forest_suite.pipeline import Job, run
     job = Job(str(sample_dxf), "웨이포인트 시험", ["사업대상지 경계"], str(tmp_path / "o"), ["지적도"], ["지번"],
               ["대상지적"], None, 1000, None, 5174, False, True)
     rep = run(job)
@@ -216,15 +216,15 @@ def test_title_candidates(tmp_path):
 # ---------- 코드 리뷰 반영 회귀 테스트 ----------
 def _vw_parcels_for(geom_5174_rings, epsg):
     """경계와 같은 위치의 가짜 브이월드 필지(5174 에서만 맞음)."""
-    from boundary_mark.cadastral_check import Parcel
+    from forest_suite.cadastral_check import Parcel
     if epsg != 5174:
         return []
     return [Parcel("산12-3임", "산12-3", g, "브이월드") for g in geom_5174_rings]
 
 
 def test_vworld_partial_failure_not_used_for_crs(sample_dxf, tmp_path, monkeypatch):
-    from boundary_mark import vworld
-    from boundary_mark.pipeline import Job, run
+    from forest_suite import vworld
+    from forest_suite.pipeline import Job, run
     drw = read_drawing(str(sample_dxf))
     rings, _ = select(drw, ["사업대상지 경계"])
 
@@ -240,8 +240,8 @@ def test_vworld_partial_failure_not_used_for_crs(sample_dxf, tmp_path, monkeypat
 
 
 def test_forced_epsg_still_compares_with_vworld(sample_dxf, tmp_path, monkeypatch):
-    from boundary_mark import vworld
-    from boundary_mark.pipeline import Job, run
+    from forest_suite import vworld
+    from forest_suite.pipeline import Job, run
     drw = read_drawing(str(sample_dxf))
     rings, _ = select(drw, ["사업대상지 경계"])
     calls = []
@@ -256,7 +256,7 @@ def test_forced_epsg_still_compares_with_vworld(sample_dxf, tmp_path, monkeypatc
 
 
 def test_gpx_hole_track_named_as_exclusion(tmp_path):
-    from boundary_mark.pipeline import Job, run
+    from forest_suite.pipeline import Job, run
     doc = ezdxf.new("R2018")
     h = doc.modelspace().add_hatch(dxfattribs={"layer": "구역"})
     h.paths.add_polyline_path([(210000, 520000), (210200, 520000), (210200, 520100), (210000, 520100)], is_closed=True)
@@ -270,7 +270,7 @@ def test_gpx_hole_track_named_as_exclusion(tmp_path):
 
 def test_downloads_need_a_finished_check(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from boundary_mark import server
+    from forest_suite import server
     server.JOBS["x1"] = {"id": "x1", "folder": str(tmp_path), "status": "ready"}
     c = TestClient(server.app)
     assert c.get("/api/jobs/x1/zip").status_code == 404
@@ -306,7 +306,7 @@ def design_xlsx(tmp_path):
 
 
 def test_read_designbook(design_xlsx):
-    from boundary_mark.designbook import read_designbook
+    from forest_suite.designbook import read_designbook
     b = read_designbook(str(design_xlsx))
     assert b.project == "2026 시험 숲가꾸기사업"
     assert (b.contract, b.supply, b.vat) == (8_800_000, 8_000_000, 800_000)
@@ -318,8 +318,8 @@ def test_read_designbook(design_xlsx):
 
 
 def test_award_and_profit(design_xlsx, tmp_path):
-    from boundary_mark.cost import analyze, award_ratio, export_xlsx
-    from boundary_mark.designbook import read_designbook
+    from forest_suite.cost import analyze, award_ratio, export_xlsx
+    from forest_suite.designbook import read_designbook
     b = read_designbook(str(design_xlsx))
     ratio, note = award_ratio(b, award_amount=7_920_000)  # 설계 도급액의 90%
     assert abs(ratio - 0.9) < 1e-12
@@ -337,7 +337,7 @@ def test_award_and_profit(design_xlsx, tmp_path):
 
 
 def test_design_areas_compared(sample_dxf, tmp_path):
-    from boundary_mark.pipeline import Job, run
+    from forest_suite.pipeline import Job, run
     rep = run(Job(str(sample_dxf), "설계서 대조", ["사업대상지 경계"], str(tmp_path / "o"), ["지적도"], ["지번"],
                   design_jibun=["산12-3", "산13", "산99"], force_epsg=5174, use_vworld=False,
                   design_areas={"산12-3": 5500.0, "산13": 6400.0, "산99": 1000.0}))
@@ -347,7 +347,7 @@ def test_design_areas_compared(sample_dxf, tmp_path):
 
 
 def test_koneps_parse(monkeypatch):
-    from boundary_mark import koneps
+    from forest_suite import koneps
     sample = {"response": {"header": {"resultCode": "00"}, "body": {"items": [{
         "bidNtceNo": "20261234567", "bidNtceOrd": "00", "bidNtceNm": "2026 ○○ 숲가꾸기", "dminsttNm": "○○군",
         "bidwinnrNm": "○○산림", "sucsfbidAmt": "7920000", "sucsfbidRate": "87.745", "rlOpengDt": "2026-03-02 11:00"}]}}}
@@ -359,7 +359,7 @@ def test_koneps_parse(monkeypatch):
 # ---------- 실제 설계서 양식에서 나온 경우들 ----------
 def test_designbook_real_formats(tmp_path):
     import openpyxl
-    from boundary_mark.designbook import read_designbook
+    from forest_suite.designbook import read_designbook
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "표지"
@@ -403,7 +403,7 @@ def test_designbook_real_formats(tmp_path):
 
 def test_koneps_award_new_address_first(monkeypatch):
     """개편 뒤 낙찰정보서비스: 새 주소(…02)부터 묻고, 낙찰 결과가 아직 없으면 오류가 아니라 빈 목록."""
-    from boundary_mark import koneps
+    from forest_suite import koneps
     seen = []
 
     def fake(base, op, params, key):

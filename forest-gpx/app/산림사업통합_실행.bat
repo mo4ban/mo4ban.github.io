@@ -8,5 +8,5 @@ if not exist .venv (
   .venv\Scripts\python -m pip install -q -r requirements.txt
   where npm > nul 2>&1 && npm install --silent
 )
-.venv\Scripts\python -m boundary_mark.server
+.venv\Scripts\python -m forest_suite.server
 pause

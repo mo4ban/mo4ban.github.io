@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from boundary_mark import contour as C
-from boundary_mark import parcelinfo as P
+from forest_suite import contour as C
+from forest_suite import parcelinfo as P
 
 
 @pytest.fixture(autouse=True)
@@ -78,7 +78,7 @@ def test_dxf_with_contours():
     from shapely.geometry import LineString, shape
     from shapely.ops import transform
 
-    from boundary_mark.crs import transformer
+    from forest_suite.crs import transformer
     t = transformer(4326, epsg)
     area = transform(lambda x, y, z=None: t.transform(x, y), shape(SQ)).buffer(100.5)
     assert all(area.contains(LineString(e.get_points("xy"))) for e in list(main) + list(idx))
@@ -89,7 +89,7 @@ def test_dxf_without_contours_and_bad_interval():
     data, _, _ = P.export_dxf([{"pnu": "1", "geometry": SQ}], 0, lambda b, e: [], contour=0, get_tile=lambda *a: 1 / 0)
     msp = ezdxf.read(io.StringIO(data.decode("utf-8"))).modelspace()
     assert not msp.query('LWPOLYLINE[layer=="등고선_추정"]')
-    from boundary_mark.vworld import VWorldError
+    from forest_suite.vworld import VWorldError
     with pytest.raises(VWorldError, match="등고선 간격"):
         P.export_dxf([{"pnu": "1", "geometry": SQ}], 0, lambda b, e: [], contour=7)
 
@@ -97,7 +97,7 @@ def test_dxf_without_contours_and_bad_interval():
 def test_contour_endpoint(monkeypatch):
     from fastapi.testclient import TestClient
 
-    from boundary_mark import server
+    from forest_suite import server
     monkeypatch.setattr(C, "_get_tile", slope_tile)
     c = TestClient(server.app)
     r = c.get("/api/contour", params={"w": 127.0, "s": 38.0, "e": 127.005, "n": 38.004, "z": 15})

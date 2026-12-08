@@ -1,8 +1,8 @@
 """설계서 내역서 시트 읽기 + 낙찰 적용 (설계 × 직접비 적용 비율, 원 미만 버림)."""
 import openpyxl
 
-from boundary_mark.billsheet import applied, bills, parse_bill
-from boundary_mark.cost import analyze, award_ratio, export_xlsx
+from forest_suite.billsheet import applied, bills, parse_bill
+from forest_suite.cost import analyze, award_ratio, export_xlsx
 from tests.test_cost_award import galmal
 
 # 내역서: 임반 | 소반 | 수종 | 작업종 | 면적 | 단위 | 계(단가·금액) | 직접노무비 | 재료비 | 경비
@@ -89,7 +89,7 @@ def test_applied_floor_and_export(tmp_path):
 
 
 def test_labor_pct_shared_with_cost_sheet(tmp_path):
-    from boundary_mark.billsheet import labor_label, labor_pct
+    from forest_suite.billsheet import labor_label, labor_pct
     book = galmal()
     assert labor_label(book.cost) == "직접노무비"
     assert labor_pct(book.cost, {"labor": 85}) == 85

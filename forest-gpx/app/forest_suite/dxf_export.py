@@ -11,6 +11,7 @@ from .areas import ha_trunc
 from .extract import Ring, _ring_from
 
 OUT_LAYER = "사업대상지경계"
+APPID = "FOREST_SUITE"  # 내보낸 DXF 선에 붙이는 표시 (원래 레이어·핸들)
 COORD_TOL = 1e-6      # 꼭짓점 좌표 일치 허용 (m)
 HAUSDORFF_TOL = 0.001  # 1mm
 AREA_TOL_M2 = 0.01
@@ -27,16 +28,16 @@ def write_dxf2007(rings: list[Ring], out: Path) -> Path:
     doc = ezdxf.new("R2007", setup=False)
     doc.header["$INSUNITS"] = 6  # meters
     doc.layers.add(OUT_LAYER, color=1)
-    if "BOUNDARY_MARK" not in doc.appids:
-        doc.appids.add("BOUNDARY_MARK")
+    if APPID not in doc.appids:
+        doc.appids.add(APPID)
     msp = doc.modelspace()
     for r in rings:
         pl = msp.add_lwpolyline([(x, y, b) for x, y, b in r.vertices], format="xyb", close=True,
                                 dxfattribs={"layer": OUT_LAYER})
-        pl.set_xdata("BOUNDARY_MARK", [(1000, f"src_layer={r.layer}"), (1000, f"src_handle={r.handle}")])
+        pl.set_xdata(APPID, [(1000, f"src_layer={r.layer}"), (1000, f"src_handle={r.handle}")])
         for h in r.holes:  # 해치 구멍은 같은 레이어에 따로 닫힌 선으로, 표시를 달아 둔다
             hp = msp.add_lwpolyline(h, close=True, dxfattribs={"layer": OUT_LAYER})
-            hp.set_xdata("BOUNDARY_MARK", [(1000, "role=hole"), (1000, f"src_handle={r.handle}")])
+            hp.set_xdata(APPID, [(1000, "role=hole"), (1000, f"src_handle={r.handle}")])
     out.parent.mkdir(parents=True, exist_ok=True)
     doc.saveas(out)
     return out
@@ -47,7 +48,7 @@ def verify(rings: list[Ring], dxf_path: Path) -> list[Check]:
     got, hole_geoms = [], {}
     for e in doc.modelspace().query(f'LWPOLYLINE[layer=="{OUT_LAYER}"]'):
         try:
-            xd = [v for _c, v in e.get_xdata("BOUNDARY_MARK")]
+            xd = [v for _c, v in e.get_xdata(APPID)]
         except Exception:
             xd = []
         g = _ring_from(e)

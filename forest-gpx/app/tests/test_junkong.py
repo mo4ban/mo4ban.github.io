@@ -1,4 +1,4 @@
-from boundary_mark import junkong
+from forest_suite import junkong
 
 
 def test_normalize_url():
@@ -40,7 +40,7 @@ def test_site_gpx_and_match():
 def test_admin_allowlist_and_proxy(monkeypatch):
     """준공사진 관리: 서버의 관리자 주소 중 정해 둔 것만 전달, 직원 계정이면 알아듣게"""
     from fastapi.testclient import TestClient
-    from boundary_mark import junkong, server
+    from forest_suite import junkong, server
     assert junkong.admin_allowed("GET", "admin/users")
     assert junkong.admin_allowed("PATCH", "admin/users/3")
     assert junkong.admin_allowed("POST", "admin/photos/12/restore")

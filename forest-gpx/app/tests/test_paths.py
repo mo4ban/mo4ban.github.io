@@ -1,9 +1,9 @@
 """프로그램 폴더: 예전 이름(~/경계목, ~/.boundary_mark) → 새 이름(~/산림사업 통합, ~/.산림사업 통합)"""
-from boundary_mark import paths
+from forest_suite import paths
 
 
 def _clear(monkeypatch):
-    for k in ("FOREST_HOME", "BOUNDARY_MARK_HOME", "FOREST_CONF"):
+    for k in ("FOREST_HOME", "FOREST_CONF"):
         monkeypatch.delenv(k, raising=False)
 
 

@@ -2,7 +2,7 @@
 import importlib.util
 from pathlib import Path
 
-from boundary_mark.g2b_site import name_score
+from forest_suite.g2b_site import name_score
 
 _p = Path(__file__).resolve().parents[2] / "server" / "app" / "names.py"
 _spec = importlib.util.spec_from_file_location("server_names", _p)

@@ -1,6 +1,6 @@
 import pytest
 
-from boundary_mark import ri as R
+from forest_suite import ri as R
 
 
 @pytest.fixture(autouse=True)

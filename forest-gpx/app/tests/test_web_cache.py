@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
-from boundary_mark import __version__
-from boundary_mark.server import app
+from forest_suite import __version__
+from forest_suite.server import app
 
 
 def test_index_versioned_and_not_cached():
@@ -13,7 +13,7 @@ def test_index_versioned_and_not_cached():
 
 
 def test_window_geometry():
-    from boundary_mark.desktop import child_size, window_geometry
+    from forest_suite.desktop import child_size, window_geometry
     assert window_geometry((1366, 728))[2] is True          # 노트북 화면은 최대화
     w, h, maxi = window_geometry((2560, 1400))               # 큰 모니터는 가운데 창
     assert not maxi and w <= 2560 and h <= 1400 and w >= 1600
@@ -23,7 +23,7 @@ def test_window_geometry():
 
 def test_ping_and_logo():
     from fastapi.testclient import TestClient
-    from boundary_mark.server import app
+    from forest_suite.server import app
     c = TestClient(app)
     assert c.get("/api/ping").json() == {"ok": True}
     r = c.get("/logo.svg")

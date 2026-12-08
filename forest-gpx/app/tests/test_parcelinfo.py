@@ -1,8 +1,8 @@
 """필지정보통합조회: 브이월드 응답 모형으로 합치기·면적·소유구분·실패 처리 확인."""
 import pytest
 
-from boundary_mark import parcelinfo as P
-from boundary_mark.vworld import VWorldError
+from forest_suite import parcelinfo as P
+from forest_suite.vworld import VWorldError
 
 PNU = "4278025326200120000"
 SQ = {"type": "Polygon", "coordinates": [[[127.0, 38.0], [127.002, 38.0], [127.002, 38.0018], [127.0, 38.0018], [127.0, 38.0]]]}
@@ -11,7 +11,7 @@ SQ = {"type": "Polygon", "coordinates": [[[127.0, 38.0], [127.002, 38.0], [127.0
 @pytest.fixture(autouse=True)
 def no_real_forest(monkeypatch):
     """PC 에 넣어 둔 산림기능구분도 파일·산림청 서버를 건드리지 않게 (이 PC 에 파일이 있으면 결과가 달라졌음)"""
-    from boundary_mark import fgis_info, forestfn
+    from forest_suite import fgis_info, forestfn
     monkeypatch.setattr(forestfn, "lookup_ex", lambda g: ([], False))
     asked = []
     monkeypatch.setattr(fgis_info, "functions", lambda g: asked.append("fn") or [{"main": "수원함양림", "sub": "", "pct": 100}])
@@ -120,8 +120,8 @@ def test_export_dxf(tmp_path):
     import ezdxf
     from shapely.geometry import box
 
-    from boundary_mark.cadastral_check import Parcel
-    from boundary_mark.crs import transformer
+    from forest_suite.cadastral_check import Parcel
+    from forest_suite.crs import transformer
     sel = [{"pnu": PNU, "jibun": "산12", "geometry": SQ}]
     t = transformer(4326, 5186)
     x0, y0 = t.transform(127.0, 38.0)
@@ -169,7 +169,7 @@ def test_dxf_endpoint(monkeypatch):
 
     from fastapi.testclient import TestClient
 
-    from boundary_mark import server, vworld
+    from forest_suite import server, vworld
     monkeypatch.setattr(vworld, "fetch_parcels", lambda bounds, epsg: [])
     c = TestClient(server.app)
     r = c.post("/api/parcel/dxf", json={"radius": 100, "parcels": [{"pnu": PNU, "name": "문혜리 산12", "jibun": "산12", "geometry": SQ},
@@ -241,7 +241,7 @@ def test_detail_without_forest_need_is_cached_at_once(monkeypatch, no_real_fores
 
 
 def test_forest_asks_both_in_parallel_when_needed(monkeypatch, no_real_forest):
-    from boundary_mark import forestfn
+    from forest_suite import forestfn
     monkeypatch.setattr(forestfn, "lookup_ex", lambda g: (None, False))  # PC 에 파일 없음 → 산림기능도 산림청에
     d = P.detail(PNU, 127.001, 38.0009, SQ, fake())
     assert d["forest_pending"] and d["forest_need"] == {"fn": True, "stand": True}

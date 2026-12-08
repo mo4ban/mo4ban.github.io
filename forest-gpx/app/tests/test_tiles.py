@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from boundary_mark import tiles
+from forest_suite import tiles
 
 
 def test_bbox_z0_covers_world():

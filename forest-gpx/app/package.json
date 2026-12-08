@@ -1,5 +1,5 @@
 {
-  "name": "boundary-mark-dwg",
+  "name": "forest-suite-dwg",
   "private": true,
   "description": "DWG → DXF 변환용 LibreDWG(WebAssembly)",
   "dependencies": { "@mlightcad/libredwg-web": "0.9.7" }

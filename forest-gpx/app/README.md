@@ -23,14 +23,14 @@ npm install            # DWG 변환용 LibreDWG (ODA File Converter 가 있으�
 ## 사용
 ```
 # 1) 경계 후보 레이어 보기
-python -m boundary_mark scan 도면.dwg
+python -m forest_suite scan 도면.dwg
 
 # 2) 한 도면 처리
-python -m boundary_mark run 도면.dwg --name "2026 ○○ 숲가꾸기" --layer "사업대상지 라인" \
+python -m forest_suite run 도면.dwg --name "2026 ○○ 숲가꾸기" --layer "사업대상지 라인" \
     --cadastre "지적도" --jibun-text "지적도" --design "대상지적" --out 결과폴더
 
 # 3) 여러 도면 (jobs.json)
-python -m boundary_mark batch jobs.json
+python -m forest_suite batch jobs.json
 ```
 
 - 브이월드 실제 지적 대조: 환경변수 `VWORLD_KEY`, `VWORLD_DOMAIN`(키 발급 때 등록한 서비스 URL)

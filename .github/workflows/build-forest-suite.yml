@@ -50,7 +50,7 @@ jobs:
         run: python packaging/g2b_probe.py
 
       - name: exe 만들기
-        run: python -m PyInstaller --noconfirm boundary_mark.spec
+        run: python -m PyInstaller --noconfirm forest_suite.spec
 
       - name: 실행 점검 (내부 서버가 뜨는지)
         run: |
@@ -103,7 +103,7 @@ jobs:
           Invoke-WebRequest -UseBasicParsing "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile packaging\MicrosoftEdgeWebview2Setup.exe
           $sig = Get-AuthenticodeSignature packaging\MicrosoftEdgeWebview2Setup.exe
           if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "Microsoft") { throw "WebView2 설치기 서명 확인 실패" }
-          $ver = python -c "import boundary_mark; print(boundary_mark.__version__)"
+          $ver = python -c "import forest_suite; print(forest_suite.__version__)"
           "APP_VER=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           & $iscc "/DAppVersion=$ver" packaging\installer.iss
           if ($LASTEXITCODE -ne 0) { throw "설치 파일 만들기 실패" }
@@ -134,11 +134,11 @@ jobs:
         if: vars.PUBLISH_RELEASE == 'true'  # 공개 배포는 사용자가 허락한 뒤에만 켠다
         env:
           GH_TOKEN: ${{ github.token }}
-          UPDATE_SIGN_KEY: ${{ secrets.UPDATE_SIGN_KEY }}  # 앱이 업데이트 전에 확인하는 서명 (boundary_mark/sigcheck.py)
+          UPDATE_SIGN_KEY: ${{ secrets.UPDATE_SIGN_KEY }}  # 앱이 업데이트 전에 확인하는 서명 (forest_suite/sigcheck.py)
         run: |
           $tag = "forest-suite-v$env:APP_VER"
           $exe = (Get-ChildItem installer -Filter *.exe | Select-Object -First 1).FullName
-          python -m boundary_mark.sigcheck sign $exe  # 비밀 키가 없거나 공개 키와 안 맞으면 멈춤 → 서명 없는 설치 파일은 올리지 않음
+          python -m forest_suite.sigcheck sign $exe  # 비밀 키가 없거나 공개 키와 안 맞으면 멈춤 → 서명 없는 설치 파일은 올리지 않음
           if ($LASTEXITCODE -ne 0) { throw "설치 파일 서명 실패" }
           $sig = "$exe.sig"
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null

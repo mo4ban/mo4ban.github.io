@@ -7,9 +7,9 @@
 비밀 키는 저장소에 없다: GitHub 비밀값 UPDATE_SIGN_KEY (32바이트 hex) 와 사용자가 따로 보관한 사본뿐.
 추가 라이브러리 없이 쓰려고 RFC 8032 참고 구현을 그대로 옮김 (파일 하나 확인에 수십 ms).
 
-명령: python -m boundary_mark.sigcheck sign <파일>      (환경변수 UPDATE_SIGN_KEY 필요) → <파일>.sig
-      python -m boundary_mark.sigcheck verify <파일> [<서명파일>]
-      python -m boundary_mark.sigcheck newkey            → 새 비밀 키·공개 키 출력
+명령: python -m forest_suite.sigcheck sign <파일>      (환경변수 UPDATE_SIGN_KEY 필요) → <파일>.sig
+      python -m forest_suite.sigcheck verify <파일> [<서명파일>]
+      python -m forest_suite.sigcheck newkey            → 새 비밀 키·공개 키 출력
 """
 from __future__ import annotations
 

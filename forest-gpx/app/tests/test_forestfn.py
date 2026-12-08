@@ -5,8 +5,8 @@ import zipfile
 import pytest
 import shapefile
 
-from boundary_mark import forestfn as F
-from boundary_mark.crs import transformer
+from forest_suite import forestfn as F
+from forest_suite.crs import transformer
 
 PRJ_5186 = ('PROJCS["Korea_2000_Korea_Central_Belt_2010",GEOGCS["GCS_Korea_2000",DATUM["D_Korea_2000",SPHEROID["GRS_1980",6378137.0,298.257222101]],'
             'PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",200000.0],'
@@ -96,7 +96,7 @@ def test_page_dates_and_update(tmp_path, db):
 
 
 def test_detail_includes_forest_fn(tmp_path, db):
-    from boundary_mark import parcelinfo as P
+    from forest_suite import parcelinfo as P
     from tests.test_parcelinfo import fake
     x0, y0 = 250000.0, 560000.0
     F.import_file(make_zip(tmp_path / "a.zip", x0, y0))
@@ -110,7 +110,7 @@ def test_import_endpoint(tmp_path, db, monkeypatch):
 
     from fastapi.testclient import TestClient
 
-    from boundary_mark import server
+    from forest_suite import server
     monkeypatch.setattr(server.Path, "home", classmethod(lambda cls: tmp_path))
     c = TestClient(server.app)
     z = make_zip(tmp_path / "TB_FGDI_CNMP.zip", 250000, 560000).read_bytes()

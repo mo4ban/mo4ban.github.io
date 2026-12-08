@@ -1,4 +1,4 @@
-from boundary_mark import forest_server as fs
+from forest_suite import forest_server as fs
 
 
 def test_gps_allowlist():
@@ -44,8 +44,8 @@ def test_gps_export_one_file_and_zip(monkeypatch):
 
 def test_project_boundary_from_gpx(monkeypatch):
     """사업 파일 중 '경계' GPX 만 읽어 구역 선으로 (같은 파일은 다시 안 받음)"""
-    from boundary_mark import forest_server as fs
-    from boundary_mark.gpx_export import to_gpx
+    from forest_suite import forest_server as fs
+    from forest_suite.gpx_export import to_gpx
     gpx = to_gpx([[(127.30, 38.10), (127.31, 38.10), (127.31, 38.11), (127.30, 38.10)]], 4326, "시험 사업")  # 경계추출이 쓰는 것과 같은 GPX
     gpx = gpx.encode() if isinstance(gpx, str) else gpx
     monkeypatch.setattr(fs, "_bcache", {})
@@ -64,7 +64,7 @@ def test_project_boundary_from_gpx(monkeypatch):
 
 
 def test_parse_boundary_gpx_other_namespaces():
-    from boundary_mark import forest_server as fs
+    from forest_suite import forest_server as fs
     g = b'<gpx xmlns="http://www.topografix.com/GPX/1/0"><rte><name>A</name><rtept lat="1" lon="2"/><rtept lat="3" lon="4"/></rte>' \
         b'<trk><trkseg><trkpt lat="x" lon="1"/></trkseg></trk></gpx>'
     assert fs.parse_boundary_gpx(g) == [{"name": "A", "coords": [[1.0, 2.0], [3.0, 4.0]]}]

@@ -42,7 +42,7 @@ def nas(tmp_path_factory):
 
 @pytest.fixture()
 def fs(tmp_path, monkeypatch):
-    from boundary_mark import forest_server
+    from forest_suite import forest_server
     monkeypatch.setattr(forest_server, "CONF", tmp_path / "forest_server.json")
     return forest_server
 
@@ -76,7 +76,7 @@ def test_login_projects_files(nas, fs):
 
 
 def test_wrong_server_is_refused(nas, fs, monkeypatch):
-    from boundary_mark import nas as nasmod
+    from forest_suite import nas as nasmod
     monkeypatch.setattr(nasmod, "request", lambda *a, **k: {"ok": True, "version": "1.0.13"})
     with pytest.raises(fs.ServerError) as e:
         fs.login("nas.example.com:5443", "kim", "pw")
@@ -87,7 +87,7 @@ def test_save_results_to_project(nas, fs, tmp_path, monkeypatch):
     """경계추출·사업분석 결과를 '이 사업에 저장' → NAS 사업 폴더 + 사업 화면 요약"""
     from types import SimpleNamespace
     from fastapi.testclient import TestClient
-    from boundary_mark import server
+    from forest_suite import server
     url, tmp = nas
     fs.login(url, "admin", "admin-pass-123")
     p = fs.create({"name": "2026 조림사업 (저장 시험)", "year": 2026})
@@ -133,7 +133,7 @@ def test_save_results_to_project(nas, fs, tmp_path, monkeypatch):
 
 def test_link_parcels_bid_photo(nas, fs):
     from fastapi.testclient import TestClient
-    from boundary_mark import server
+    from forest_suite import server
     url, tmp = nas
     fs.login(url, "admin", "admin-pass-123")
     p = fs.create({"name": "2026 숲가꾸기 (연결 시험)", "year": 2026})
@@ -167,7 +167,7 @@ def test_link_parcels_bid_photo(nas, fs):
 def test_create_project_makes_photo_site(nas, fs, monkeypatch):
     """사업을 만들면 같은 이름 준공사진 현장(폴더)도 만들어 연결"""
     from fastapi.testclient import TestClient
-    from boundary_mark import junkong, server
+    from forest_suite import junkong, server
     url, _ = nas
     fs.login(url, "admin", "admin-pass-123")
     c = TestClient(server.app)

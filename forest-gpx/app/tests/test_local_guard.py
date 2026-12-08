@@ -1,8 +1,8 @@
 """PC 프로그램(로컬 서버)은 이 프로그램 화면에서 온 요청만 받음 — 다른 웹사이트의 몰래 요청·DNS 리바인딩 막기"""
 from fastapi.testclient import TestClient
 
-from boundary_mark import forest_server as fs
-from boundary_mark import server
+from forest_suite import forest_server as fs
+from forest_suite import server
 
 
 def test_other_site_and_rebinding_blocked(monkeypatch):

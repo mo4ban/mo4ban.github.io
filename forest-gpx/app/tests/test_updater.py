@@ -2,9 +2,9 @@
 import json
 import time
 
-from boundary_mark import __version__
-from boundary_mark import sigcheck as S
-from boundary_mark import updater as U
+from forest_suite import __version__
+from forest_suite import sigcheck as S
+from forest_suite import updater as U
 
 TEST_SK = bytes(range(32))  # 시험용 키 (진짜 키 아님)
 

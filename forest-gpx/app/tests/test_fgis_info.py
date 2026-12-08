@@ -4,8 +4,8 @@ import json
 import pytest
 from shapely.geometry import box
 
-from boundary_mark import fgis_info as I
-from boundary_mark.crs import transformer
+from forest_suite import fgis_info as I
+from forest_suite.crs import transformer
 
 X0, Y0 = 996300.0, 2016000.0  # 잠곡리 근처 (EPSG:5179)
 

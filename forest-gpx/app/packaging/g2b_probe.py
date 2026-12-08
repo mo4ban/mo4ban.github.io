@@ -3,7 +3,7 @@ import json
 import sys
 
 sys.path.insert(0, ".")
-from boundary_mark import g2b_site  # noqa: E402
+from forest_suite import g2b_site  # noqa: E402
 
 op = g2b_site._opener()
 from datetime import datetime, timedelta  # noqa: E402

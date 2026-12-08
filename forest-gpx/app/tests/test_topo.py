@@ -7,10 +7,10 @@ import pytest
 import shapefile
 from shapely.geometry import Point
 
-from boundary_mark import contour as C
-from boundary_mark import parcelinfo as P
-from boundary_mark import topo as T
-from boundary_mark.crs import transformer
+from forest_suite import contour as C
+from forest_suite import parcelinfo as P
+from forest_suite import topo as T
+from forest_suite.crs import transformer
 
 PRJ = ('PROJCS["Korea_2000_Central_Belt_2010",GEOGCS["GCS_Korea 2000",DATUM["D_Korea_2000",SPHEROID["GRS_1980",6378137,298.257222101]],'
        'PRIMEM["Greenwich",0],UNIT["Degree",0.017453292519943295]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",38],'
@@ -232,7 +232,7 @@ def test_endpoints(tmp_path):
 
     from fastapi.testclient import TestClient
 
-    from boundary_mark import server
+    from forest_suite import server
     c = TestClient(server.app)
     z = bundle(tmp_path / "2MAP5000_SHP_강원.zip", {"38714045": shp_sheet("N3", X0, Y0, 300, 5)})
     with open(z, "rb") as f1:

@@ -33,7 +33,7 @@ def _pick(new: Path, old: Path, migrate: bool) -> Path:
 
 def resolve(home: Path | None = None, migrate: bool = True) -> tuple[Path, Path]:
     home = Path(home) if home else Path.home()
-    data_env = os.environ.get("FOREST_HOME") or os.environ.get("BOUNDARY_MARK_HOME")
+    data_env = os.environ.get("FOREST_HOME")
     data = Path(data_env) if data_env else _pick(home / APP_NAME, home / OLD_DATA, migrate)
     conf_env = os.environ.get("FOREST_CONF")
     conf = Path(conf_env) if conf_env else _pick(home / ("." + APP_NAME), home / OLD_CONF, migrate)

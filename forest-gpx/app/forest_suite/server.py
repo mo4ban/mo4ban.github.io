@@ -1,6 +1,6 @@
 """로컬 웹앱 서버. 이 PC 안에서만 열리고(127.0.0.1), 도면과 키는 PC 밖으로 나가지 않는다.
 
-실행: python -m boundary_mark.server   (브라우저가 자동으로 열림)
+실행: python -m forest_suite.server   (브라우저가 자동으로 열림)
 """
 from __future__ import annotations
 
@@ -1614,4 +1614,4 @@ def main(port: int = 8765, open_browser: bool = True) -> None:
 
 
 if __name__ == "__main__":
-    main(int(os.environ.get("BOUNDARY_MARK_PORT", 8765)), os.environ.get("BOUNDARY_MARK_NO_BROWSER") != "1")
+    main(int(os.environ.get("FOREST_PORT", 8765)), os.environ.get("FOREST_NO_BROWSER") != "1")

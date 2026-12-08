@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from boundary_mark.cost import analyze, award_ratio
+from forest_suite.cost import analyze, award_ratio
 from tests.test_cost_award import galmal
 
 APP = Path(__file__).resolve().parents[1] / "web" / "app.js"
@@ -49,7 +49,7 @@ def test_js_matches_python_rate_only():
 @pytest.mark.skipif(not shutil.which("node"), reason="node 없음")
 def test_js_matches_python_with_env_and_guarantee_fee():
     import math
-    from boundary_mark.designbook import CostLine as C
+    from forest_suite.designbook import CostLine as C
     book = galmal()
     base = 7_986_016 + 48_411_768 + 290_994
     i = next(n for n, l in enumerate(book.cost) if l.label == "기타경비") + 1

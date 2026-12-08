@@ -6,7 +6,7 @@ import urllib.parse
 import pytest
 from PIL import Image
 
-from boundary_mark import fgis as G
+from forest_suite import fgis as G
 
 LEFT, TOP = 1.3868861496770205e7, 4666869.2351654265  # 실제 산림청 지도 범위 (layers.json)
 RED, BLUE = (255, 0, 0, 255), (0, 0, 255, 255)
@@ -200,7 +200,7 @@ def test_tile_endpoint_retries_blank_and_partial(monkeypatch):
     """빈 그림·일부만 받은 그림은 다시 받게(503), 끝내 주더라도 보관 안 함(no-store)"""
     from fastapi.testclient import TestClient
 
-    from boundary_mark import server
+    from forest_suite import server
     blank = G._empty()
     monkeypatch.setattr(G, "overlay_tile_ex", lambda *a, **k: (blank, True))
     c = TestClient(server.app)
@@ -306,7 +306,7 @@ def test_crisp_labels_keeps_names_dark_and_fades_fill():
 
     from PIL import Image, ImageDraw
 
-    from boundary_mark import fgis
+    from forest_suite import fgis
     im = Image.new("RGBA", (256, 256), (207, 249, 66, 255))
     d = ImageDraw.Draw(im)
     d.rectangle((100, 100, 140, 112), fill=(255, 255, 255, 255))   # 흰 테두리
@@ -326,7 +326,7 @@ def test_crisp_labels_without_names_only_fades():
 
     from PIL import Image
 
-    from boundary_mark import fgis
+    from forest_suite import fgis
     buf = io.BytesIO()
     Image.new("RGBA", (256, 256), (155, 192, 41, 255)).save(buf, "PNG")
     out = Image.open(io.BytesIO(fgis.crisp_labels(buf.getvalue()))).convert("RGBA")
@@ -339,7 +339,7 @@ def test_legend_in_view_lists_only_colors_on_screen():
 
     from PIL import Image, ImageDraw
 
-    from boundary_mark import fgis
+    from forest_suite import fgis
     im = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     d.rectangle((0, 0, 255, 120), fill=(0xA5, 0x91, 0x68, 255))     # 소나무

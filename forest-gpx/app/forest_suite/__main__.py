@@ -1,9 +1,9 @@
 """명령줄 실행.
 
-  python -m boundary_mark scan 도면.dwg|dxf          # 경계 후보 레이어 보기
-  python -m boundary_mark run  도면.dwg|dxf --name "사업명" --layer "경계 레이어" [...]
-  python -m boundary_mark batch 작업목록.json        # 여러 도면 한 번에
-  python -m boundary_mark vworld-test                # 브이월드 키·연결 점검
+  python -m forest_suite scan 도면.dwg|dxf          # 경계 후보 레이어 보기
+  python -m forest_suite run  도면.dwg|dxf --name "사업명" --layer "경계 레이어" [...]
+  python -m forest_suite batch 작업목록.json        # 여러 도면 한 번에
+  python -m forest_suite vworld-test                # 브이월드 키·연결 점검
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def _scan(path: str, top: int) -> None:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="boundary_mark")
+    ap = argparse.ArgumentParser(prog="forest_suite")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("scan"); s.add_argument("path"); s.add_argument("--top", type=int, default=20)
     r = sub.add_parser("run"); r.add_argument("path")

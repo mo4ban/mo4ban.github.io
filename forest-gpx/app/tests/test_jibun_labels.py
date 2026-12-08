@@ -1,4 +1,4 @@
-from boundary_mark import jibun_labels as J
+from forest_suite import jibun_labels as J
 
 
 def _sq(x0, y0, x1, y1):

@@ -6,7 +6,7 @@ import zipfile
 
 import pytest
 
-from boundary_mark import startdoc
+from forest_suite import startdoc
 
 LINES = [
     "착 수 계",
@@ -137,7 +137,7 @@ def test_unreadable_files():
 
 def test_endpoint():
     from fastapi.testclient import TestClient
-    from boundary_mark import server
+    from forest_suite import server
     c = TestClient(server.app)
     sec = "".join(f"<hp:p><hp:t>{t}</hp:t></hp:p>" for t in LINES)
     b = io.BytesIO()
