@@ -1056,13 +1056,17 @@ button.chk[aria-expanded="true"] { outline: 2px solid currentColor; outline-offs
 .leaflet-container.fxd-drawing .leaflet-interactive { cursor: crosshair; }
 /* 지도 위 표시 */
 .fxd-lbl { white-space: nowrap; pointer-events: none; }
-.fxd-lbl.seg { transform: translate(-50%, -50%); margin: 0; }
-.fxd-lbl.seg { font: 600 11px/1 var(--font-sans); color: #fff; text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 2px #000; }
-.fxd-lbl.tot { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 8px; border-radius: 8px; background: rgba(255,255,255,.95); color: #111;
+.fxd-lb { position: absolute; left: 0; top: 0; }
+.fxd-lb.seg { transform: translate(-50%, -50%); }
+.fxd-lb.seg { font: 600 11px/1 var(--font-sans); color: #fff; text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 2px #000; }
+.fxd-lb.tot { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 8px; border-radius: 8px; background: rgba(255,255,255,.95); color: #111;
   font: 12px/1.25 var(--font-sans); box-shadow: 0 2px 8px rgba(0,0,0,.35); transform: translate(-50%, calc(-100% - 10px)); font-variant-numeric: tabular-nums; }
-.fxd-lbl.tot b { font-size: 13.5px; }
-.fxd-lbl.tot small { font-size: 10.5px; color: #4C5A52; }
-.leaflet-marker-icon.fxd-lbl { width: auto !important; height: auto !important; }
+.fxd-lb.tot b { font-size: 13.5px; }
+.fxd-lb.tot small { font-size: 10.5px; color: #4C5A52; }
+.leaflet-marker-icon.fxd-lbl { width: 0 !important; height: 0 !important; overflow: visible; }
+.leaflet-marker-icon.fxd-lbl.leaflet-interactive .fxd-lb.tot { pointer-events: auto; cursor: grab; }
+.fxd-lbl.leaflet-dragging .fxd-lb.tot, .fxd-lb.tot:active { cursor: grabbing; }
+.fxd-lb.tot.moved { transform: translate(-50%, -50%); }
 .fxd-text { width: auto !important; height: auto !important; }
 .fxd-text span { display: block; transform: translate(-50%, -50%); white-space: nowrap; font-family: var(--font-sans); font-weight: 700; line-height: 1.15; letter-spacing: -.01em; cursor: pointer;
   text-shadow: -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff, 1.5px 1.5px 0 #fff, 0 -1.5px 0 #fff, 0 1.5px 0 #fff, -1.5px 0 0 #fff, 1.5px 0 0 #fff, 0 0 5px rgba(255,255,255,.7); }

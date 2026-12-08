@@ -215,9 +215,12 @@
         '<p class="fxd-ph">' + (it ? '고른 것 바꾸기' : '새로 그릴 색') + '</p>' +
         '<div class="fxd-cols">' + COLORS.map(([c, t]) => '<button type="button" class="fxd-c' + (cur.color === c ? ' on' : '') + '" data-color="' + c + '" title="' + t + '" aria-label="' + t + '" style="--c:' + c + '"></button>').join('') + '</div>' +
         (showW ? '<p class="fxd-ph">선 굵기</p><div class="fxd-seg">' + WIDTHS.map(([w, t]) => '<button type="button" data-width="' + w + '" class="' + ((cur.width || 3.5) === w ? 'on' : '') + '"><i style="height:' + w + 'px"></i>' + t + '</button>').join('') + '</div>' : '') +
+        (!it ? '<p class="fxd-ph">거리·면적 결과 상자</p><div class="fxd-seg"><button type="button" data-boxes="1" class="' + (style.boxes !== false ? 'on' : '') + '">모두 보이기</button><button type="button" data-boxes="0" class="' + (style.boxes === false ? 'on' : '') + '">모두 숨기기</button></div>' : '') +
         (showS ? '<p class="fxd-ph">글자·마커 크기</p><div class="fxd-seg">' + SIZES.map(([s, t]) => '<button type="button" data-size="' + s + '" class="' + ((cur.size || 17) === s ? 'on' : '') + '">' + t + '</button>').join('') + '</div>' : '') +
         (it ? '<div class="fxd-row">' + (it.type === 'text' || it.type === 'marker' ? '<button type="button" class="btn sm line" data-act="edit">' + (it.type === 'text' ? '글자 고치기' : '이름 고치기') + '</button>' : '') +
           (it.type === 'marker' ? '<button type="button" class="btn sm line" data-act="icon">기호 바꾸기</button>' : '') +
+          (it.type === 'dist' || it.type === 'area' ? '<button type="button" class="btn sm line" data-act="box">' + (it.hideBox ? '결과 상자 보이기' : '결과 상자 숨기기') + '</button>' +
+            (it.boxAt && !it.hideBox ? '<button type="button" class="btn sm line" data-act="boxhome">상자 제자리로</button>' : '') : '') +
           '<button type="button" class="btn sm danger" data-act="del">지우기</button></div>' : '');
     }
     function renderMarkerPop() {
@@ -253,6 +256,16 @@
       if (act === 'del') { if (sel) { snapshot(); items = items.filter((x) => x.id !== sel); select(null); redrawAll(); save(); closePops(); } return; }
       if (act === 'edit') { const it = items.find((x) => x.id === sel); if (it) { closePops(); editText(it); } return; }
       if (act === 'icon') { renderMarkerPop(); pop('marker'); return; }
+      if (act === 'box' || act === 'boxhome') {
+        const it = items.find((x) => x.id === sel); if (!it) return;
+        snapshot(); if (act === 'box') it.hideBox = !it.hideBox; else delete it.boxAt;
+        redraw(it); save(); renderStylePop(); return;
+      }
+      if (b.dataset.boxes) {
+        style.boxes = b.dataset.boxes === '1';
+        items.forEach((x) => { if (style.boxes) delete x.hideBox; });
+        redrawAll(); save(); renderStylePop(); return;
+      }
       const it = sel && items.find((x) => x.id === sel);
       if (b.dataset.color) {
         if (it) { snapshot(); it.color = b.dataset.color; redraw(it); } else { style.color = b.dataset.color; paintSwatch(); }
@@ -383,8 +396,28 @@
     }
 
     // ----- 그린 것 보이기 -----
-    const lbl = (latlng, html, cls) => L.marker(latlng, { pane: 'fxDrawLbl', interactive: false, keyboard: false,
-      icon: L.divIcon({ className: 'fxd-lbl ' + (cls || ''), html, iconSize: null }) });
+    const lbl = (latlng, html, cls, o) => L.marker(latlng, Object.assign({ pane: 'fxDrawLbl', interactive: false, keyboard: false,
+      icon: L.divIcon({ className: 'fxd-lbl', html: '<div class="fxd-lb ' + (cls || '') + '">' + html + '</div>', iconSize: null }) }, o || {}));
+    // 재기 결과 상자: 숨기기(it.hideBox, 전체 style.boxes === false), 잡아 옮기기(it.boxAt), 옮기면 제자리까지 얇은 점선
+    function resultBox(it, anchor, html, add, mid) {
+      if (it.hideBox || style.boxes === false) return;
+      const at = it.boxAt ? LL(it.boxAt) : anchor;
+      const lead = [];
+      const leader = (to) => {
+        lead.forEach((l) => group.removeLayer(l)); lead.length = 0;
+        if (!to) return;
+        lead.push(L.polyline([anchor, to], { renderer: rend, color: '#000', weight: 3, opacity: 0.3, interactive: false }),
+          L.polyline([anchor, to], { renderer: rend, color: '#fff', weight: 1.3, dashArray: '4 4', interactive: false }),
+          L.circleMarker(anchor, { renderer: rend, radius: 2.5, color: '#fff', weight: 1, fillColor: '#111', fillOpacity: 1, interactive: false }));
+        lead.forEach((l) => add(l));
+      };
+      if (it.boxAt) leader(at);
+      const m = add(lbl(at, html, 'tot' + (it.boxAt || mid ? ' moved' : ''), { interactive: true, draggable: !tool, bubblingMouseEvents: false }));
+      m.on('click', (e) => { L.DomEvent.stop(e); if (!tool) select(it.id, true); });
+      m.on('dragstart', () => { snapshot(); const el = m.getElement(); if (el) el.querySelector('.fxd-lb').classList.add('moved'); });
+      m.on('drag', () => leader(m.getLatLng()));
+      m.on('dragend', () => { const q = m.getLatLng(); it.boxAt = [q.lat, q.lng]; save(); if (sel === it.id) renderStylePop(); });
+    }
     function centroid(pts) {
       let x = 0, y = 0, a = 0;
       const P = pts.map((p) => map.options.crs.project(p));
@@ -427,14 +460,14 @@
             add(lbl(map.options.crs.unproject(a.add(b).divideBy(2)), esc(fmtLen(vincenty(pts[i - 1], pts[i]))), 'seg'));
           }
           if (!isSel) pts.slice(0, -1).forEach((p) => add(L.circleMarker(p, { renderer: rend, radius: 3.5, color: '#fff', weight: 1.5, fillColor: it.color, fillOpacity: 1, interactive: false })));
-          add(lbl(pts[pts.length - 1], '<b>' + esc(fmtLen(length(pts))) + '</b>', 'tot'));
+          resultBox(it, pts[pts.length - 1], '<b>' + esc(fmtLen(length(pts))) + '</b>', add);
         }
       } else if (it.type === 'poly' || it.type === 'area') {
         if (isSel) add(L.polygon(pts, { renderer: rend, color: '#fff', weight: it.width + 5, opacity: 0.45, fill: false, interactive: false }));
         add(on(L.polygon(pts, { renderer: rend, color: it.color, weight: it.width, opacity: 1, fillColor: it.color, fillOpacity: it.type === 'area' ? 0.16 : 0.12, lineJoin: 'round' })));
         if (it.type === 'area') {
           const f = fmtArea(area(pts));
-          add(lbl(centroid(pts), '<b>' + esc(f.main) + '</b><small>' + esc(f.sub) + '</small><small>둘레 ' + esc(fmtLen(length(pts, true))) + '</small>', 'tot'));
+          resultBox(it, centroid(pts), '<b>' + esc(f.main) + '</b><small>' + esc(f.sub) + '</small><small>둘레 ' + esc(fmtLen(length(pts, true))) + '</small>', add, true);
         }
       } else if (it.type === 'text') {
         const dark = light(it.color);
