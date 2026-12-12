@@ -1,4 +1,5 @@
 """도면 겹쳐 보기: 저장 도면 열기·레이어 목록·글꼴·레이어 스타일"""
+from pathlib import Path
 import ezdxf
 import pytest
 
@@ -95,3 +96,21 @@ def test_effective_color(op):
     st = D.LayerStyle(key="경계", name="경계", color="", width="normal", on=True)
     assert D.effective_color(st, row) == "#FF0000"
     assert D.effective_color(D.LayerStyle(**{**st.__dict__, "color": "#0A84FF"}), row) == "#0A84FF"
+
+
+def test_dwg_cache_without_sha_not_shared(tmp_path, monkeypatch):
+    """정보에 sha256 이 없어도 도면마다 다른 변환본 (두 작업이 같은 파일을 덮어쓰지 않게)"""
+    from forest_suite import drawing_overlay as O
+
+    def fake_convert(src, work):
+        work.mkdir(parents=True, exist_ok=True)
+        out = work / (Path(src).stem + ".dxf")
+        out.write_text(Path(src).read_text())
+        return out, "가짜"
+    monkeypatch.setattr(O, "convert", fake_convert)
+    a, b = tmp_path / "a.dwg", tmp_path / "b.dwg"
+    a.write_text("A")
+    b.write_text("B")
+    ka = O._to_dxf(a, "", tmp_path / "c")
+    kb = O._to_dxf(b, "", tmp_path / "c")
+    assert ka != kb and ka.read_text() == "A" and kb.read_text() == "B"

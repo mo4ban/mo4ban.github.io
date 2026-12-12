@@ -3,6 +3,7 @@
 그림 조각은 drawing_tiles.py, 선·글자는 drawing_vector.py 가 이 결과(Opened)를 받아 만든다.
 """
 from __future__ import annotations
+import hashlib
 
 import shutil
 from collections import Counter
@@ -71,6 +72,12 @@ def _to_dxf(path: Path, sha: str, cache_dir: Path) -> Path:
     if path.suffix.lower() != ".dwg":
         return path
     cache_dir.mkdir(parents=True, exist_ok=True)
+    if not sha:  # 정보에 없으면 직접 계산 (도면마다 다른 변환본 — 두 작업이 한 파일을 덮어쓰지 않게)
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for blk in iter(lambda: f.read(1 << 20), b""):
+                h.update(blk)
+        sha = h.hexdigest()
     keep = cache_dir / f"{sha}.dxf"
     if sha and keep.is_file():
         return keep
