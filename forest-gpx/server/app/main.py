@@ -618,3 +618,8 @@ app.include_router(mobile.router)
 from . import wmap  # noqa: E402
 
 app.include_router(wmap.router)
+
+# ---- 폰 도면 (근로자 앱 도면 겹쳐 보기) ----
+from . import drawings  # noqa: E402
+
+app.include_router(drawings.router)

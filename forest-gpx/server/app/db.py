@@ -164,6 +164,26 @@ CREATE TABLE IF NOT EXISTS gps_batches (
   count INTEGER NOT NULL,
   received_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS drawings (       -- 폰 도면 (근로자 앱 도면 겹쳐 보기)
+  id INTEGER PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  name TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'tiles',      -- tiles(그림 조각) | vector(선·글자)
+  version INTEGER NOT NULL DEFAULT 0,      -- 0 = 아직 결과물 없음
+  layers TEXT NOT NULL DEFAULT '[]',       -- [{key,name,color,width,on}]
+  bounds TEXT NOT NULL DEFAULT '[]',       -- [서,남,동,북]
+  source TEXT NOT NULL DEFAULT '{}',       -- 사업 자료 원본 {fid, sha256}
+  file TEXT NOT NULL DEFAULT '',
+  size INTEGER NOT NULL DEFAULT 0,
+  created_by INTEGER REFERENCES users(id),
+  created_at REAL NOT NULL,
+  updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS drawing_access (  -- 폰 도면을 볼 수 있는 근로자 (배정도 돼 있어야 받음)
+  drawing_id INTEGER NOT NULL REFERENCES drawings(id),
+  worker_id INTEGER NOT NULL REFERENCES workers(id),
+  PRIMARY KEY(drawing_id, worker_id)
+);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
