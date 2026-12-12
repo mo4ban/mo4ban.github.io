@@ -7,7 +7,7 @@
   const GAP_MS = 5 * 60 * 1000;          // 5분 넘게 비면 선을 끊음 (서버 GPX 와 같은 기준)
   const LATE_MS = 45 * 60 * 1000;        // 기록 중인데 45분 넘게 못 받으면 '갱신 지연' (30분 묶음 + 여유)
   const COLORS = ['#E8B931', '#4FB3E8', '#F07B55', '#9B7BE0', '#4CC38A', '#E86FB0', '#C9D04A', '#5C8DF0'];
-  const TABS = [['workers', '근로자'], ['assign', '배정'], ['track', '동선 보기'], ['accounts', '계정']];
+  const TABS = [['workers', '근로자'], ['assign', '배정'], ['track', '동선 보기'], ['drawings', '도면'], ['accounts', '계정']];
   const ST = { conn: null, tab: 'track', workers: [], projects: [], day: '', pid: '', wid: '', only: null,
     sessions: [], pts: {}, map: null, layer: null, timer: null, q: '', apid: '', cad: false, ri: false, bnd: true, bcache: {}, bkey: null, bleg: '' };
   try {
@@ -62,7 +62,11 @@
     root().querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === k ? 'page' : 'false'));
     playStop(); PL.on = false; PL.lay = null;
     ST.map = null; ST.blayer = null; ST.bcache = {};
-    ({ workers: renderWorkers, assign: renderAssign, track: renderTrack, accounts: renderAccounts })[k]();
+    ({ workers: renderWorkers, assign: renderAssign, track: renderTrack, drawings: renderDrawings, accounts: renderAccounts })[k]();
+  }
+  // 도면: sitedraw.js (근로자 폰 지도에 겹쳐 보일 도면)
+  function renderDrawings() {
+    window.FXSiteDraw.render($('#stBody'), { call, esc, onErr, toast: (m) => fx().toast(m), projects: ST.projects, pid: ST.pid, fx });
   }
   async function reloadWorkers() { ST.workers = await call('/api/site/workers'); }
 

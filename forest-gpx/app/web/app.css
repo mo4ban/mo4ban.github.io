@@ -1208,3 +1208,42 @@ body.pl-open { overflow: hidden; }
   text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px rgba(0,0,0,.8); }
 /* 저장 안 한 그린 것 표시 */
 .fxd-t.dirty::after { content: ''; position: absolute; top: 7px; right: 12px; width: 7px; height: 7px; border-radius: 50%; background: #FFB224; box-shadow: 0 0 0 2px rgba(20,27,23,.9); }
+
+/* ---- 현장관리 › 도면 (sitedraw.js) ---- */
+.sd-dl { margin-top: 12px; }
+.sd-prog { display: block; height: 4px; background: var(--grid); border-radius: 2px; overflow: hidden; margin-top: 4px; }
+.sd-prog i { display: block; height: 100%; background: var(--pass, #2a7); }
+.sd-hd { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.sd-name { font: inherit; font-weight: 700; border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; background: none; color: var(--ink); width: 22em; max-width: 100%; }
+.sd-name:hover, .sd-name:focus { border-color: var(--rule); background: var(--sheet); }
+.sd-seglbl { font-size: 12px; color: var(--ink-2); margin-bottom: 4px; }
+.sd-seg { display: flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.sd-seg button { border: 0; background: var(--sheet); padding: 7px 14px; font: inherit; cursor: pointer; display: grid; text-align: left; color: var(--ink); }
+.sd-seg button + button { border-left: 1px solid var(--rule); }
+.sd-seg button small { font-size: 11px; color: var(--ink-2); }
+.sd-seg button[aria-pressed="true"] { background: var(--pass-bg); font-weight: 700; }
+.sd-grid { display: grid; grid-template-columns: 1fr 340px; gap: 14px; margin-top: 12px; }
+.sd-map { position: relative; height: 560px; border: 1px solid var(--rule); border-radius: var(--r-2); overflow: hidden; }
+.sd-badge { position: absolute; z-index: 500; left: 10px; top: 10px; background: rgba(255,255,255,.94); border-radius: 8px; padding: 8px 10px; font-size: 13px; box-shadow: 0 1px 4px rgba(0,0,0,.25); max-width: 70%; }
+.sd-badge select { font: inherit; margin-left: 4px; }
+.sd-panel { position: relative; border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--sheet); padding: 12px; max-height: 560px; overflow: auto; }
+.sd-sec + .sd-sec { margin-top: 14px; }
+.sd-sec h3 { font-size: 14px; margin: 0 0 6px; }
+.sd-sec h3 small { font-weight: 400; color: var(--ink-2); font-size: 12px; }
+.sd-row { display: flex; align-items: center; gap: 7px; padding: 4px 0; border-bottom: 1px solid var(--grid); }
+.sd-row.off { opacity: .5; }
+.sd-sw { width: 20px; height: 20px; border-radius: 4px; border: 1px solid rgba(0,0,0,.35); cursor: pointer; flex: none; padding: 0; }
+.sd-ln { flex: 1; min-width: 0; font: inherit; border: 1px solid transparent; background: none; padding: 2px 4px; border-radius: 4px; color: var(--ink); }
+.sd-ln:focus, .sd-ln:hover { border-color: var(--rule); }
+.sd-n { margin-left: auto; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.sd-warn { margin: 10px 0; padding: 8px 10px; background: #fff6d6; border-radius: 6px; font-size: 13px; }
+.sd-acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+.sd-pop { position: absolute; left: 12px; right: 12px; z-index: 20; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 10px; box-shadow: 0 6px 18px rgba(0,0,0,.18); font-size: 13px; }
+.sd-sws { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 8px 0; }
+.sd-sws button { height: 26px; border-radius: 5px; border: 1px solid rgba(0,0,0,.3); cursor: pointer; }
+.sd-sws button[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 1px; }
+.sd-w button { font: inherit; font-size: 12px; border: 1px solid var(--rule); background: var(--sheet); border-radius: 5px; padding: 3px 8px; cursor: pointer; margin-left: 4px; }
+.sd-w button[aria-pressed="true"] { background: var(--pass-bg); font-weight: 700; }
+.sd-orig { margin-top: 8px; font: inherit; font-size: 12px; border: 0; background: none; color: var(--ink-2); text-decoration: underline; cursor: pointer; padding: 0; }
+.sd-tx span { white-space: nowrap; font-size: 11px; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+@media (max-width: 1100px) { .sd-grid { grid-template-columns: 1fr; } .sd-map { height: 420px; } }

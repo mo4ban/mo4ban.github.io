@@ -127,8 +127,8 @@ def progress(run_id: str) -> dict:
 
 
 def publish(job: str | None, req: dict) -> str:
-    if not req.get("epsg"):
-        raise ValueError("좌표계를 먼저 고르세요")
+    if not req.get("epsg") and (job or not req.get("drawing_id")):
+        raise ValueError("좌표계를 먼저 고르세요")  # 이미 올린 도면을 고칠 때는 원본 정보의 좌표계를 씀
     if req.get("mode") not in ("tiles", "vector"):
         raise ValueError("보내는 방식은 그림 조각·선·글자 중 하나")
     styles = [LayerStyle(**s) for s in req.get("styles") or []]
@@ -152,7 +152,7 @@ def _run(run_id: str, job: str | None, req: dict, styles: list[LayerStyle]) -> N
         r.update(pct=int(pct), msg=msg)
 
     try:
-        pid, did, mode, epsg = req["pid"], req.get("drawing_id"), req["mode"], int(req["epsg"])
+        pid, did, mode, epsg = req["pid"], req.get("drawing_id"), req["mode"], int(req.get("epsg") or 0)
         j = JOBS.get(job) if job else None
         op = j["op"] if j else None
         cur = None
@@ -173,10 +173,13 @@ def _run(run_id: str, job: str | None, req: dict, styles: list[LayerStyle]) -> N
                 fid = int((cur.get("source") or {}).get("fid") or 0)
                 op, _fonts, _info = _open(pid, fid)
                 layers = _layers_out(op, styles)
+                epsg = epsg or op.epsg or 0
+            if not epsg:
+                raise ValueError("좌표계를 알 수 없습니다. 원본 열어 미리보기에서 좌표계를 고르세요")
             step(5, "그리는 중")
             content = _make(op, epsg, mode, styles, lambda p: step(5 + p * 85, "그리는 중"))
         from .drawing_overlay import bounds_wgs84
-        bounds = list(bounds_wgs84(op, epsg, [s.key for s in styles if s.on], 100)) if op else (cur or {}).get("bounds", [])
+        bounds = list(bounds_wgs84(op, epsg, [s.key for s in styles if s.on], 100)) if op and epsg else (cur or {}).get("bounds", [])
         if did:
             fs.drawing_patch(did, {"name": req["name"], "layers": layers})
         else:
