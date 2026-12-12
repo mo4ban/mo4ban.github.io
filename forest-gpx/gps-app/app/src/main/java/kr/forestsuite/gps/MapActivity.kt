@@ -13,6 +13,9 @@ import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import androidx.appcompat.app.AlertDialog
 import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
@@ -51,6 +54,7 @@ import kotlin.concurrent.thread
  *  - 지번: NAS 서버가 브이월드 지적도를 받아 줌 (15~19단계), 필지 바탕색은 여기서 지움
  *  - 리 경계: NAS 서버가 브이월드 리 경계를 받아 줌 (12단계부터)
  *  - 작업구역: 관리자가 이 사람에게 고른 경계 트랙만 (안 골랐으면 사업 경계 전체)
+ *  - 도면: 사무실이 이 사람에게 허용한 도면만 (그림 조각 또는 선·글자, DrawLayers.kt)
  */
 class MapActivity : AppCompatActivity() {
     private lateinit var prefs: Prefs
@@ -67,6 +71,9 @@ class MapActivity : AppCompatActivity() {
     private var riSeq = 0
     private var riErr = ""
     private var showZones = true
+    private var draws: List<DrawInfo> = emptyList()
+    private val drawShapes = mutableMapOf<Int, List<Overlay>>()   // 켜진 도면의 그림 조각·선
+    private val drawTexts = mutableMapOf<Int, List<Overlay>>()    // 선·글자 도면의 글자 (덜 확대되면 숨김)
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -101,15 +108,21 @@ class MapActivity : AppCompatActivity() {
         chip(R.id.mCad, { prefs.mapCad }) { prefs.mapCad = it; setCad() }
         chip(R.id.mRi, { prefs.mapRi }) { prefs.mapRi = it; loadRi() }
         chip(R.id.mZone, { showZones }) { showZones = it; zoneOverlays.forEach { o -> o.isEnabled = it }; map.invalidate() }
+        findViewById<TextView>(R.id.mDraw).apply {
+            setOnClickListener { if (draws.size == 1) toggleDraw(draws[0].id) else drawDialog() }
+            setOnLongClickListener { drawDialog(); true }
+        }
 
         map.addMapListener(DelayedMapListener(object : MapListener {
             override fun onScroll(e: ScrollEvent?): Boolean { loadRi(); note(); return false }
-            override fun onZoom(e: ZoomEvent?): Boolean { loadRi(); note(); return false }
+            override fun onZoom(e: ZoomEvent?): Boolean { loadRi(); drawTextsShow(); note(); return false }
         }, 500))
 
         title()
         prefs.zonesCache(pid).takeIf { it.isNotEmpty() }?.let { runCatching { showZonesJson(JSONObject(it), fit = true) } }
         loadZones()
+        prefs.drawingsCache(pid).takeIf { it.isNotEmpty() }?.let { runCatching { showDrawings(parseDrawings(JSONObject(it)), fresh = false) } }
+        loadDrawings()
     }
 
     override fun onResume() {
@@ -247,8 +260,171 @@ class MapActivity : AppCompatActivity() {
         if (fit && all.isNotEmpty()) map.post { map.zoomToBoundingBox(BoundingBox.fromGeoPoints(all).increaseByScale(1.2f), false) }
         setCad()
         loadRi()
+        applyDraws()
         note()
         map.invalidate()
+    }
+
+    // ── 도면 (사무실이 허용한 것만, DrawLayers.kt) ──
+    private fun loadDrawings() {
+        if (pid.isEmpty() || !prefs.enrolled) return
+        thread {
+            try {
+                val r = Api.drawings(prefs.server, prefs.token, pid)
+                prefs.setDrawingsCache(pid, r.toString())
+                val list = parseDrawings(r)
+                runOnUiThread { if (!isDestroyed) showDrawings(list, fresh = true) }
+            } catch (e: ApiError) {
+                // 404 = 서버가 아직 도면 기능 전(0.5.0 아래) → 칩 숨김. 그 밖에는 조용히 (지도는 그대로)
+                if (e.code == 404) runOnUiThread { if (!isDestroyed) showDrawings(emptyList(), fresh = true) }
+            } catch (e: IOException) { /* 통신 안 됨: 저장해 둔 목록 그대로 */ }
+        }
+    }
+
+    private fun showDrawings(list: List<DrawInfo>, fresh: Boolean) {
+        val gone = draws.filter { o -> list.none { it.id == o.id && it.version == o.version } }
+        gone.forEach { removeDraw(it.id) }
+        if (fresh) {
+            // 허용이 풀렸거나 지워진 도면: 켜짐에서 빼고 받아 둔 그림·파일도 지움
+            val ids = list.map { it.id }.toSet()
+            val lost = draws.filter { it.id !in ids }
+            if (lost.isNotEmpty()) {
+                prefs.drawOn = prefs.drawOn - lost.map { it.id }.toSet()
+                lost.forEach { forgetDraw(it) }
+            }
+            gone.filter { it.id in ids }.forEach { forgetDraw(it) }  // 판이 바뀐 것: 옛 판 그림 지움
+        }
+        draws = list
+        applyDraws()
+    }
+
+    private fun applyDraws() {
+        for (d in draws) {
+            val on = d.id in prefs.drawOn
+            if (on && d.id !in drawShapes) addDraw(d) else if (!on && d.id in drawShapes) removeDraw(d.id)
+        }
+        paintDrawChip()
+    }
+
+    private fun paintDrawChip() {
+        val v = findViewById<TextView>(R.id.mDraw)
+        v.visibility = if (draws.isEmpty()) View.GONE else View.VISIBLE
+        val n = draws.count { it.id in prefs.drawOn }
+        v.text = if (draws.size > 1) "도면 $n/${draws.size}" else "도면"
+        v.setBackgroundResource(if (n > 0) R.drawable.chip_on else R.drawable.chip_off)
+        v.setTextColor(if (n > 0) Color.WHITE else ContextCompat.getColor(this, R.color.ink))
+    }
+
+    private fun toggleDraw(id: Int) {
+        prefs.drawOn = if (id in prefs.drawOn) prefs.drawOn - id else prefs.drawOn + id
+        applyDraws()
+        map.invalidate()
+    }
+
+    /** 도면 위치: 작업구역 아래, 지번·리 경계 위 */
+    private fun drawIndex(): Int {
+        val z = zoneOverlays.firstOrNull()?.let { map.overlays.indexOf(it) } ?: -1
+        return if (z >= 0) z else map.overlays.indexOf(myLoc).coerceAtLeast(0)
+    }
+
+    private fun addDraw(d: DrawInfo) {
+        if (d.mode == "tiles") {
+            if (mapKey.isEmpty()) return  // 작업구역을 받아야 열쇠가 생김 (받으면 다시 부름)
+            val ov = TilesOverlay(MapTileProviderBasic(applicationContext, DrawSource(prefs.server, mapKey, d)), this).apply {
+                loadingBackgroundColor = Color.TRANSPARENT
+                loadingLineColor = Color.TRANSPARENT
+            }
+            drawShapes[d.id] = listOf(ov)
+            map.overlays.add(drawIndex(), ov)
+            map.invalidate()
+            return
+        }
+        drawShapes[d.id] = emptyList()  // 받는 중 (두 번 받지 않게)
+        val f = vectorFile(d)
+        if (f.isFile) runCatching { JSONObject(f.readText()) }.getOrNull()?.let { putVector(d, it); return }
+        thread {
+            try {
+                val fc = Api.drawingVector(prefs.server, prefs.token, d.id)
+                f.parentFile?.mkdirs()
+                f.writeText(fc.toString())
+                runOnUiThread { if (!isDestroyed && d.id in prefs.drawOn && drawShapes[d.id]?.isEmpty() == true) putVector(d, fc) }
+            } catch (e: ApiError) {
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    drawShapes.remove(d.id)
+                    if (e.code == 403 || e.code == 404) { prefs.drawOn = prefs.drawOn - d.id; paintDrawChip() }
+                    toast("도면: ${e.message}")
+                }
+            } catch (e: IOException) {
+                runOnUiThread { if (!isDestroyed) { drawShapes.remove(d.id); toast("통신이 안 돼 도면을 받지 못했습니다") } }
+            }
+        }
+    }
+
+    private fun putVector(d: DrawInfo, fc: JSONObject) {
+        val (shapes, texts) = vectorOverlays(map, fc, resources.displayMetrics.density) { at, t, col -> label(at, t, col, plain = true) }
+        drawShapes[d.id] = shapes
+        drawTexts[d.id] = texts
+        val at = drawIndex()
+        map.overlays.addAll(at, shapes + texts)
+        drawTextsShow()
+        map.invalidate()
+    }
+
+    private fun drawTextsShow() {
+        val on = map.zoomLevelDouble >= DRAW_TEXT_MIN
+        drawTexts.values.forEach { l -> l.forEach { it.isEnabled = on } }
+    }
+
+    private fun removeDraw(id: Int) {
+        (drawShapes.remove(id).orEmpty() + drawTexts.remove(id).orEmpty()).forEach {
+            map.overlays.remove(it)
+            if (it is TilesOverlay) it.onDetach(map)
+        }
+        map.invalidate()
+    }
+
+    private fun vectorFile(d: DrawInfo) = File(File(filesDir, "draw"), "${d.id}_v${d.version}.json")
+
+    /** 그 도면의 받아 둔 그림 조각·선·글자 파일을 지움 */
+    private fun forgetDraw(d: DrawInfo) {
+        File(filesDir, "draw").listFiles { f -> f.name.startsWith("${d.id}_v") }?.forEach { it.delete() }
+        runCatching { org.osmdroid.tileprovider.modules.SqlTileWriter().apply { purgeCache("Draw${d.id}v${d.version}"); onDetach() } }
+    }
+
+    /** 도면 목록 + 범례. 켜고 끄기 */
+    private fun drawDialog() {
+        if (draws.isEmpty()) return
+        val d = resources.displayMetrics.density
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding((20 * d).toInt(), (8 * d).toInt(), (20 * d).toInt(), 0) }
+        for (dr in draws) {
+            box.addView(CheckBox(this).apply {
+                text = dr.name + if (dr.mode == "vector") "  (선·글자)" else ""
+                textSize = 16f
+                isChecked = dr.id in prefs.drawOn
+                setOnCheckedChangeListener { _, c ->
+                    prefs.drawOn = if (c) prefs.drawOn + dr.id else prefs.drawOn - dr.id
+                    applyDraws()
+                }
+            })
+            for (l in dr.legend) {
+                box.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding((36 * d).toInt(), (2 * d).toInt(), 0, (2 * d).toInt())
+                    addView(View(context).apply {
+                        setBackgroundColor(l.color)
+                        layoutParams = LinearLayout.LayoutParams((22 * d).toInt(), (l.widthPx * 1.5f * d).toInt().coerceAtLeast(2))
+                    })
+                    addView(TextView(context).apply {
+                        text = l.name; textSize = 14f; setPadding((10 * d).toInt(), 0, 0, 0)
+                        setTextColor(ContextCompat.getColor(context, R.color.ink))
+                    })
+                })
+            }
+        }
+        AlertDialog.Builder(this).setTitle("도면").setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setPositiveButton("닫기", null).show()
     }
 
     // 지도 위 글자. plain = 바탕 없이 하얀 글자 + 검은 테두리 (리 이름, PC 와 같게) / 아니면 둥근 바탕 (구역 메모)
@@ -346,6 +522,7 @@ class MapActivity : AppCompatActivity() {
     companion object {
         const val CAD_MIN = 15.0
         const val RI_MIN = 12.0
+        const val DRAW_TEXT_MIN = 16.0
     }
 }
 

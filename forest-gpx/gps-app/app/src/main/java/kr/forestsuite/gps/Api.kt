@@ -58,5 +58,13 @@ object Api {
     fun ri(base: String, token: String, w: Double, s: Double, e: Double, n: Double): JSONObject =
         call(base, "GET", "/api/w/ri?bbox=%.4f,%.4f,%.4f,%.4f".format(java.util.Locale.US, w, s, e, n), token, null)
 
+    /** 도면 겹쳐 보기: 이 사업에서 내가 볼 수 있는 도면 */
+    fun drawings(base: String, token: String, projectId: String): JSONObject =
+        call(base, "GET", "/api/w/drawings?project_id=" + java.net.URLEncoder.encode(projectId, "UTF-8"), token, null)
+
+    /** 선·글자 도면 (GeoJSON + legend + styles) */
+    fun drawingVector(base: String, token: String, id: Int): JSONObject =
+        call(base, "GET", "/api/w/drawings/$id/vector", token, null)
+
     fun batch(base: String, token: String, body: JSONObject): JSONObject = call(base, "POST", "/api/w/batch", token, body, gzip = true)
 }

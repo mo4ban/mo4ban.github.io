@@ -22,6 +22,8 @@
             <TextView android:id="@+id/mCad" style="@style/Chip" android:text="지번"/>
             <TextView android:id="@+id/mRi" style="@style/Chip" android:layout_marginStart="8dp" android:text="리 경계"/>
             <TextView android:id="@+id/mZone" style="@style/Chip" android:layout_marginStart="8dp" android:text="작업구역"/>
+            <TextView android:id="@+id/mDraw" style="@style/Chip" android:layout_marginStart="8dp" android:text="도면"
+                android:visibility="gone"/>
         </LinearLayout>
     </LinearLayout>
 

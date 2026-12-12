@@ -42,6 +42,13 @@ class Prefs(ctx: Context) {
     fun zonesCache(pid: String): String = p.getString("zones_$pid", "") ?: ""
     fun setZonesCache(pid: String, json: String) = p.edit().putString("zones_$pid", json).apply()
 
+    /** 도면 겹쳐 보기: 켜 둔 도면 id (사업 상관없이) · 사업별 마지막으로 받은 도면 목록 */
+    var drawOn: Set<Int>
+        get() = (p.getStringSet("draw_on", emptySet()) ?: emptySet()).mapNotNull { it.toIntOrNull() }.toSet()
+        set(v) = p.edit().putStringSet("draw_on", v.map { it.toString() }.toSet()).apply()
+    fun drawingsCache(pid: String): String = p.getString("draws_$pid", "") ?: ""
+    fun setDrawingsCache(pid: String, json: String) = p.edit().putString("draws_$pid", json).apply()
+
     val enrolled get() = token.isNotEmpty() && !revoked
 
     companion object {

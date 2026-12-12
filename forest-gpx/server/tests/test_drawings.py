@@ -114,6 +114,8 @@ def test_vector_served(env):
     c.put(f"/api/drawings/{did}/workers", headers=h, json={"worker_ids": [wid]})
     got = c.get(f"/api/w/drawings/{did}/vector", headers=wh).json()
     assert got["type"] == "FeatureCollection" and got["legend"][0]["name"] == "사업 경계"
+    k = LAYERS[0]["key"]
+    assert got["styles"][k] == {"color": LAYERS[0]["color"], "width": LAYERS[0]["width"]}  # 폰이 레이어별로 칠함
 
 
 def test_rename_keeps_version(env):

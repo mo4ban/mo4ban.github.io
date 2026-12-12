@@ -273,5 +273,7 @@ def worker_vector(did: int, w=Depends(worker_device), d: Database = Depends(get_
     except (OSError, ValueError):
         raise HTTPException(404, "도면 파일이 없습니다")
     fc["legend"] = _legend(r)
+    fc["styles"] = {ly["key"]: {"color": ly.get("color", ""), "width": ly.get("width", "normal")}
+                    for ly in json.loads(r["layers"] or "[]") if ly.get("on", True)}  # 폰이 레이어별로 칠함
     fc["version"] = r["version"]
     return fc
