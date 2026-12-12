@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>도면 겹쳐 보기 — 시안</title>
+<style>
+  :root{--paper:#EEF1EC;--sheet:#F7F9F5;--ink:#1F2A24;--ink2:#5B6A61;--rule:#C9D0C8;--grid:#DCE2DA;--pine:#2E5A45;--pass-bg:#DDE8DF;--caution:#8A5E0E;--caution-bg:#F3EAD3;}
+  *{box-sizing:border-box} body{margin:0;font-family:"IBM Plex Sans KR","Malgun Gothic",system-ui,sans-serif;color:var(--ink);background:#E4E8E2}
+  .frame{width:1440px;height:900px;background:var(--paper);display:flex;flex-direction:column}
+  .top{height:64px;background:var(--sheet);border-bottom:1px solid var(--rule);display:flex;align-items:center;padding:0 20px;gap:28px;font-size:15px}
+  .top b{font-size:17px} .top .on{background:#E2E8E0;padding:8px 12px;border-radius:6px;border-bottom:2px solid var(--pine)} .top .sp{flex:1}
+  .body{flex:1;display:flex;min-height:0}
+  .side{width:180px;background:var(--sheet);border-right:1px solid var(--rule);padding:22px 10px;font-size:15px}
+  .side div{padding:12px 12px;border-radius:6px;color:var(--ink2)} .side .on{background:#DDE6DE;color:var(--ink);font-weight:600}
+  .side .new{position:relative} .side .new::after{content:"새";font-size:11px;background:var(--pine);color:#fff;border-radius:8px;padding:1px 6px;margin-left:6px}
+  .col1{width:340px;padding:16px 0 16px 20px} .box{background:var(--sheet);border:1px solid var(--rule);border-radius:6px}
+  .bh{display:flex;justify-content:space-between;padding:14px;border-bottom:1px solid var(--rule);font-weight:600;font-size:15px}
+  .bh a{color:#2D5C8A;font-weight:400}
+  .it{padding:12px 14px;border-bottom:1px solid var(--grid);font-size:14px} .it.on{background:#DDE6DE} .it small{display:block;color:var(--ink2);margin-top:3px;font-size:12.5px}
+  .main{flex:1;padding:16px 20px;display:flex;flex-direction:column;gap:12px;min-width:0}
+  h2{margin:0;font-size:20px} .hd{display:flex;justify-content:space-between;align-items:flex-start;gap:16px} .seg{display:flex;border:1px solid var(--pine);border-radius:8px;overflow:hidden;flex-shrink:0} .seg span{padding:8px 14px;font-size:13.5px;color:var(--pine);line-height:1.3} .seg span small{display:block;font-size:11.5px;color:var(--ink2)} .seg span.on{background:var(--pine);color:#fff} .seg span.on small{color:#D6E3DA} .seglbl{font-size:12px;color:var(--ink2);margin-bottom:4px;text-align:right} .facts{color:var(--ink2);font-size:13px;margin:2px 0 0}
+  .grid{display:grid;grid-template-columns:1fr 360px;gap:14px;flex:1;min-height:0}
+  .map{position:relative;border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:
+     radial-gradient(circle at 30% 40%,#4d5e3c 0,#33452c 30%,transparent 60%),radial-gradient(circle at 75% 65%,#56653f 0,#3a4a30 35%,transparent 70%),
+     repeating-linear-gradient(35deg,#2f3f29 0 7px,#34462c 7px 14px)}
+  .map svg{position:absolute;inset:0;width:100%;height:100%}
+  .badge{position:absolute;left:12px;top:12px;background:rgba(247,249,245,.95);border-radius:6px;padding:8px 10px;font-size:13px;line-height:1.5}
+  .badge b{color:var(--pine)}
+  .tools{position:absolute;right:12px;bottom:12px;display:flex;gap:6px}
+  .tools span{background:rgba(247,249,245,.95);border-radius:6px;padding:6px 10px;font-size:12.5px}
+  .panel{position:relative;display:flex;flex-direction:column;gap:12px;min-height:0;overflow:hidden}
+  .sec{background:var(--sheet);border:1px solid var(--rule);border-radius:6px;padding:12px 14px}
+  .sec h3{margin:0 0 8px;font-size:14px;display:flex;justify-content:space-between} .sec h3 small{font-weight:400;color:var(--ink2)}
+  .row{display:flex;align-items:center;gap:8px;font-size:13.5px;padding:4px 0}
+  .row i{width:18px;height:18px;border-radius:4px;display:inline-block;border:2px solid #fff;box-shadow:0 0 0 1px #9AA59E;cursor:pointer} .row .nm{border-bottom:1px dashed transparent} .row .ed{border:1px solid var(--pine);border-radius:4px;padding:2px 6px;background:#fff;min-width:150px} .pop{position:absolute;right:30px;top:96px;background:#fff;border:1px solid var(--rule);border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.18);padding:10px;width:228px;z-index:5;font-size:12.5px} .pop .sws{display:grid;grid-template-columns:repeat(6,28px);gap:8px;margin:6px 0 8px} .pop .sws b{width:28px;height:28px;border-radius:6px;display:block} .pop .sws b.on{outline:2px solid var(--ink);outline-offset:2px} .pop .w{display:flex;gap:6px;align-items:center} .pop .w span{border:1px solid var(--rule);border-radius:4px;padding:2px 8px} .pop .w span.on{background:var(--pass-bg);border-color:var(--pine)} .lg{display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 0 2px;font-size:13px;color:var(--ink2)} .lg span{display:flex;align-items:center;gap:5px} .lg i{width:14px;height:4px;border-radius:2px;display:inline-block} .row .n{margin-left:auto;color:var(--ink2);font-size:12px}
+  .row input{margin:0;accent-color:var(--pine);width:15px;height:15px} .row.off{color:#9AA59E}
+  .warn{background:var(--caution-bg);color:var(--caution);border-radius:6px;padding:8px 10px;font-size:12.5px;line-height:1.5}
+  .acts{display:flex;gap:8px;justify-content:flex-end}
+  .btn{border:1px solid var(--pine);border-radius:6px;padding:10px 16px;font-size:14px;background:var(--sheet);color:var(--pine)} .btn.pri{background:var(--pine);color:#fff}
+  .prog{height:6px;background:var(--grid);border-radius:3px;overflow:hidden;margin-top:6px} .prog i{display:block;height:100%;width:62%;background:var(--pine)}
+  .cap{font-size:14px;color:var(--ink2);margin:10px 4px 0}
+  /* 폰 */
+  .phones{display:flex;gap:36px;padding:24px;background:#E4E8E2;width:1440px}
+  .ph{width:390px;height:780px;border-radius:28px;overflow:hidden;background:#222;position:relative;box-shadow:0 2px 10px rgba(0,0,0,.15)}
+  .ph .bar{position:absolute;left:0;right:0;top:0;background:rgba(238,241,236,.96);padding:14px 14px 12px;z-index:2}
+  .ph .t{font-weight:700;font-size:16px;display:flex;gap:12px;align-items:center}
+  .chips{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap} .chip{background:var(--pine);color:#fff;border-radius:18px;padding:8px 14px;font-size:14px}
+  .chip.off{background:#fff;color:var(--ink);border:1px solid var(--rule)}
+  .ph .map{position:absolute;inset:0;border:0;border-radius:0}
+  .loc{position:absolute;right:18px;bottom:24px;width:58px;height:58px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:24px;color:var(--pine);z-index:2}
+  .sheet{position:absolute;left:0;right:0;bottom:0;background:var(--sheet);border-radius:18px 18px 0 0;padding:10px 18px 22px;z-index:3;box-shadow:0 -2px 12px rgba(0,0,0,.25)}
+  .sheet .grab{width:40px;height:4px;background:var(--rule);border-radius:2px;margin:0 auto 12px}
+  .sheet h4{margin:0 0 6px;font-size:16px} .sw{display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--grid);font-size:15px}
+  .sw small{display:block;color:var(--ink2);font-size:12.5px;margin-top:2px}
+  .tg{width:46px;height:26px;border-radius:13px;background:var(--pine);position:relative} .tg::after{content:"";position:absolute;right:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff}
+  .tg.off{background:#C5CCC6} .tg.off::after{right:auto;left:3px}
+  .pcap{font-size:14px;color:#3d4a42;width:390px;margin-top:10px;line-height:1.5}
+</style></head><body>
+
+<!-- ① 사무실 프로그램: 현장관리 > 도면 -->
+<div class="frame" id="pc">
+  <div class="top"><b>🌲 산림사업 통합</b><span>사업</span><span>사업분석</span><span>경계추출</span><span>준공사진</span><span>입찰정보</span><span>필지정보통합조회</span><span class="on">현장관리</span><span class="sp"></span><span>설정</span></div>
+  <div class="body">
+    <div class="side"><div>근로자</div><div>배정</div><div>동선 보기</div><div class="on new">도면</div><div>계정</div></div>
+    <div class="col1">
+      <div class="box">
+        <div class="bh">사업 2개</div>
+        <div class="it">2026 조림 (동송 2지구)<small>도면 없음</small></div>
+        <div class="it on">2026 숲가꾸기 (갈말 1지구)<small>도면 2개</small></div>
+      </div>
+      <div class="box" style="margin-top:12px">
+        <div class="bh">도면 2개 <a>+ 도면 올리기</a></div>
+        <div class="it on">03.작업지시도 (갈말 1지구)<small>그림 조각 · 레이어 6개 보냄 · 허용 3명 · 폰에 보임</small></div>
+        <div class="it">표준지 배치도<small>선·글자 · 바꾸는 중 62%<span class="prog" style="display:block"><i></i></span></small></div>
+      </div>
+    </div>
+    <div class="main">
+      <div class="hd"><div><h2>03.작업지시도 (갈말 1지구)</h2><p class="facts">허용한 근로자의 폰 지도에 '도면' 버튼이 생기고, 켜면 위성 위에 이 도면이 겹쳐 보입니다.</p></div><div><div class="seglbl">폰에 보내는 방식</div><div class="seg"><span class="on">그림 조각<small>굴림체·해치 그대로</small></span><span>선·글자<small>확대해도 또렷·가벼움</small></span></div></div></div>
+      <div class="grid">
+        <div class="map">
+          <svg viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice">
+            <g fill="none" stroke-linejoin="round">
+              <path d="M180 160 L420 120 L560 210 L600 380 L470 470 L250 440 L150 300 Z" stroke="#FF3B30" stroke-width="3"/>
+              <path d="M250 200 L400 185 L470 260 L430 340 L300 350 Z" stroke="#FFD60A" stroke-width="2" fill="rgba(255,214,10,.13)"/>
+              <path d="M300 350 L430 340 L520 400 L470 470 L330 455 Z" stroke="#30D158" stroke-width="2" fill="rgba(48,209,88,.12)"/>
+              <g stroke="#FFD60A" stroke-width=".8" opacity=".55"><path d="M260 210 l40 -14 M270 230 l60 -20 M280 250 l80 -27 M290 270 l100 -33 M300 290 l120 -40 M310 310 l120 -40 M320 330 l90 -30"/></g>
+              <path d="M120 520 C260 470 420 500 700 430" stroke="#64D2FF" stroke-width="2" stroke-dasharray="8 6"/>
+            </g>
+            <g font-family="Gulim,굴림,sans-serif" font-size="15" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke">
+              <text x="320" y="270">1구역 4.2ha</text><text x="380" y="415">2구역 3.1ha</text>
+              <text x="560" y="160">산 12-3</text><text x="610" y="455" font-size="13">임도</text>
+            </g>
+          </svg>
+          <div class="badge">좌표계 <b>중부원점 (EPSG:5186)</b> 자동 판정 · <a style="color:#2D5C8A">바꾸기</a><br>위성 위치에 맞는지 확인하세요</div>
+          <div class="tools"><span>위성 (구글 XYZ)</span><span>＋</span><span>－</span></div>
+        </div>
+        <div class="panel">
+          <div class="sec"><h3>폰에 보낼 레이어 <small>색 네모 = 색 바꾸기 · 이름 누르면 고치기</small></h3>
+            <div class="row"><input type="checkbox" checked><i style="background:#FF3B30"></i>사업대상지 경계<span class="n">12</span></div>
+            <div class="row"><input type="checkbox" checked><i style="background:#FFD60A;box-shadow:0 0 0 2px #2E5A45"></i><span class="ed">1구역 (솎아베기)</span><span class="n">48</span></div>
+            <div class="row"><input type="checkbox" checked><i style="background:#30D158"></i>2구역 해치<span class="n">31</span></div>
+            <div class="row"><input type="checkbox" checked><i style="background:#FFFFFF;border:1px solid #999"></i>글자 (구역명·지번)<span class="n">86</span></div>
+            <div class="row"><input type="checkbox" checked><i style="background:#64D2FF"></i>임도·계류<span class="n">9</span></div>
+            <div class="row"><input type="checkbox" checked><i style="background:#BF5AF2"></i>표준지<span class="n">6</span></div>
+            <div class="row off"><input type="checkbox"><i style="background:#9AA59E"></i>표제란·범례<span class="n">140</span></div>
+            <div class="row off"><input type="checkbox"><i style="background:#9AA59E"></i>지적선 (도면 안)<span class="n">2,310</span></div>
+          </div>
+          <div class="pop"><b>1구역 (솎아베기)</b> 색<div class="sws"><b style="background:#FFD60A" class="on"></b><b style="background:#FF3B30"></b><b style="background:#0A84FF"></b><b style="background:#30D158"></b><b style="background:#C6FF00"></b><b style="background:#FF9F0A"></b><b style="background:#BF5AF2"></b><b style="background:#FF2D95"></b><b style="background:#64D2FF"></b><b style="background:#FFFFFF;border:1px solid #ccc"></b><b style="background:#111"></b><b style="background:#8E8E93"></b></div><div class="w">선 굵기 <span>가늘게</span><span class="on">보통</span><span>굵게</span></div><p style="margin:8px 0 0;color:#5B6A61">원래 도면 색으로 되돌리기</p></div><div class="warn">글꼴 3개를 굴림체로 바꿔 그렸습니다: whgtxt.shx, hgothic.shx, 한컴 바탕 (이 PC에 없음)</div>
+          <div class="sec"><h3>볼 수 있는 근로자 <small>이 사업 배정 4명</small></h3>
+            <div class="row"><input type="checkbox" checked>김산림 <span class="n">010-1234-5678</span></div>
+            <div class="row"><input type="checkbox" checked>이현장 <span class="n">010-2222-3333</span></div>
+            <div class="row"><input type="checkbox" checked>박숲 <span class="n">010-3333-4444</span></div>
+            <div class="row"><input type="checkbox">최나무 <span class="n">010-5555-6666</span></div>
+          </div>
+          <div class="acts"><button class="btn">도면 지우기</button><button class="btn pri">저장 (폰에 반영)</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<p class="cap">① 사무실 프로그램 › 현장관리 › <b>도면</b> (새 메뉴): 사업 고르기 → '+ 도면 올리기'로 DWG 넣기 → 좌표계 자동 판정·미리보기 → 보낼 레이어 체크·<b>이름·색 바꾸기</b> → <b>보내는 방식(그림 조각 / 선·글자) 고르기</b> → 볼 근로자 체크 → 저장 (색을 바꾸면 바탕 그림을 다시 그림). 바탕 그림은 PC가 굴림체로 그려 서버에 올림.</p>
+
+<!-- ② 근로자 폰 -->
+<div class="phones" id="phone">
+  <div>
+    <div class="ph">
+      <div class="map"><svg viewBox="0 0 390 780" preserveAspectRatio="xMidYMid slice">
+        <g fill="none" stroke-linejoin="round">
+          <path d="M40 250 L230 210 L340 290 L360 450 L260 540 L90 510 L20 380 Z" stroke="#FF3B30" stroke-width="3"/>
+          <path d="M90 280 L210 265 L265 335 L235 405 L130 415 Z" stroke="#FFD60A" stroke-width="2" fill="rgba(255,214,10,.13)"/>
+          <path d="M130 415 L235 405 L305 455 L265 530 L150 515 Z" stroke="#30D158" stroke-width="2" fill="rgba(48,209,88,.12)"/>
+          <path d="M0 640 C120 590 250 610 390 560" stroke="#64D2FF" stroke-width="2" stroke-dasharray="8 6"/>
+        </g>
+        <g font-family="Gulim,굴림,sans-serif" font-size="13" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke">
+          <text x="130" y="345">1구역 4.2ha</text><text x="170" y="475">2구역 3.1ha</text><text x="250" y="240">산 12-3</text>
+        </g>
+        <circle cx="190" cy="360" r="22" fill="rgba(66,133,244,.25)"/><circle cx="190" cy="360" r="8" fill="#4285F4" stroke="#fff" stroke-width="3"/>
+      </svg></div>
+      <div class="bar"><div class="t">←<span>2026 숲가꾸기 (갈말 1지구)</span></div>
+        <div class="chips"><span class="chip off">지번</span><span class="chip off">리 경계</span><span class="chip">작업구역</span><span class="chip">도면</span></div></div>
+      <div class="loc">◎</div>
+    </div>
+    <p class="pcap">② 폰 지도: 허용된 사람에게만 <b>도면</b> 버튼이 생김. 켜면 위성 위에 도면이 겹쳐 보임 (글자는 굴림체 그대로). 한 번 본 곳은 폰에 보관돼 신호 약한 곳에서도 보임.</p>
+  </div>
+  <div>
+    <div class="ph">
+      <div class="map"><svg viewBox="0 0 390 780" preserveAspectRatio="xMidYMid slice">
+        <g fill="none"><path d="M40 250 L230 210 L340 290 L360 450 L260 540 L90 510 L20 380 Z" stroke="#FF3B30" stroke-width="3"/>
+          <path d="M90 280 L210 265 L265 335 L235 405 L130 415 Z" stroke="#FFD60A" stroke-width="2" fill="rgba(255,214,10,.13)"/></g></svg></div>
+      <div class="bar"><div class="t">←<span>2026 숲가꾸기 (갈말 1지구)</span></div>
+        <div class="chips"><span class="chip off">지번</span><span class="chip off">리 경계</span><span class="chip">작업구역</span><span class="chip">도면 1/2</span></div></div>
+      <div class="sheet"><div class="grab"></div><h4>도면</h4>
+        <div class="sw"><div>03.작업지시도 (갈말 1지구)<small>2026-12-12 올림</small></div><span class="tg"></span></div>
+        <div class="sw"><div>표준지 배치도<small>2026-12-12 올림</small></div><span class="tg off"></span></div>
+        <div class="lg"><span><i style="background:#FF3B30"></i>사업대상지 경계</span><span><i style="background:#FFD60A"></i>1구역 (솎아베기)</span><span><i style="background:#30D158"></i>2구역</span><span><i style="background:#64D2FF"></i>임도·계류</span><span><i style="background:#BF5AF2"></i>표준지</span></div>
+      </div>
+    </div>
+    <p class="pcap">③ 허용된 도면이 여러 개면 '도면' 버튼을 누를 때 아래에서 목록이 올라와 하나씩 켜고 끔. 아래에 <b>범례</b>: 사무실에서 정한 레이어 이름·색.</p>
+  </div>
+</div>
+</body></html>
