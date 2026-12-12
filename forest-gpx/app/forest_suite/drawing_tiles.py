@@ -27,6 +27,14 @@ GRID = 33            # 블록 화소를 도면 좌표로 바꿀 때 실제로 �
 FILL_ALPHA = "40"    # 칠한 해치·면은 위성이 비치게 (#RRGGBBAA)
 
 
+def _projected_over(written: int, done: int, total: int, cap: int) -> bool:
+    """z19 를 일부만 그렸을 때 끝까지 그리면 한도를 넉넉히 넘을지 (아래 줌 몫 1/3 포함, 20% 여유).
+    큰 도면이 15분 넘게 그린 뒤에야 '넘습니다' 를 알리던 것 — 15% 넘게 그린 뒤부터 판단"""
+    if total <= 0 or done / total < 0.15:
+        return False
+    return written / (done / total) * 1.33 > cap * 1.2
+
+
 def tile_range(bounds: tuple[float, float, float, float], z: int) -> tuple[int, int, int, int]:
     w, s, e, n = bounds
     x0, y0 = _tile_xy(w, n, z)
@@ -209,6 +217,8 @@ def render_tiles(op: Opened, epsg: int, styles: list[LayerStyle], out_zip: Path,
                                 level[(tx, ty)] = put(zmax, tx, ty, np.ascontiguousarray(t))
                 done += 1
                 progress(0.85 * done / total)
+                if _projected_over(out_zip.stat().st_size, done, total, MAX_TILES_BYTES):
+                    raise ValueError("그림 조각이 200MB 를 넘습니다. 레이어를 덜 고르세요")
         for z in range(zmax - 1, zmin - 1, -1):
             kids: dict[tuple[int, int], list[tuple[int, int]]] = {}
             for x, y in level:

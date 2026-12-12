@@ -108,3 +108,11 @@ def test_far_apart_skips_empty_blocks(tmp_path, monkeypatch):
     res = T.render_tiles(op2, 5186, [LayerStyle("A", "A", "#FF3B30", "bold", True)], tmp_path / "far.zip", zmin=19, zmax=19)
     assert res["tiles"] >= 2
     assert len(calls) <= 4 * 2  # 선이 걸친 블록만 (블록마다 X·Y 두 번)
+
+
+
+def test_projected_over_cap():
+    """앞쪽 블록만 그려 봐도 한도를 크게 넘을 것 같으면 끝까지 안 그리고 바로 안내 (15% 넘게 그린 뒤부터 판단)"""
+    assert T._projected_over(written=60, done=20, total=100, cap=200)        # 60/0.2 = 300 ×1.33 > 200×1.2
+    assert not T._projected_over(written=30, done=20, total=100, cap=200)    # 150 ×1.33 = 200 ≤ 240
+    assert not T._projected_over(written=60, done=10, total=100, cap=200)    # 아직 10% — 판단 안 함

@@ -114,3 +114,17 @@ def test_dwg_cache_without_sha_not_shared(tmp_path, monkeypatch):
     ka = O._to_dxf(a, "", tmp_path / "c")
     kb = O._to_dxf(b, "", tmp_path / "c")
     assert ka != kb and ka.read_text() == "A" and kb.read_text() == "B"
+
+
+def test_default_off_jibun_and_map_codes(tmp_path):
+    """지번 글자·수치지형도 코드 레이어는 처음에 꺼짐 (폰에 지번이 따로 있고, 무거움)"""
+    doc = ezdxf.new("R2010")
+    msp = doc.modelspace()
+    for name in ("c-지번", "jibun", "7111", "F0027132", "01. 사업대상지", "표준지"):
+        doc.layers.add(name)
+        msp.add_line((200000, 620000), (200010, 620000), dxfattribs={"layer": name})
+    p = tmp_path / "m.dxf"
+    doc.saveas(p)
+    from forest_suite.drawing_overlay import open_drawing
+    on = {r.key: r.on for r in open_drawing(p, {"epsg": 5186, "boundary_layers": [], "sha256": ""}, tmp_path / "c").layers}
+    assert on == {"c-지번": False, "jibun": False, "7111": False, "F0027132": False, "01. 사업대상지": True, "표준지": True}

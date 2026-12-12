@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 import hashlib
+import re
 
 import shutil
 from collections import Counter
@@ -18,7 +19,8 @@ from .crs import transformer
 from .layouts import _korean_font, frozen_everywhere, read_layouts
 
 # 현장에서 필요 없는 레이어 (처음부터 꺼 둠). 이름에 이 낱말이 있으면 끔
-DEFAULT_OFF = ("표제", "범례", "도곽", "지적", "TITLE", "FRAME", "BORDER", "DEFPOINTS")
+DEFAULT_OFF = ("표제", "범례", "도곽", "지적", "지번", "JIBUN", "TITLE", "FRAME", "BORDER", "DEFPOINTS")
+MAP_CODE = re.compile(r"[A-Z]?\d{4,}")  # 수치지형도 코드 레이어 (7111 등고선, F0027132 …) — 무겁고 위성과 겹침
 KOREAN_FONT = "gulim.ttc"  # 굴림 (ezdxf 는 ttc 의 첫 글꼴을 씀, 굴림체와 같은 모양)
 PALETTE = ("#FFD60A", "#FF3B30", "#0A84FF", "#30D158", "#C6FF00", "#FF9F0A",
            "#BF5AF2", "#FF2D95", "#64D2FF", "#FFFFFF", "#111111", "#8E8E93")
@@ -100,7 +102,7 @@ def open_drawing(path: Path, info: dict, cache_dir: Path) -> Opened:
     rows = []
     for name, n in sorted(counts.items()):
         up = name.upper()
-        off = any(w.upper() in up for w in DEFAULT_OFF) or frozen_everywhere(infos, name)
+        off = any(w.upper() in up for w in DEFAULT_OFF) or bool(MAP_CODE.fullmatch(up)) or frozen_everywhere(infos, name)
         rows.append(LayerRow(name, name, _layer_color(doc, name), n, name in keep_on or not off))
     ext = bbox.extents(e for e in msp if e.dxf.layer in {r.key for r in rows if r.on})
     bx = (ext.extmin.x, ext.extmin.y, ext.extmax.x, ext.extmax.y) if ext.has_data else (0.0, 0.0, 0.0, 0.0)

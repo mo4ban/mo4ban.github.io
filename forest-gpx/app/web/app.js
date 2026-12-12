@@ -417,7 +417,7 @@
     panel.querySelectorAll('.crs button').forEach((bt) => bt.addEventListener('click', () => runCheck(Number(bt.dataset.epsg))));
     $('#showMap').addEventListener('click', () => showMap(cands, crs.epsg));
     const rr = $('#rerun'); if (rr) rr.addEventListener('click', () => runCheck(crs.epsg));
-    const bzb = $('#bizSaveB'); if (bzb) bzb.addEventListener('click', () => window.FXBiz && window.FXBiz.saveTo({ name: rep['사업명'] || ($('#pname') || {}).value || '', source: 'boundary', id: state.id, what: 'GPX·DXF·점검 보고서' }));
+    const bzb = $('#bizSaveB'); if (bzb) bzb.addEventListener('click', () => window.FXBiz && window.FXBiz.saveTo({ name: rep['사업명'] || ($('#pname') || {}).value || '', source: 'boundary', id: state.id, what: 'GPX·DXF·점검 보고서와 원본 도면(현장관리 › 도면에서 폰에 보낼 때 씀)' }));
     state.epsg = crs['확정'] ? crs.epsg : null;
     if (state.epsg) { state.mapEpsg = null; try { localStorage.setItem('fx.lastEpsg', String(state.epsg)); } catch (e) { /* 무시 */ } }
     if (!crs['확정']) showMap(cands, null);
