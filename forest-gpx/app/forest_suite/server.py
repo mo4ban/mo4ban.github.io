@@ -416,7 +416,7 @@ def forestfn_status():
 # 서버 일꾼(기본 40)을 다 붙잡아 설정·필지 조회 같은 다른 요청이 십몇 초씩 줄을 섰다(프로그램이 멈춘 듯 보임).
 # → 칸 요청은 종류별로 정해 둔 수만큼만 동시에 처리하고, 나머지 요청은 바로 처리되게 한다.
 _LIMITS: dict = {}
-LIMIT_N = {"fgis": 8, "tiles": 16, "layers": 4, "jibun": 6}
+LIMIT_N = {"fgis": 8, "tiles": 16, "layers": 4, "jibun": 6, "drawing": 2}
 
 
 def _own_threads(kind: str, fast=None):
@@ -1225,6 +1225,71 @@ def site_gpx_export(day: str, workers: str, mode: str = "one", project_id: str =
     ids = [int(x) for x in workers.split(",") if x.strip().isdigit()][:200]
     data, fn, ctype = _fs(fs.gps_export, day, project_id, ids, "zip" if mode == "zip" else "one", project_name)
     return Response(data, media_type=ctype, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fn)}"})
+
+
+# ---- 폰 도면 (근로자 앱 도면 겹쳐 보기): 경계추출이 사업에 저장한 도면으로 만들어 NAS 에 올림 ----
+def _dj(fn, *a):
+    from . import forest_server as fs
+    try:
+        return _fs(fn, *a)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except fs.ServerError as e:  # _fs 밖에서 난 것
+        raise HTTPException(e.status if 400 <= e.status < 600 else 502, str(e))
+
+
+@app.get("/api/drawing/saved")
+@_own_threads("drawing")
+def drawing_saved(pid: str):
+    from . import drawing_jobs as dj
+    return {"drawings": _dj(dj.saved_drawings, pid)}
+
+
+class DrawingOpen(BaseModel):
+    pid: str
+    fid: int
+
+
+@app.post("/api/drawing/open")
+@_own_threads("drawing")
+def drawing_open(body: DrawingOpen):
+    from . import drawing_jobs as dj
+    return _dj(dj.open_job, body.pid, body.fid)
+
+
+class DrawingPreview(BaseModel):
+    epsg: int
+
+
+@app.post("/api/drawing/{job}/preview")
+@_own_threads("drawing")
+def drawing_preview(job: str, body: DrawingPreview):
+    from . import drawing_jobs as dj
+    return _dj(dj.preview, job, body.epsg)
+
+
+class DrawingPublish(BaseModel):
+    job: str | None = None
+    pid: str
+    drawing_id: int | None = None
+    name: str
+    mode: str = "tiles"
+    epsg: int | None = None
+    styles: list[dict] = []
+    worker_ids: list[int] = []
+
+
+@app.post("/api/drawing/publish")
+def drawing_publish(body: DrawingPublish):
+    from . import drawing_jobs as dj
+    req = body.model_dump()
+    return {"run": _dj(dj.publish, req.pop("job"), req)}
+
+
+@app.get("/api/drawing/progress/{run}")
+def drawing_progress(run: str):
+    from . import drawing_jobs as dj
+    return dj.progress(run)
 
 
 @app.post("/api/site-mapkey")

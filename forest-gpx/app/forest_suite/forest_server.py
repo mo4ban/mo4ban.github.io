@@ -202,6 +202,9 @@ _GPS_PATHS = [
     (r"projects/[\w-]{1,64}/groups", {"GET", "POST"}),
     (r"groups/\d+", {"PATCH", "DELETE"}),
     (r"projects/[\w-]{1,64}/zone-notes", {"GET", "PUT"}),  # 구역 메모 (서버 0.4.2)
+    (r"projects/[\w-]{1,64}/drawings", {"GET"}),  # 폰 도면 (서버 0.5.0). 올리기는 drawing_jobs 로만
+    (r"drawings/\d+", {"PATCH", "DELETE"}),
+    (r"drawings/\d+/workers", {"PUT"}),
     (r"admin/vworld-key", {"GET"}),               # NAS 에 브이월드 키가 있는지만 (키 값은 안 옴)
     (r"gps/(sessions|today)", {"GET"}),
     (r"gps/sessions/[\w-]{8,64}/points", {"GET"}),
@@ -224,6 +227,33 @@ def gps(method: str, path: str, params: dict | None = None, body=None):
         raise ServerError(404, "현장관리에서 쓰지 않는 주소입니다")
     q = _q({k: v for k, v in (params or {}).items() if k in _GPS_QUERY})
     return _call(method, "/api/" + path + q, body=body if method in ("POST", "PATCH", "PUT") else None)
+
+
+# ---- 폰 도면 (근로자 앱 도면 겹쳐 보기, 서버 0.5.0) ----
+def drawings(pid: str) -> dict:
+    return _call("GET", f"/api/projects/{_pid(pid)}/drawings")
+
+
+def drawing_create(pid: str, body: dict) -> dict:
+    return _call("POST", f"/api/projects/{_pid(pid)}/drawings", body=body)
+
+
+def drawing_patch(did: int, body: dict) -> dict:
+    return _call("PATCH", f"/api/drawings/{int(did)}", body=body)
+
+
+def drawing_content(did: int, mode: str, data: bytes) -> dict:
+    ctype = "application/zip" if mode == "tiles" else "application/geo+json"
+    return _call("PUT", f"/api/drawings/{int(did)}/content?mode={'tiles' if mode == 'tiles' else 'vector'}",
+                 data=data, ctype=ctype, timeout=900)
+
+
+def drawing_workers(did: int, worker_ids: list[int]) -> dict:
+    return _call("PUT", f"/api/drawings/{int(did)}/workers", body={"worker_ids": [int(w) for w in worker_ids]})
+
+
+def drawing_delete(did: int) -> dict:
+    return _call("DELETE", f"/api/drawings/{int(did)}")
 
 
 def push_map_key() -> dict:
