@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import io
+import hashlib
 import json
 import os
 import re
@@ -894,6 +895,7 @@ def run_job(jid: str, req: RunReq):
         rep = run(job, drw=drw)
     j["report"] = rep
     j["out"] = str(out)
+    j["boundary_layers"] = list(req.boundary)
     return rep
 
 
@@ -1277,6 +1279,31 @@ def _kind_for(p: Path) -> str:
     return "기타"
 
 
+DRAWING_MAX_BYTES = 300 * 1024 * 1024  # NAS 서버 올리기 한도(MAX_UPLOAD_MB)와 같게
+
+
+def _drawing_files(j: dict, summary: dict) -> list[tuple[Path, str]]:
+    """원본 도면 + <이름>.도면정보.json (현장관리 › 도면에서 폰 도면을 만들 때 씀). 너무 크면 빼고 요약에 적음"""
+    src = Path(j.get("source") or "")
+    if not src.is_file():
+        return []
+    if src.stat().st_size > DRAWING_MAX_BYTES:
+        summary["drawing_skipped"] = "크기 초과"
+        return []
+    crs = (j.get("report") or {}).get("좌표계") or {}
+    h = hashlib.sha256()
+    with src.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    info = {"epsg": crs.get("epsg") if crs.get("확정") else None, "crs_summary": crs.get("판정", ""),
+            "boundary_layers": list(j.get("boundary_layers") or []), "source": src.name, "sha256": h.hexdigest()}
+    folder = Path(j["folder"]) / "도면정보"
+    folder.mkdir(parents=True, exist_ok=True)
+    ip = folder / (src.stem + ".도면정보.json")
+    ip.write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
+    return [(src, "도면"), (ip, "도면")]
+
+
 def biz_collect(req: BizSave) -> tuple[list[tuple[Path, str]], dict, str]:
     """저장할 파일 [(경로, 종류)], 사업 화면 요약(links 에 넣음), 만든 기능 이름"""
     stamp = time.strftime("%Y-%m-%d %H:%M")
@@ -1290,6 +1317,7 @@ def biz_collect(req: BizSave) -> tuple[list[tuple[Path, str]], dict, str]:
         b = rep.get("경계") or {}
         summary = {"boundary": {"area": b.get("사업면적"), "zones": b.get("구역 수"), "gpx": rep.get("GPX"),
                                 "dxf": rep.get("DXF"), "drawing": j.get("file"), "at": stamp}}
+        files += _drawing_files(j, summary["boundary"])
         return files, summary, "경계추출"
     if req.source == "design":
         d = _design(req.id)
