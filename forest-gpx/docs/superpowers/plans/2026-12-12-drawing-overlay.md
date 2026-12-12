@@ -4,7 +4,7 @@
 
 **Goal:** 사무실 프로그램에서 DWG 도면을 사업별로 올리면, 허용한 근로자의 폰 지도(구글 위성) 위에 그 도면이 "그림 조각" 또는 "선·글자" 방식으로 겹쳐 보이게 한다.
 
-**Architecture:** PC 프로그램(`app/forest_suite`)이 DWG→DXF 변환·좌표계 판정·레이어 목록을 만들고, 고른 방식대로 결과물(타일 zip 또는 GeoJSON)을 만들어 NAS 서버(`server/app`)에 올린다. 서버는 도면 정보·허용 근로자를 DB에 두고 결과물은 사업 폴더 `도면/` 에 파일 하나로 보관, 근로자 요청마다 허용·배정을 확인해 내준다. 근로자 앱(`gps-app`, osmdroid)은 허용 목록을 받아 '도면' 칩·목록·범례로 켜고 끈다.
+**Architecture:** 도면은 경계추출에서 한 번만 열고 '사업에 저장' 때 원본 도면과 `.도면정보.json`(좌표계·경계 레이어)을 사업 자료(종류 '도면')로 저장한다. 현장관리 › 도면은 그 저장 도면을 골라 PC 프로그램(`app/forest_suite`)이 DXF 변환·레이어 목록을 만들고, 고른 방식대로 결과물(타일 zip 또는 GeoJSON)을 만들어 NAS 서버(`server/app`)에 올린다. 서버는 도면 정보·허용 근로자를 DB에 두고 결과물은 사업 폴더 `폰도면/` 에 파일 하나로 보관, 근로자 요청마다 허용·배정을 확인해 내준다. 근로자 앱(`gps-app`, osmdroid)은 허용 목록을 받아 '도면' 칩·목록·범례로 켜고 끈다.
 
 **Tech Stack:** PC: Python 3.12, FastAPI, ezdxf drawing addon + matplotlib(Agg), pyproj, numpy, Pillow · 서버: FastAPI + 표준 라이브러리만 (zipfile, sqlite3) · 앱: Kotlin, osmdroid · 화면: 기존 `app/web` 순수 JS + Leaflet.
 
@@ -21,7 +21,7 @@
 - 레이어 색 12개(이 순서): `#FFD60A #FF3B30 #0A84FF #30D158 #C6FF00 #FF9F0A #BF5AF2 #FF2D95 #64D2FF #FFFFFF #111111 #8E8E93` + 원래 색(`""`). 굵기 `thin|normal|bold` = z19 에서 1 / 2 / 3.5 px.
 - 선·글자 단순화 0.3 m.
 - 서버는 새 파이썬 패키지 없이 (이미 있는 FastAPI·표준 라이브러리만). 서버를 바꾸면 `server/app/config.py` VERSION 을 올리고 `산림사업_서버.zip` + `서버_교체_안내.txt`(회사 PC Claude 에 붙여 넣을 안내, 실행 명령 포함)를 함께 낸다.
-- 원본 DWG 는 서버에 올리지 않는다.
+- 도면은 경계추출 한 곳에서만 연다. 원본 도면은 경계추출 '사업에 저장' 때 사업 자료(종류 '도면')로만 저장하고, 근로자에게는 결과물(타일·GeoJSON)만 간다. 좌표계는 경계추출 판정값(`.도면정보.json` 의 epsg)을 그대로 쓴다.
 - 지도 불러오기 규칙(메모 map-loading-pitfalls): PC 내부 서버의 새 느린 작업은 `_own_threads` 의 새 종류 `"drawing": 2` 로만, 기존 종류의 몫을 쓰지 않음.
 - 비밀값·키는 저장소에 넣지 않음. 근로자 앱은 고정 출시 서명으로 빌드(이미 GitHub 비밀값 있음).
 - 버전: PC 프로그램 1.12.0, 서버 0.5.0, 근로자 앱 versionName 0.3.0 / versionCode 9.
@@ -29,7 +29,7 @@
 ## Review Focus
 
 1. **배정에서 빠진 근로자**가 도면 허용 목록에는 남아 있을 때 → 목록·타일·선글자 모두 403 (Task 4 테스트 `test_unassigned_worker_blocked`).
-2. **좌표계 판정 보류** 도면 → 사용자가 좌표계를 고르기 전에는 '저장' 거부 (Task 6 테스트 `test_publish_needs_epsg`).
+2. **좌표계 판정 보류**로 경계추출에서 저장된 도면(정보 JSON 의 epsg 가 null) → 현장관리에서 좌표계를 고르기 전에는 '저장' 거부 (Task 6 테스트 `test_publish_needs_epsg`).
 3. **다시 올림(판 번호 바뀜)** 중 폰이 옛 판 타일을 요청 → 404 로 조용히 없음, 서버 오류 아님; 옛 파일은 새 파일 저장 뒤에 지움 (Task 4 `test_new_version_replaces_old`).
 4. **SHX·큰글꼴·MTEXT 서식 코드**(`\P`, `{\fArial|b0;…}`, `%%d`) → 선·글자는 깨끗한 문자열, 그림 조각은 한글이 네모로 안 나옴 (Task 2 `test_fix_fonts_*`, Task 3 `test_mtext_plain`).
 5. **아주 큰 도면**(청양 157 MB 작업지시도) → 화면이 멈추지 않고 진행 % 가 오르며, 한도를 넘으면 안내 후 멈춤 (Task 6 `test_publish_over_cap_stops`, Task 9 수동 확인).
@@ -40,7 +40,8 @@
 
 | 파일 | 책임 |
 |---|---|
-| `app/forest_suite/drawing_overlay.py` (새) | DXF 열기, 레이어 목록, 좌표계, 글꼴 바꾸기, 레이어 스타일 적용 |
+| `app/forest_suite/server.py` (`biz_collect`) | 경계추출 '사업에 저장' 때 원본 도면 + `.도면정보.json` 함께 저장 |
+| `app/forest_suite/drawing_overlay.py` (새) | 저장 도면 DXF 열기(sha256 변환 보관), 레이어 목록, 글꼴 바꾸기, 레이어 스타일 적용 |
 | `app/forest_suite/drawing_tiles.py` (새) | 그림 조각(z19 블록 그리기 → 메르카토르로 옮기기 → 아래 줌 만들기 → zip) |
 | `app/forest_suite/drawing_vector.py` (새) | 선·글자 GeoJSON 만들기 |
 | `app/forest_suite/drawing_jobs.py` (새) | PC 내부 작업: 열기→미리보기→올리기(백그라운드, 진행 %) , 로컬 DXF 보관 |
@@ -54,29 +55,41 @@
 
 ---
 
-### Task 1: 도면 열기·레이어 목록·좌표계 (PC)
+### Task 0: 경계추출 '사업에 저장' 때 원본 도면·도면정보 함께 저장 (PC)
+
+**Files:** Modify `app/forest_suite/server.py` (`biz_collect` boundary 갈래) · Test 새 `app/tests/test_biz_drawing.py`
+
+**Interfaces:**
+- Produces: 저장 목록에 `(원본 도면 경로, "도면")` 과 `(<원본이름>.도면정보.json, "도면")` 추가. JSON = `{"epsg": int|null, "crs_summary": str, "boundary_layers": [str], "source": 원본 파일 이름, "sha256": 원본 sha256}`. 원본이 `MAX_UPLOAD_MB`(300) 보다 크면 원본은 빼고 summary 에 `"drawing_skipped": "크기 초과"`.
+
+- [ ] **Step 1: 테스트** — `test_biz_collect_includes_drawing`: 가짜 JOBS 항목(source 파일·out 폴더·report 의 좌표계·고른 레이어) → files 에 원본(`"도면"`)과 `.도면정보.json`(`"도면"`), JSON 의 epsg·boundary_layers·sha256 일치. `test_biz_collect_skips_huge_drawing`.
+- [ ] **Step 2:** FAIL → **Step 3:** 구현 (판정 epsg 는 JOBS 의 점검 결과에서, 경계 레이어는 고른 레이어 목록) → **Step 4:** PASS
+- [ ] **Step 5: 커밋** "경계추출 사업 저장: 원본 도면·도면정보 함께"
+
+### Task 1: 저장 도면 열기·레이어 목록 (PC)
 
 **Files:**
 - Create: `app/forest_suite/drawing_overlay.py`
 - Test: `app/tests/test_drawing_overlay.py`
 
 **Interfaces:**
-- Consumes: `convert_dwg.convert(dwg: Path, out_dir: Path) -> (Path, str)`, `crs.judge(cx, cy, hint_lonlat=None, vworld_scores=None) -> CrsResult`, `crs.transformer(src, dst=4326)`, `layouts.frozen_everywhere`
+- Consumes: `convert_dwg.convert(dwg: Path, out_dir: Path) -> (Path, str)`, `crs.transformer(src, dst=4326)`, `layouts.frozen_everywhere`, Task 0 의 `.도면정보.json`
 - Produces:
   - `@dataclass LayerRow: key: str; name: str; color: str  # 원래 색 '#RRGGBB'; count: int; on: bool`
-  - `@dataclass Opened: doc: ezdxf.document.Drawing; dxf: Path; layers: list[LayerRow]; epsg: int | None; crs_decided: bool; crs_summary: str; bounds_xy: tuple[float,float,float,float]`
-  - `open_drawing(path: Path, work_dir: Path) -> Opened` (DWG 면 변환, DXF 면 그대로)
+  - `@dataclass Opened: doc: ezdxf.document.Drawing; dxf: Path; layers: list[LayerRow]; epsg: int | None; crs_summary: str; bounds_xy: tuple[float,float,float,float]`
+  - `open_drawing(path: Path, info: dict, cache_dir: Path) -> Opened` — `info` = `.도면정보.json` 내용. DWG 면 변환하되 `cache_dir/{sha256}.dxf` 가 있으면 그대로 씀. epsg·crs_summary 는 info 에서. `info["boundary_layers"]` 는 켜짐.
   - `bounds_wgs84(op: Opened, epsg: int, keys: list[str], pad_m: float = 100) -> tuple[w, s, e, n]`
   - `DEFAULT_OFF = ("표제", "범례", "도곽", "지적", "TITLE", "FRAME", "BORDER", "DEFPOINTS")`
 
 - [ ] **Step 1: 실패하는 테스트** — ezdxf 로 메모리에서 만든 DXF(EPSG:5186 철원 근처 좌표 `(200000, 560000)` 부근 LWPOLYLINE 2개 레이어 `경계`·`지적선`, TEXT 1개 레이어 `표제란`)를 tmp 에 저장:
   - `test_layers_counts_and_default_off`: `[(r.key, r.count, r.on) for r in op.layers]` 에 `("경계", 2, True)`, `("지적선", 1, False)`, `("표제란", 1, False)`.
-  - `test_crs_judged`: `op.epsg == 5186 and op.crs_decided`.
+  - `test_epsg_from_info_and_boundary_on`: info `{"epsg":5186,"boundary_layers":["지적선"]}` → `op.epsg == 5186`, `지적선` 켜짐(끔 낱말보다 우선).
+  - `test_dxf_cache_reused`: 같은 sha256 두 번 → `convert` 한 번만 부름(monkeypatch).
   - `test_bounds_pad`: `bounds_wgs84(op, 5186, ["경계"], pad_m=100)` 이 경계보다 위경도로 약 0.0009° 이상 넓음.
 - [ ] **Step 2:** `pytest app/tests/test_drawing_overlay.py -v` → FAIL (모듈 없음)
-- [ ] **Step 3: 구현** — 레이어 색은 레이어 ACI → `ezdxf.colors.aci2rgb`; 객체 수는 모형 공간에서 레이어별 셈(블록 INSERT 는 1개). 좌표계 판정용 중심 = 켜진 레이어 객체 bbox 중심(`ezdxf.bbox.extents`). 끔 기준: 이름에 `DEFAULT_OFF` 낱말이 있거나 `frozen_everywhere`.
+- [ ] **Step 3: 구현** — 레이어 색은 레이어 ACI → `ezdxf.colors.aci2rgb`; 객체 수는 모형 공간에서 레이어별 셈(블록 INSERT 는 1개). 끔 기준: 이름에 `DEFAULT_OFF` 낱말이 있거나 `frozen_everywhere` (단 경계 레이어는 늘 켜짐).
 - [ ] **Step 4:** 같은 명령 → PASS
-- [ ] **Step 5: 커밋** `git add app/forest_suite/drawing_overlay.py app/tests/test_drawing_overlay.py && git commit -m "도면 겹쳐 보기: 도면 열기·레이어 목록·좌표계"`
+- [ ] **Step 5: 커밋** `git add app/forest_suite/drawing_overlay.py app/tests/test_drawing_overlay.py && git commit -m "도면 겹쳐 보기: 저장 도면 열기·레이어 목록"`
 
 ### Task 2: 글꼴 바꾸기·레이어 스타일 (PC)
 
@@ -144,7 +157,7 @@
   - `POST /api/projects/{pid}/drawings` body `{name, mode, layers, bounds}` → `{"id"}`
   - `PATCH /api/drawings/{id}` body 일부 `{name?, layers?}` (이름·레이어 이름만이면 판 그대로)
   - `PUT /api/drawings/{id}/workers` body `{"worker_ids":[...]}` — 그 사업 배정자가 아니면 400
-  - `PUT /api/drawings/{id}/content?mode=tiles|vector` raw body(`application/zip` 또는 `application/geo+json`) → 사업 폴더 `도면/{id}_v{n}.zip|geojson` 저장, version=n, 옛 파일 지움, `perms` 대기열에 등록 → `{"version": n}`
+  - `PUT /api/drawings/{id}/content?mode=tiles|vector` raw body(`application/zip` 또는 `application/geo+json`) → 사업 폴더 `폰도면/{id}_v{n}.zip|geojson` 저장, version=n, 옛 파일 지움, `perms` 대기열에 등록 → `{"version": n}`
   - `DELETE /api/drawings/{id}` → 파일·허용 지움
 - 근로자:
   - `GET /api/w/drawings?project_id=` (Bearer) → `{"drawings":[{id,name,mode,version,bounds,legend:[{name,color,width}]}]}` (켜진 레이어만, version>0 만)
@@ -202,17 +215,20 @@
 **Interfaces:**
 - Consumes: Task 1·2·3·5 함수, `forest_server._call`, `paths` 의 자료 폴더
 - Produces (`drawing_jobs.py`):
-  - `open_job(file_bytes: bytes, filename: str) -> dict` → `{"job", "layers":[LayerRow...], "epsg", "crs_decided", "crs_summary", "preview": GeoJSON(켜진 레이어, tol 1 m)}`
+  - `saved_drawings(pid: str) -> list[dict]` — 사업 자료 중 종류 '도면' 이면서 짝 `.도면정보.json` 이 있는 것 `[{fid, name, info_fid, epsg}]`
+  - `open_job(pid: str, fid: int) -> dict` — 그 원본과 정보 JSON 을 `forest_server.download` 로 받아 `open_drawing` → `{"job", "source", "layers":[LayerRow...], "epsg", "crs_summary", "preview": GeoJSON(켜진 레이어, tol 1 m)}`
   - `preview(job: str, epsg: int) -> dict` (좌표계 바꿔 다시 미리보기)
   - `publish(job: str | None, req: dict) -> str` → 진행 번호(run_id). `req = {pid, drawing_id|None, name, mode, epsg, styles:[LayerStyle dict], worker_ids}`. 백그라운드 스레드: 만들기 → (새면 POST, 아니면 PATCH) → content PUT → workers PUT. `epsg` 없으면 `ValueError("좌표계를 먼저 고르세요")`.
   - `progress(run_id: str) -> {"state": "running|done|error", "pct": int, "msg": str}`
-  - 로컬 DXF 보관: `DATA/도면/{drawing_id}.dxf` (+ `.json` 에 epsg). job 없이 drawing_id 만 주면 이 보관본으로 다시 그림; 없으면 `ValueError("이 PC 에 원본이 없어 색을 바꾸려면 도면을 다시 넣으세요")`.
+  - 서버 도면의 `layers` 옆에 `source` 필드 `{"fid", "sha256"}` 를 적어 둠. job 없이 drawing_id 만 주면 그 원본을 다시 받아(`DATA/도면변환/{sha256}.dxf` 있으면 그대로) 다시 그림; 원본이 사업 자료에서 지워졌으면 `ValueError("원본 도면이 사업 자료에 없습니다. 경계추출에서 다시 저장하세요")`.
 - `forest_server.py`: `drawing_create(pid, body)`, `drawing_patch(id, body)`, `drawing_content(id, mode, data: bytes)`, `drawing_workers(id, ids)`, `drawing_delete(id)`, `drawings(pid)`; `_GPS_PATHS` 에 `projects/[^/]+/drawings` GET, `drawings/\d+` PATCH·DELETE, `drawings/\d+/workers` PUT 추가 (이름 바꾸기·허용은 화면에서 바로).
-- `server.py`: `POST /api/drawing/open`(UploadFile), `POST /api/drawing/{job}/preview`, `POST /api/drawing/publish`(JSON), `GET /api/drawing/progress/{id}` — `@_own_threads("drawing")`, `LIMIT_N["drawing"] = 2`.
+- `server.py`: `GET /api/drawing/saved?pid=`, `POST /api/drawing/open` JSON `{pid, fid}`, `POST /api/drawing/{job}/preview`, `POST /api/drawing/publish`(JSON), `GET /api/drawing/progress/{id}` — `@_own_threads("drawing")`, `LIMIT_N["drawing"] = 2`.
 
 - [ ] **Step 1: 테스트** (NAS 는 `monkeypatch` 로 `forest_server._call` 가짜)
   - `test_publish_needs_epsg`: `epsg=None` → ValueError 문구.
-  - `test_publish_tiles_calls_in_order`: 새 도면 → 부른 순서 `POST drawings` → `PUT content?mode=tiles` → `PUT workers`, 진행 `done`, 로컬 DXF 보관됨.
+  - `test_saved_drawings_pairs_info`: 사업 자료에 원본·정보 JSON·짝 없는 DXF → 짝 있는 것만.
+  - `test_publish_tiles_calls_in_order`: 새 도면 → 부른 순서 `POST drawings` → `PUT content?mode=tiles` → `PUT workers`, 진행 `done`.
+  - `test_rerender_source_missing`: 원본 fid 가 없음 → 진행 `error` + 문구.
   - `test_rename_only_no_rerender`: drawing_id + 이름만 바뀜 → `PATCH` 만, content 안 보냄.
   - `test_publish_over_cap_stops`: `MAX_TILES_BYTES` 를 작게 → 진행 `error` + 한도 문구, content 안 보냄.
   - `test_proxy_allows_drawing_paths`: `gps_allowed("PATCH","drawings/3")` 참, `gps_allowed("PUT","drawings/3/content")` 거짓(올리기는 publish 로만).
@@ -227,8 +243,8 @@
 
 **Interfaces:** Consumes Task 6 경로 + `/api/site/projects/{pid}/drawings` 등 · Produces `window.FXSiteDraw = { render(el, st) }`
 
-- [ ] **Step 1: 시안대로 만들기** — 사업 목록(기존 배정 탭 것과 같은 모양) / 도면 목록(+ 도면 올리기, 진행 막대) / 미리보기 지도(구글 XYZ + 미리보기 GeoJSON, 좌표계 배지·바꾸기) / 보내는 방식 두 칸 / 레이어 목록(체크·이름 고치기·색 네모 → 12색+굵기+원래 색 팝업) / 글꼴 바꾼 알림 / 볼 근로자(이 사업 배정자) / 도면 지우기·저장. 이름·허용만 바꾸면 `/api/site/...` PATCH·PUT, 그 밖엔 publish.
-- [ ] **Step 2: 브라우저 확인** — 개발 미리보기(`forest-suite`)에서 견본 `03. 작업지시도(2026년 가을철 큰나무공익조림).dwg` 로: 레이어 목록·미리보기 위치·색 팝업·진행 %·저장 뒤 목록 갱신. 콘솔 오류 없음. 사진을 `prototype/` 시안과 비교.
+- [ ] **Step 1: 시안대로 만들기** — 사업 목록(저장 도면 수, 없으면 '경계추출에서 도면 열기' 링크 `#/boundary`) / 폰 도면 목록(+ 저장된 도면에서 고르기 → 작은 목록 창, 진행 막대) / 미리보기 지도(구글 XYZ + 미리보기 GeoJSON, 좌표계 배지·바꾸기) / 보내는 방식 두 칸 / 레이어 목록(체크·이름 고치기·색 네모 → 12색+굵기+원래 색 팝업) / 글꼴 바꾼 알림 / 볼 근로자(이 사업 배정자) / 도면 지우기·저장. 이름·허용만 바꾸면 `/api/site/...` PATCH·PUT, 그 밖엔 publish.
+- [ ] **Step 2: 브라우저 확인** — 개발 미리보기(`forest-suite`)에서 견본 `03. 작업지시도(2026년 가을철 큰나무공익조림).dwg` 를 경계추출로 열어 사업에 저장한 뒤: 레이어 목록·미리보기 위치·색 팝업·진행 %·저장 뒤 목록 갱신. 콘솔 오류 없음. 사진을 `prototype/` 시안과 비교.
 - [ ] **Step 3: 커밋** "도면 겹쳐 보기: 현장관리 도면 화면"
 
 ### Task 8: 근로자 앱 — 도면 칩·목록·범례·그리기
@@ -254,6 +270,8 @@
 - [ ] **Step 5: 커밋** "근로자 앱 0.3.0: 도면 겹쳐 보기"
 
 ### Task 9: 마무리 — 버전·서버 교체 파일·빌드·실제 확인
+
+(경계추출 화면의 '사업에 저장' 안내 문구에 "원본 도면도 함께 저장 (현장관리 › 도면에서 씀)" 한 줄 추가 포함)
 
 **Files:** `app/forest_suite/__init__.py`(1.12.0), `docs/현황.md`, 서버 zip·안내(저장소 밖 결과물)
 
