@@ -90,3 +90,21 @@ def test_over_cap(op, tmp_path, monkeypatch):
     monkeypatch.setattr(T, "MAX_TILES_BYTES", 10)
     with pytest.raises(ValueError, match="그림 조각이 200MB 를 넘습니다. 레이어를 덜 고르세요"):
         T.render_tiles(op, 5186, [LayerStyle("A", "A", "", "normal", True)], tmp_path / "t.zip", zmin=19, zmax=19)
+
+
+def test_far_apart_skips_empty_blocks(tmp_path, monkeypatch):
+    """켠 레이어에 멀리 떨어진 객체가 있어 범위가 넓어도, 그릴 것 없는 블록은 화소 좌표 계산을 하지 않음"""
+    doc = ezdxf.new("R2010")
+    doc.layers.add("A", color=7)
+    msp = doc.modelspace()
+    msp.add_line((X0, Y0), (X0 + 50, Y0), dxfattribs={"layer": "A"})
+    msp.add_line((X0 + 5000, Y0 + 5000), (X0 + 5050, Y0 + 5000), dxfattribs={"layer": "A"})
+    p = tmp_path / "far.dxf"
+    doc.saveas(p)
+    op2 = open_drawing(p, INFO, tmp_path / "c")
+    calls = []
+    real = T._interp
+    monkeypatch.setattr(T, "_interp", lambda *a: calls.append(1) or real(*a))
+    res = T.render_tiles(op2, 5186, [LayerStyle("A", "A", "#FF3B30", "bold", True)], tmp_path / "far.zip", zmin=19, zmax=19)
+    assert res["tiles"] >= 2
+    assert len(calls) <= 4 * 2  # 선이 걸친 블록만 (블록마다 X·Y 두 번)

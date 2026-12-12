@@ -48,28 +48,28 @@ def _pixel_lonlat(px: np.ndarray, py: np.ndarray, z: int) -> tuple[np.ndarray, n
     return lon, lat
 
 
-def _block_coords(bx: int, by: int, z: int, inv) -> tuple[np.ndarray, np.ndarray]:
-    """블록(왼쪽 위 타일 bx,by) 화소 중심마다 도면 좌표 (2048×2048 배열 두 개)"""
-    n = TILE * BLOCK
-    step = n / (GRID - 1)
-    g = np.arange(GRID) * step
+def _block_grid(bx: int, by: int, z: int, inv) -> tuple[np.ndarray, np.ndarray]:
+    """블록(왼쪽 위 타일 bx,by) 위 GRID×GRID 격자점의 도면 좌표 (블록 가장자리 포함)"""
+    g = np.arange(GRID) * (TILE * BLOCK / (GRID - 1))
     gx, gy = np.meshgrid(bx * TILE + g, by * TILE + g)
     lon, lat = _pixel_lonlat(gx, gy, z)
     X, Y = inv.transform(lon, lat)
-    X, Y = np.asarray(X).reshape(GRID, GRID), np.asarray(Y).reshape(GRID, GRID)
+    return np.asarray(X).reshape(GRID, GRID), np.asarray(Y).reshape(GRID, GRID)
+
+
+def _interp(A: np.ndarray) -> np.ndarray:
+    """격자 값 → 블록 화소 중심마다 (2048×2048, 쌍선형). 비싸서 그릴 것이 있는 블록에만"""
+    n = TILE * BLOCK
+    step = n / (GRID - 1)
     f = (np.arange(n) + 0.5) / step
     i0 = np.clip(f.astype(int), 0, GRID - 2)
     t = (f - i0)[None, :]
     u = (f - i0)[:, None]
-
-    def interp(A):
-        a = A[np.ix_(i0, i0)]
-        b = A[np.ix_(i0, i0 + 1)]
-        c = A[np.ix_(i0 + 1, i0)]
-        d = A[np.ix_(i0 + 1, i0 + 1)]
-        return (a * (1 - t) + b * t) * (1 - u) + (c * (1 - t) + d * t) * u
-
-    return interp(X), interp(Y)
+    a = A[np.ix_(i0, i0)]
+    b = A[np.ix_(i0, i0 + 1)]
+    c = A[np.ix_(i0 + 1, i0)]
+    d = A[np.ix_(i0 + 1, i0 + 1)]
+    return (a * (1 - t) + b * t) * (1 - u) + (c * (1 - t) + d * t) * u
 
 
 class _Painter:
@@ -111,9 +111,12 @@ class _Painter:
         props.color = col
         props.lineweight = WIDTH_PX[st.width] * 25.4 / 72.0  # mm → 72 dpi 에서 화소
 
-    def paint(self, x0: float, y0: float, x1: float, y1: float, px_per_m: float) -> np.ndarray | None:
+    def hits(self, x0: float, y0: float, x1: float, y1: float) -> np.ndarray:
         b = self.boxes
-        hit = (b[:, 0] <= x1) & (b[:, 2] >= x0) & (b[:, 1] <= y1) & (b[:, 3] >= y0)
+        return (b[:, 0] <= x1) & (b[:, 2] >= x0) & (b[:, 1] <= y1) & (b[:, 3] >= y0)
+
+    def paint(self, x0: float, y0: float, x1: float, y1: float, px_per_m: float) -> np.ndarray | None:
+        hit = self.hits(x0, y0, x1, y1)
         if not hit.any():
             return None
         import matplotlib
@@ -168,26 +171,30 @@ def render_tiles(op: Opened, epsg: int, styles: list[LayerStyle], out_zip: Path,
     bxs = range(x0 - x0 % BLOCK, x1 + 1, BLOCK)
     bys = range(y0 - y0 % BLOCK, y1 + 1, BLOCK)
     total = max(1, len(bxs) * len(bys))
-    level: dict[tuple[int, int], np.ndarray] = {}  # z 단계의 타일 (화소 배열)
+    level: dict[tuple[int, int], bytes] = {}  # 이 단계 타일 (PNG 로 줄여 둠 — 큰 도면에서 메모리 몇 GB 쓰던 것)
     out_zip = Path(out_zip)
     out_zip.parent.mkdir(parents=True, exist_ok=True)
     count = 0
     with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_STORED) as zf:
-        def put(z, x, y, arr):
+        def put(z, x, y, arr) -> bytes:
             nonlocal count
-            zf.writestr(f"{z}/{x}/{y}.png", _png(arr))
+            data = _png(arr)
+            zf.writestr(f"{z}/{x}/{y}.png", data)
             count += 1
             if out_zip.stat().st_size > MAX_TILES_BYTES:
                 raise ValueError("그림 조각이 200MB 를 넘습니다. 레이어를 덜 고르세요")
+            return data
 
         done = 0
         for by in bys:
             for bx in bxs:
-                X, Y = _block_coords(bx, by, zmax, inv)
-                xa, xb, ya, yb = float(X.min()), float(X.max()), float(Y.min()), float(Y.max())
-                ppm = (TILE * BLOCK) / max(xb - xa, 1e-6) * 1.0
-                img = painter.paint(xa, ya, xb, yb, ppm)
+                Xg, Yg = _block_grid(bx, by, zmax, inv)
+                xa, xb, ya, yb = float(Xg.min()), float(Xg.max()), float(Yg.min()), float(Yg.max())
+                img = None
+                if painter.hits(xa, ya, xb, yb).any():  # 그릴 것이 없으면 화소 좌표 계산도 안 함
+                    img = painter.paint(xa, ya, xb, yb, (TILE * BLOCK) / max(xb - xa, 1e-6))
                 if img is not None:
+                    X, Y = _interp(Xg), _interp(Yg)
                     hgt, wid = img.shape[:2]
                     cols = np.clip(((X - xa) / (xb - xa) * wid).astype(int), 0, wid - 1)
                     rows = np.clip(((yb - Y) / (yb - ya) * hgt).astype(int), 0, hgt - 1)
@@ -199,22 +206,23 @@ def render_tiles(op: Opened, epsg: int, styles: list[LayerStyle], out_zip: Path,
                                 continue
                             t = blk[j * TILE:(j + 1) * TILE, i * TILE:(i + 1) * TILE]
                             if t[..., 3].any():
-                                level[(tx, ty)] = np.ascontiguousarray(t)
-                                put(zmax, tx, ty, level[(tx, ty)])
+                                level[(tx, ty)] = put(zmax, tx, ty, np.ascontiguousarray(t))
                 done += 1
                 progress(0.85 * done / total)
         for z in range(zmax - 1, zmin - 1, -1):
-            parents: dict[tuple[int, int], np.ndarray] = {}
-            for (x, y), arr in level.items():
-                big = parents.setdefault((x // 2, y // 2), np.zeros((TILE * 2, TILE * 2, 4), np.uint8))
-                ox, oy = (x % 2) * TILE, (y % 2) * TILE
-                big[oy:oy + TILE, ox:ox + TILE] = arr
-            level = {}
-            for (x, y), big in parents.items():
+            kids: dict[tuple[int, int], list[tuple[int, int]]] = {}
+            for x, y in level:
+                kids.setdefault((x // 2, y // 2), []).append((x, y))
+            nxt: dict[tuple[int, int], bytes] = {}
+            for (px, py), ks in kids.items():  # 부모 하나씩 (한꺼번에 펼치지 않음)
+                big = np.zeros((TILE * 2, TILE * 2, 4), np.uint8)
+                for x, y in ks:
+                    ox, oy = (x % 2) * TILE, (y % 2) * TILE
+                    big[oy:oy + TILE, ox:ox + TILE] = np.asarray(Image.open(io.BytesIO(level[(x, y)])).convert("RGBA"))
                 small = np.asarray(Image.fromarray(big, "RGBA").resize((TILE, TILE), Image.LANCZOS))
                 if small[..., 3].any():
-                    level[(x, y)] = small
-                    put(z, x, y, small)
+                    nxt[(px, py)] = put(z, px, py, small)
+            level = nxt
             progress(0.85 + 0.15 * (zmax - z) / max(1, zmax - zmin))
     progress(1.0)
     return {"tiles": count, "bytes": out_zip.stat().st_size}
