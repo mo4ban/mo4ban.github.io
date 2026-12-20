@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import socket
 import sys
 import threading
@@ -15,6 +16,11 @@ from . import __version__
 from .paths import CONF
 
 TITLE = "산림사업 통합"
+
+
+def with_ext(path: str, ext: str) -> str:
+    """저장 창에서 고른 이름에 확장자가 없으면 붙임 (이름에 점이 있어도: '면적 2.5ha' → '면적 2.5ha.gpx')"""
+    return path if path.lower().endswith("." + ext.lower()) else f"{path}.{ext}"
 
 
 def free_port(start: int = 8765) -> int:
@@ -200,12 +206,35 @@ class Api:
         got = win.create_file_dialog(webview.SAVE_DIALOG, save_filename=name, file_types=(f"{label} (*.{ext})", "모든 파일 (*.*)"))
         if not got:
             return {"ok": False, "cancel": True}
-        path = got if isinstance(got, str) else got[0]
-        if "." not in os.path.basename(path):
-            path += "." + ext
+        path = with_ext(got if isinstance(got, str) else got[0], ext)
         try:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(text)
+        except OSError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "path": path, "name": os.path.basename(path)}
+
+    def save_url(self, url: str, name: str, ext: str, label: str = "파일") -> dict:
+        """GPX·DXF·zip 저장: 프로그램 서버 주소의 파일을 저장 창에서 고른 자리에 (확장자를 꼭 붙임).
+        창 안 기본 내려받기는 사용자가 이름을 바꾸면 확장자 없이 저장되던 것"""
+        import urllib.parse
+        import urllib.request
+        import webview
+        win = self._window()
+        if win is None:
+            return {"ok": False, "error": "창을 찾지 못했습니다"}
+        ext = re.sub(r"[^a-z0-9]", "", str(ext).lower()) or "bin"
+        full = urllib.parse.urljoin(self.base + "/", url)
+        if not full.startswith(self.base + "/"):  # 프로그램 자기 서버 것만
+            return {"ok": False, "error": "저장할 수 없는 주소입니다"}
+        name = re.sub(r'[\\/:*?"<>|]+', " ", str(name or "")).strip() or f"파일.{ext}"
+        got = win.create_file_dialog(webview.SAVE_DIALOG, save_filename=name, file_types=(f"{label} (*.{ext})",))
+        if not got:
+            return {"ok": False, "cancel": True}
+        path = with_ext(got if isinstance(got, str) else got[0], ext)
+        try:
+            with urllib.request.urlopen(full, timeout=120) as r, open(path, "wb") as f:
+                shutil.copyfileobj(r, f)
         except OSError as e:
             return {"ok": False, "error": str(e)}
         return {"ok": True, "path": path, "name": os.path.basename(path)}

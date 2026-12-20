@@ -226,7 +226,7 @@ def run(job: Job, drw=None) -> dict:
         seen: dict[str, int] = {}
         for ln in lines:  # 열린 선은 레이어 이름 + 번호 (예: c-운재로_선1)
             seen[ln.layer] = seen.get(ln.layer, 0) + 1
-            tracks.append((f"{ln.layer}_선{seen[ln.layer]}", ln.pts))
+            tracks.append((f"{ln.layer}_선{seen[ln.layer]}", ln.pts, False))
         gpx = write_gpx(tracks, epsg, job.project, out, wps)
         rep["GPX 트랙"] = len(tracks)
         rep["GPX"] = gpx.name

@@ -25,6 +25,7 @@
   // ---------- 공통 ----------
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
   let toastT;
+  window.forestToast = (m) => toast(m);
   function toast(msg, ms) {
     const t = $('#toast'); t.textContent = msg; t.dataset.show = 'true';
     clearTimeout(toastT); toastT = setTimeout(() => { t.dataset.show = 'false'; }, ms || 3200);
@@ -415,7 +416,7 @@
         '<a class="primary" href="' + base + encodeURIComponent(rep.GPX) + '" download>GPX 저장</a>' +
         '<div class="links"><a href="' + base + encodeURIComponent(rep.DXF) + '" download>경계 DXF 2007 저장</a>' +
         (rep['보고서'] ? '<a href="' + base + encodeURIComponent(rep['보고서']) + '" target="_blank" rel="noopener">점검 보고서 열기 (인쇄, PDF 저장)</a>' : '') +
-        '<a href="/api/jobs/' + state.id + '/zip" download>GPX, DXF, 점검 보고서 한꺼번에 저장 (zip)</a></div>' +
+        '<a href="/api/jobs/' + state.id + '/zip" download="' + esc(rep.GPX.replace(/\.gpx$/i, '')) + '">GPX, DXF, 점검 보고서 한꺼번에 저장 (zip)</a></div>' +
         (rep['웨이포인트'] != null ? '<p class="also">지번 웨이포인트 ' + rep['웨이포인트'] + '개 포함</p>' : '') +
         '<button class="ghost bz-save" type="button" id="bizSaveB">이 사업에 저장 (회사 NAS)</button>' +
         '<button class="ghost" type="button" id="rerun">다시 실행</button>';
@@ -1531,6 +1532,27 @@
   });
   route();
 })();
+
+// 윈도우 프로그램 창 안에서: GPX·DXF·zip 저장 링크는 프로그램 저장 창으로 (확장자를 꼭 붙임 — 창 기본 내려받기는
+// 이름을 바꾸면 확장자 없이 저장되던 것)
+document.addEventListener('click', async (e) => {
+  const a = e.target.closest && e.target.closest('a[download][href]');
+  const api = window.pywebview && window.pywebview.api;
+  if (!a || !api || !api.save_url || a.getAttribute('href') === '#') return;
+  const u = new URL(a.href, location.href);
+  if (u.origin !== location.origin) return;
+  const m = decodeURIComponent(u.pathname).match(/\.(gpx|dxf|zip)$/i);
+  const ext = m ? m[1].toLowerCase() : (/\/zip$/.test(u.pathname) ? 'zip' : '');
+  if (!ext) return;
+  e.preventDefault();
+  const name = m ? decodeURIComponent(u.pathname.split('/').pop()) : (a.getAttribute('download') || '결과') ;
+  const label = { gpx: 'GPX 파일', dxf: 'DXF 도면', zip: '압축 파일' }[ext];
+  try {
+    const r = await api.save_url(u.pathname + u.search, name.replace(/\.(gpx|dxf|zip)$/i, '') + '.' + ext, ext, label);
+    if (r && r.ok && window.forestToast) window.forestToast('저장했습니다: ' + r.name);
+    else if (r && r.error) alert('저장하지 못했습니다: ' + r.error);
+  } catch (err) { alert('저장하지 못했습니다: ' + err); }
+}, true);
 
 // 윈도우 프로그램 창 안에서: 바깥 인터넷 주소는 크롬으로, '새 창' 링크(보고서·사진)는 프로그램 창으로 연다
 document.addEventListener('click', (e) => {
