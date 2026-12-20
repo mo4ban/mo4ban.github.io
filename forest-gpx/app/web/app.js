@@ -130,14 +130,17 @@
       (site ? '<p class="facts">표제란 위치 <b>' + esc(site) + '</b></p>' : '') +
       (legend.length ? '<p class="facts">범례 ' + legend.map(esc).join(', ') + '</p>' : '') +
       '</section>' : '';
-    const items = ringLayers.map((l) => {
+    // 전체 레이어 (면이 없는 열린 선 레이어 — 운재로 등 — 도 고를 수 있게)
+    const items = L.map((l) => {
       const on = state.sel.boundary.includes(l.name);
+      const lines = l.lines || 0;
+      const meta = [l.rings ? l.rings + '개 ' + l.ha + 'ha' : '', lines ? '선 ' + lines + '개' : ''].filter(Boolean).join(' · ') || '면·선 없음';
       const hint = state.info.suggest.boundary.includes(l.name) ? '<span class="hint">추천</span> ' : '';
-      return '<li><label><input type="checkbox" data-b="' + esc(l.name) + '"' + (on ? ' checked' : '') + '>' +
-        '<span class="name">' + hint + esc(l.name) + (l.printed === '꺼짐' ? ' <span class="state">(인쇄 안 됨)</span>' : (l.printed && !l.printed.startsWith('0/') ? ' <span class="hint">인쇄 화면 안</span>' : '')) + '</span><span class="meta num">' + l.rings + '개 ' + l.ha + 'ha</span></label></li>';
+      return '<li><label><input type="checkbox" data-b="' + esc(l.name) + '"' + (on ? ' checked' : '') + (l.rings || lines ? '' : ' disabled') + '>' +
+        '<span class="name">' + hint + esc(l.name) + (l.printed === '꺼짐' ? ' <span class="state">(인쇄 안 됨)</span>' : (l.printed && !l.printed.startsWith('0/') ? ' <span class="hint">인쇄 화면 안</span>' : '')) + '</span><span class="meta num">' + meta + '</span></label></li>';
     }).join('');
     panel.innerHTML =
-      '<section class="sec"><div class="sec-head"><h3>사업대상지 경계</h3></div>' +
+      '<section class="sec"><div class="sec-head"><h3>레이어 선택</h3></div>' +
       '<ul class="layers">' + items + '</ul><p class="also" id="pickNote"></p></section>' + layHtml +
       '<section class="sec"><div class="sec-head"><h3>지번 대조에 쓸 레이어</h3></div>' +
       '<label class="field">도면 속 지적선<select id="selCad">' + layerOptions(ringLayers.slice().sort((a, b) => b.rings - a.rings), state.sel.cadastre) + '</select></label>' +
@@ -173,7 +176,9 @@
       if (seq !== pvSeq) return;
       state.preview = pv;
       draw(pv);
-      if (note) note.textContent = pv.rings.length ? '구역 ' + pv.rings.length + '개, 사업면적 ' + pv.total_ha + 'ha' : '이 레이어에는 닫힌 경계가 없습니다.';
+      const nl = (pv.lines || []).length;
+      if (note) note.textContent = (pv.rings.length ? '구역 ' + pv.rings.length + '개, 사업면적 ' + pv.total_ha + 'ha' : '닫힌 경계(면)가 없습니다. 면 레이어를 함께 고르세요.') +
+        (nl ? ' · 선 ' + nl + '개 (GPX·DXF 에 선으로, 면적에는 안 넣음)' : '');
       setStep('pick', pv.rings.length ? 'done' : 'todo', pv.rings.length ? state.sel.boundary.join(', ') + ', ' + pv.rings.length + '개 구역' : '레이어 선택');
     } catch (e) { toast(e.message); }
   }
@@ -183,7 +188,7 @@
   function draw(pv) {
     show($('#sheet'), false);
     svg.innerHTML = ''; VB.sw = null;
-    if (!pv.rings.length) { show(svg, false); return; }
+    if (!pv.rings.length && !(pv.lines || []).length) { show(svg, false); return; }
     const [x0, y0, x1, y1] = pv.view;
     VB.full = [x0, -y1, x1 - x0, y1 - y0];
     if (!VB.keep) VB.cur = VB.goal = VB.full.slice();
@@ -201,6 +206,12 @@
       e.setAttribute('points', pts(r.pts)); e.setAttribute('class', 'bnd drawing'); e.setAttribute('pathLength', '1');
       e.style.animationDelay = Math.min(i * 60, 600) + 'ms';
       const t = document.createElementNS(NS, 'title'); t.textContent = '구역 ' + (i + 1) + ': ' + r.ha + 'ha (' + r.layer + ')'; e.appendChild(t);
+      gb.appendChild(e);
+    });
+    (pv.lines || []).forEach((r) => {  // 열린 선 (운재로 등)
+      const e = document.createElementNS(NS, 'polyline');
+      e.setAttribute('points', pts(r.pts)); e.setAttribute('class', 'bnd bnd-line');
+      const t = document.createElementNS(NS, 'title'); t.textContent = '선 (' + r.layer + ')'; e.appendChild(t);
       gb.appendChild(e);
     });
     syncLayerToggles();
@@ -324,7 +335,8 @@
     applyView();
   }));
   function applyView() {
-    const canMap = !!(state.preview && state.preview.rings && state.preview.rings.length);
+    show($('#sheet'), false);  // 배치 그림을 보던 중이면 닫음 (도면·지도 단추가 먹통이던 것)
+    const canMap = !!(state.preview && state.preview.rings && (state.preview.rings.length || (state.preview.lines || []).length));
     const mb = document.querySelector('#viewSeg button[data-view="map"]');
     mb.disabled = !canMap;
     // 경계를 아직 안 골랐으면 잠시 도면을 보여 주되, 고르면 바로 지도로 (기본 보기 = 지도)
@@ -334,7 +346,7 @@
     $('#baseWrap').hidden = !canMap; $('#crsSeg').hidden = !canMap; document.querySelector('.sheet-wrap').dataset.view = onMap ? 'map' : 'drawing';
     const ep = mapEpsg();
     document.querySelectorAll('#crsSeg button').forEach((x) => { x.setAttribute('aria-pressed', String(Number(x.dataset.epsg) === ep)); x.textContent = x.dataset.epsg + (state.epsg && Number(x.dataset.epsg) === state.epsg ? ' ✓' : ''); });
-    if (!state.preview || !state.preview.rings.length) return;
+    if (!state.preview || !(state.preview.rings.length || (state.preview.lines || []).length)) return;
     show(svg, !onMap); show($('#coord'), !onMap);
     if (onMap) showGeo(); else { show($('#map'), false); applyVB(); }
   }
@@ -1413,6 +1425,11 @@
       const poly = L.polygon([r.pts].concat(r.holes || []), { color: '#E4572E', weight: 3, opacity: 1, fillColor: '#E4572E', fillOpacity: 0.08, lineJoin: 'round', smoothFactor: 1.5 });
       poly.bindTooltip('구역 ' + (i + 1) + ': ' + r.ha + 'ha', { sticky: true, direction: 'top' });
       poly.addTo(geo.bnd); all.push(...r.pts);
+    });
+    (G.lines || []).forEach((r) => {  // 열린 선 (운재로 등): 같은 색 점선
+      L.polyline(r.pts, { color: '#E4572E', weight: 4, opacity: 1, dashArray: '8 6', lineJoin: 'round' })
+        .bindTooltip('선 (' + r.layer + ')', { sticky: true, direction: 'top' }).addTo(geo.bnd);
+      all.push(...r.pts);
     });
     syncGeoLayers();
     if (all.length && state.geoFitFor !== state.id) geo.pendingFit = { pts: all, id: state.id };

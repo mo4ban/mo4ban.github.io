@@ -26,7 +26,7 @@ from shapely.ops import unary_union
 
 from .areas import ha_trunc
 from .convert_dwg import convert
-from .extract import Drawing, looks_like_jibun, read_drawing, select
+from .extract import Drawing, looks_like_jibun, read_drawing, select, select_lines
 from .pipeline import Job, run
 from .paths import CONF, DATA
 
@@ -51,7 +51,7 @@ def _suggest(drw: Drawing) -> dict:
     layers = []
     for li in drw.layers.values():
         rings = [r for r in li.rings if r.area <= 1000e4]
-        layers.append({"name": li.name, "score": li.score, "rings": len(rings),
+        layers.append({"name": li.name, "score": li.score, "rings": len(rings), "lines": len(li.lines),
                        "ha": str(ha_trunc(sum(r.area for r in rings))),
                        "texts": txt_count.get(li.name, 0), "jibun_texts": jib_count.get(li.name, 0),
                        "median_y": li.median_y})
@@ -187,9 +187,11 @@ def preview(jid: str, req: PreviewReq):
     j = JOBS.get(jid) or _404()
     drw: Drawing = j.get("drawing") or _404()
     rings, notes = select(drw, req.boundary)
-    if not rings:
-        return {"rings": [], "parcels": [], "labels": [], "notes": notes}
-    U = unary_union([r.geom for r in rings])
+    lines = select_lines(drw, req.boundary)  # 열린 선 (운재로 등) — 면적에는 안 들어감
+    if not rings and not lines:
+        return {"rings": [], "lines": [], "parcels": [], "labels": [], "notes": notes}
+    from shapely.geometry import LineString
+    U = unary_union([r.geom for r in rings] + [LineString(ln.pts) for ln in lines])
     minx, miny, maxx, maxy = U.bounds
     m = max(maxx - minx, maxy - miny, 50) * 0.15
     view = (minx - m, miny - m, maxx + m, maxy + m)
@@ -211,14 +213,17 @@ def preview(jid: str, req: PreviewReq):
               if L in req.jibun_text and view[0] <= x <= view[2] and view[1] <= y <= view[3]][:1500]
     out = {"view": view, "rings": [{"pts": _xy(r.track_xy()), "ha": str(ha_trunc(r.area)), "layer": r.layer}
                                    for r in rings],
-           "total_ha": str(ha_trunc(U.area)), "parcels": parcels, "labels": labels, "notes": notes}
+           "lines": [{"pts": _xy(ln.pts), "layer": ln.layer} for ln in lines],
+           "total_ha": str(ha_trunc(unary_union([r.geom for r in rings]).area)) if rings else "0",
+           "parcels": parcels, "labels": labels, "notes": notes}
     if req.epsg:
         from pyproj import Transformer
         t = Transformer.from_crs(req.epsg, 4326, always_xy=True)
         ll = lambda pts: [[round(la, 7), round(lo, 7)] for lo, la in (t.transform(x, y) for x, y in pts)]
         out["geo"] = {"epsg": req.epsg,
                       "rings": [{"pts": ll(r.track_xy()), "holes": [ll(h) for h in r.tracks()[1:]], "ha": str(ha_trunc(r.area)),
-                                 "layer": r.layer} for r in rings]}
+                                 "layer": r.layer} for r in rings],
+                      "lines": [{"pts": ll(ln.pts), "layer": ln.layer} for ln in lines]}
     return out
 
 

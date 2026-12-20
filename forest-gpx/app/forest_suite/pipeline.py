@@ -5,6 +5,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from shapely.geometry import LineString
 from shapely.ops import unary_union
 
 from . import cadastral_check as cc
@@ -12,7 +13,7 @@ from . import crs as crsmod
 from .areas import ha_trunc, sums_agree
 from .convert_dwg import convert
 from .dxf_export import verify, write_dxf2007
-from .extract import read_drawing, select
+from .extract import read_drawing, select, select_lines
 from .gpx_export import safe_filename, unique_path, write_gpx
 
 
@@ -59,15 +60,21 @@ def run(job: Job, drw=None) -> dict:
     rep["도면 DXF 버전"] = drw.dxfversion
     rep["사업명 후보"] = drw.title_candidates
     rings, notes = select(drw, job.boundary_layers, job.max_ha)
+    lines = select_lines(drw, job.boundary_layers)
     rep["경고"] += notes
     if not rings:
         rep["결과"] = "경계를 찾지 못했습니다"
+        if lines:
+            rep["경고"].append(f"고른 레이어에 열린 선 {len(lines)}개만 있습니다. 면(닫힌 경계) 레이어를 함께 고르세요.")
         return rep
     U = unary_union([r.geom for r in rings])
     rep["지번표"] = {}
     rep["경계"] = {"레이어": job.boundary_layers, "구역 수": len(rings), "사업면적": f"{ha_trunc(U.area)}ha",
                  "구역": [{"면적": f"{ha_trunc(r.area)}ha", "꼭짓점": len(r.vertices), "레이어": r.layer,
                          "핸들": r.handle} for r in rings]}
+    if lines:
+        rep["경계"]["선 수"] = len(lines)
+        rep["경계"]["선"] = [{"길이": f"{LineString(ln.pts).length:,.0f}m", "레이어": ln.layer, "핸들": ln.handle} for ln in lines]
     overlap = sum(r.area for r in rings) - U.area
     if overlap > 1.0:  # 버림 전 ㎡ 로 판단해야 절사 차이에 묻히지 않는다
         rep["경고"].append(f"구역끼리 {overlap:,.1f}㎡ 겹칩니다. 사업면적은 겹친 부분을 한 번만 셉니다"
@@ -77,7 +84,7 @@ def run(job: Job, drw=None) -> dict:
 
     # 3. DXF 2007 저장 + 원도면 대조
     stem = safe_filename(job.project)
-    dxf_out = write_dxf2007(rings, unique_path(out, f"{stem}_경계", ".dxf"))
+    dxf_out = write_dxf2007(rings, unique_path(out, f"{stem}_경계", ".dxf"), lines)
     checks = verify(rings, dxf_out)
     rep["DXF"] = dxf_out.name
     rep["원도면 대조"] = [asdict(c) for c in checks]
@@ -216,6 +223,10 @@ def run(job: Job, drw=None) -> dict:
             tracks.append((f"구역{i}", r.track_xy()))
             for k, h in enumerate(r.tracks()[1:], 1):
                 tracks.append((f"구역{i}_제외{k}", h))
+        seen: dict[str, int] = {}
+        for ln in lines:  # 열린 선은 레이어 이름 + 번호 (예: c-운재로_선1)
+            seen[ln.layer] = seen.get(ln.layer, 0) + 1
+            tracks.append((f"{ln.layer}_선{seen[ln.layer]}", ln.pts))
         gpx = write_gpx(tracks, epsg, job.project, out, wps)
         rep["GPX 트랙"] = len(tracks)
         rep["GPX"] = gpx.name

@@ -161,6 +161,7 @@ button, input { font: inherit; color: inherit; }
   stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 0;
 }
 .bnd.drawing { animation: draw 900ms var(--ease-out) both; }
+.bnd.bnd-line { fill: none; stroke-dasharray: 8 6; vector-effect: non-scaling-stroke; }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 .vtx { fill: var(--sheet); stroke: var(--boundary); stroke-width: 1.4; }
 .flag { fill: var(--caution); }

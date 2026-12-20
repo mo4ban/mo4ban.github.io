@@ -8,7 +8,7 @@ import ezdxf
 from shapely.ops import unary_union
 
 from .areas import ha_trunc
-from .extract import Ring, _ring_from
+from .extract import OpenLine, Ring, _ring_from
 
 OUT_LAYER = "사업대상지경계"
 APPID = "FOREST_SUITE"  # 내보낸 DXF 선에 붙이는 표시 (원래 레이어·핸들)
@@ -24,7 +24,7 @@ class Check:
     detail: str
 
 
-def write_dxf2007(rings: list[Ring], out: Path) -> Path:
+def write_dxf2007(rings: list[Ring], out: Path, lines: list[OpenLine] | None = None) -> Path:
     doc = ezdxf.new("R2007", setup=False)
     doc.header["$INSUNITS"] = 6  # meters
     doc.layers.add(OUT_LAYER, color=1)
@@ -38,6 +38,10 @@ def write_dxf2007(rings: list[Ring], out: Path) -> Path:
         for h in r.holes:  # 해치 구멍은 같은 레이어에 따로 닫힌 선으로, 표시를 달아 둔다
             hp = msp.add_lwpolyline(h, close=True, dxfattribs={"layer": OUT_LAYER})
             hp.set_xdata(APPID, [(1000, "role=hole"), (1000, f"src_handle={r.handle}")])
+    for ln in lines or []:  # 열린 선(운재로 등)은 닫지 않고 그대로, 표시를 달아 둔다
+        lp = msp.add_lwpolyline([(x, y, b) for x, y, b in ln.vertices], format="xyb", close=False,
+                                dxfattribs={"layer": OUT_LAYER})
+        lp.set_xdata(APPID, [(1000, "role=line"), (1000, f"src_layer={ln.layer}"), (1000, f"src_handle={ln.handle}")])
     out.parent.mkdir(parents=True, exist_ok=True)
     doc.saveas(out)
     return out

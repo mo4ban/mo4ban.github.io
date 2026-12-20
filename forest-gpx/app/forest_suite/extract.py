@@ -1,4 +1,4 @@
-"""모형 공간에서 사업대상지 경계 후보를 찾고, 고른 레이어의 폐합 도형을 뽑는다."""
+"""모형 공간에서 사업대상지 경계 후보를 찾고, 고른 레이어의 폐합 도형(면)과 열린 선(운재로 등)을 뽑는다."""
 from __future__ import annotations
 
 import math
@@ -55,10 +55,21 @@ class Ring:
 
 
 @dataclass
+class OpenLine:
+    """닫히지 않은 선 (운재로·작업로 등). GPX·DXF 에 선으로만 나가고 사업면적에는 안 들어감"""
+    layer: str
+    handle: str
+    dxftype: str
+    vertices: list[tuple[float, float, float]]  # x, y, bulge (원본 그대로)
+    pts: list[tuple[float, float]]              # 호를 채운 선
+
+
+@dataclass
 class LayerInfo:
     name: str
     counts: dict[str, int] = field(default_factory=dict)
     rings: list[Ring] = field(default_factory=list)
+    lines: list[OpenLine] = field(default_factory=list)
     ys: list[float] = field(default_factory=list)
     score: int = 0
 
@@ -123,6 +134,29 @@ def _ring_from(e) -> Ring | None:
     if poly.area <= 0:
         return None
     return Ring(e.dxf.layer, e.dxf.handle, t, verts, poly, bad, pts)
+
+
+def _line_from(e) -> OpenLine | None:
+    """열린 LWPOLYLINE·POLYLINE·LINE → OpenLine (면이 되는 것은 _ring_from 이 먼저 가져감)"""
+    t = e.dxftype()
+    if t == "LINE":
+        a, b = e.dxf.start, e.dxf.end
+        verts = [(a.x, a.y, 0.0), (b.x, b.y, 0.0)]
+        pts = [(a.x, a.y), (b.x, b.y)]
+    elif t in ("LWPOLYLINE", "POLYLINE"):
+        if t == "POLYLINE" and not e.is_2d_polyline:
+            return None
+        verts = ([(p[0], p[1], p[2]) for p in e.get_points("xyb")] if t == "LWPOLYLINE" else
+                 [(v.dxf.location.x, v.dxf.location.y, v.dxf.get("bulge", 0.0)) for v in e.vertices])
+        try:
+            pts = [(v.x, v.y) for v in make_path(e).flattening(FLATTEN_M)]
+        except Exception:  # 해석할 수 없는 선은 건너뜀
+            return None
+    else:
+        return None
+    if len(pts) < 2 or math.dist(pts[0], pts[-1]) == 0 and len(pts) == 2:
+        return None
+    return OpenLine(e.dxf.layer, e.dxf.handle, t, verts, pts)
 
 
 def _rings_from_hatch(e) -> list[Ring]:
@@ -202,6 +236,14 @@ def read_drawing(path: str, text_layers: set[str] | None = None) -> Drawing:
             r = _ring_from(e)
             if r:
                 li.rings.append(r)
+            else:
+                ln = _line_from(e)
+                if ln:
+                    li.lines.append(ln)
+        elif t == "LINE":
+            ln = _line_from(e)
+            if ln:
+                li.lines.append(ln)
         elif t == "HATCH":
             # 해치는 같은 레이어의 선과 따로 '레이어 (해치)' 항목으로 둔다 (다른 사업의 채우기가 섞이는 것 방지)
             hl = L + HATCH_SUFFIX
@@ -308,7 +350,15 @@ def select(drw: Drawing, layer_names: list[str], max_ha: float = 1000, min_m2: f
             if r.area < 10:
                 notes.append(f"'{name}' 핸들 {r.handle}: 면적 {r.area:.1f}㎡의 아주 작은 조각입니다.")
             rings.append(r)
-    return rings, notes
+    seen: dict[str, int] = {}  # 같은 경고는 한 줄로 (도곽 6개면 6줄 나오던 것)
+    for n in notes:
+        seen[n] = seen.get(n, 0) + 1
+    return rings, [n + (f" ({k}개)" if k > 1 else "") for n, k in seen.items()]
+
+
+def select_lines(drw: Drawing, layer_names: list[str]) -> list[OpenLine]:
+    """고른 레이어의 열린 선 (운재로 등)"""
+    return [ln for name in layer_names for ln in (drw.layers[name].lines if name in drw.layers else [])]
 
 
 JIBUN_RE = re.compile(r"^\s*(산)?\s*(\d+)(?:\s*-\s*(\d+))?\s*([^\d\s-])?")
