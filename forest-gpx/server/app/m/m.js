@@ -76,15 +76,23 @@
     tab(location.hash.slice(1) || S.tab);
   }
 
+  const VIEWS = { today: () => renderToday(), map: () => renderMap(), workers: () => renderWorkers(), more: () => renderMore() };
+  const FULL = { map: 1, parcels: 1 };          // 지도가 화면 가득 차는 탭
+  const UNDER = { map: 'more', workers: 'more' };  // 더보기 안에 있는 화면 → 아래 탭은 더보기에 불
   function tab(k) {
-    if (!['today', 'map', 'workers', 'more'].includes(k)) k = 'today';
+    const parts = String(k || '').split('/');
+    let name = parts[0];
+    if (!VIEWS[name]) name = 'today';
     stop();
-    S.tab = k;
-    if (location.hash.slice(1) !== k) history.replaceState(null, '', '#' + k);
-    document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === k ? 'page' : 'false'));
+    S.tab = name;
+    const h = [name].concat(parts.slice(1)).join('/');
+    if (location.hash.slice(1) !== h) history.replaceState(null, '', '#' + h);
+    const lit = UNDER[name] || name;
+    document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === lit ? 'page' : 'false'));
     S.map = null;
-    main().className = k === 'map' ? 'full' : '';
-    ({ today: renderToday, map: renderMap, workers: renderWorkers, more: renderMore })[k]();
+    main().className = FULL[name] ? 'full' : '';
+    main().scrollTop = 0; window.scrollTo(0, 0);
+    VIEWS[name](parts.slice(1).map(decodeURIComponent));
   }
   function stop() { clearTimeout(S.timer); S.timer = 0; }
   function projSelect(id, all) {
@@ -372,10 +380,16 @@
   // ---------------- 더보기 ----------------
   async function renderMore() {
     let h = {}; try { h = await (await fetch('/api/health')).json(); } catch (e) { /* 무시 */ }
-    main().innerHTML = '<div class="card"><b>' + esc(S.me.display_name || S.me.username) + '</b> <span class="muted">(' + esc(S.me.username) + (S.me.role === 'admin' ? ' · 관리자' : '') + ')</span>' +
+    const photo = 'https://' + location.hostname + ':5443/';
+    const mi = (href, t, sub, end, ext) => '<a class="mi" href="' + href + '"' + (ext ? ' target="_blank" rel="noopener"' : '') + '><span><b>' + t + '</b><small>' + sub + '</small></span><em>' + end + '</em></a>';
+    main().innerHTML = '<nav class="card menu" aria-label="더보기">' +
+      mi('#map', '현장 지도', '근로자 위치·동선·사업 경계', '›') + mi('#workers', '근로자', '등록코드·연락', '›') +
+      mi(esc(photo), '준공사진', '사진 서버로 바로 가기', '↗', true) +
+      '<div class="mi off"><span><b>경계추출</b><small>PC 전용 — 만든 경계는 「사업」에서 보입니다</small></span><em>PC</em></div></nav>' +
+      '<div class="card"><b>' + esc(S.me.display_name || S.me.username) + '</b> <span class="muted">(' + esc(S.me.username) + (S.me.role === 'admin' ? ' · 관리자' : '') + ')</span>' +
       '<div class="stack"><button class="btn wide" id="pw" type="button">내 비밀번호 바꾸기</button><button class="btn wide" id="lo" type="button">로그아웃</button></div></div>' +
       '<div class="card"><b>홈 화면에 추가</b><p class="muted">아이폰: 사파리 아래 공유 버튼 → 홈 화면에 추가<br>안드로이드: 크롬 오른쪽 위 메뉴 → 홈 화면에 추가 (또는 앱 설치)</p></div>' +
-      '<div class="card"><b>PC 통합 프로그램에서 하는 것</b><p class="muted">사업 만들기·파일, 배정 바꾸기, GPX 내보내기, 동선 재생, 계정 관리는 사무실 통합 프로그램의 사업·현장관리 메뉴에서 합니다.</p></div>' +
+      '<div class="card"><b>PC 통합 프로그램에서 하는 것</b><p class="muted">폰에서는 보기만 합니다. 사업 만들기·파일 올리기, 사업분석 저장·엑셀, 배정 바꾸기, GPX 내보내기, 동선 재생, 계정 관리는 사무실 통합 프로그램에서 합니다.</p></div>' +
       '<p class="muted" style="text-align:center">' + esc(h.name || '산림사업 서버') + ' ' + esc(h.version || '') + ' · ' + esc(location.host) + '</p>';
     $('#lo').addEventListener('click', () => { if (confirm('로그아웃할까요?')) logout(false); });
     $('#pw').addEventListener('click', () => {
@@ -389,6 +403,14 @@
     });
   }
 
+  // ---------------- 다른 화면 파일(mbiz·mparcels·mbids)과 같이 쓰는 것 ----------------
+  const won = (n) => n == null || n === '' || isNaN(n) ? '-' : Math.abs(n) >= 1e8
+    ? (Math.trunc(n / 1e8) + '억 ' + (Math.round(Math.abs(n) % 1e8 / 1e4) ? Math.round(Math.abs(n) % 1e8 / 1e4).toLocaleString('ko-KR') + '만' : '')).trim()
+    : Math.round(n / 1e4).toLocaleString('ko-KR') + '만';
+  window.FM = { S, $, esc, api, toast, sheet, save, main, tab, won, today, VIEWS, BASES,
+    loading: (t) => { main().innerHTML = '<p class="empty">' + esc(t || '받는 중') + '</p>'; },
+    fail: (e) => { main().innerHTML = '<p class="empty">' + esc(e && e.message || e) + '</p>'; } };
+
   // ---------------- 시작 ----------------
   document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => tab(b.dataset.tab)));
   window.addEventListener('hashchange', () => { if (S.token && S.me) tab(location.hash.slice(1)); });
@@ -396,5 +418,6 @@
     if (document.visibilityState === 'visible' && S.token && S.me && (S.tab === 'today' || S.tab === 'map')) tab(S.tab);
   });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/m/sw.js', { scope: '/m/' }).catch(() => {});
-  if (S.token) start(); else renderLogin();
+  // 다른 화면 파일이 다 읽힌 뒤 시작
+  window.addEventListener('DOMContentLoaded', () => { if (S.token) start(); else renderLogin(); });
 })();

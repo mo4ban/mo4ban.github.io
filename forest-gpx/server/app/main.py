@@ -623,3 +623,8 @@ app.include_router(wmap.router)
 from . import drawings  # noqa: E402
 
 app.include_router(drawings.router)
+
+# ---- 폰 웹 전체 메뉴 (사업분석·필지·입찰, 조회만) ----
+from . import mweb  # noqa: E402
+
+app.include_router(mweb.router)
