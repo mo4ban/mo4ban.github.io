@@ -1253,7 +1253,7 @@ body.pl-open { overflow: hidden; }
 .fxd-st { position: absolute; left: 0; top: 0; display: block; transform-origin: 50% 50%; cursor: pointer; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
 .fxd-st svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .leaflet-marker-icon.fxd-hm { width: 0 !important; height: 0 !important; overflow: visible; }
-.fxd-hb { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.fxd-hbx { position: absolute; left: 0; top: 0; width: 0; height: 0; margin: 0; padding: 0; border: 0; transform-origin: 0 0; }
 .fxd-hf { position: absolute; outline: 1.5px dashed #1E7BFF; outline-offset: 2px; }
 .fxd-h { position: absolute; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; background: #fff; border: 1.6px solid #1E7BFF; border-radius: 2px; pointer-events: auto; box-shadow: 0 1px 3px rgba(0,0,0,.35); touch-action: none; }
 .fxd-h.h-nw { left: 0; top: 0; cursor: nwse-resize; } .fxd-h.h-n { left: 50%; top: 0; cursor: ns-resize; } .fxd-h.h-ne { left: 100%; top: 0; cursor: nesw-resize; }

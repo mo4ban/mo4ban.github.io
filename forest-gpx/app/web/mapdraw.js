@@ -188,13 +188,14 @@
     const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const LL = (p) => L.latLng(p[0], p[1]);
     const textPt = (it) => it.pt || (it.size ? Math.round(SH.pxToPt(it.size)) : 12);
-    // 마커 크기는 땅 위 m (wm·hm). 예전 것(없음)은 지금 화면 크기를 m 로 바꿔 넣음
-    function sizeOf(it, m_) {
-      if (!(it.wm > 0)) {
-        if (isStamp(it.icon)) { it.wm = 120 * m_; it.hm = (it.icon === 'sign-entry' ? 44 : 40) * m_; }
-        else { it.wm = it.hm = ICON_BASE * ((it.size || 17) / 17) * m_; }
+    // 마커 크기는 화면 px (w·h) — 확대·축소해도 같은 크기 (사용자 요청: 스크롤할 때 크기 바뀌지 않게)
+    function sizeOf(it) {
+      if (!(it.w > 0)) {
+        if (isStamp(it.icon)) { it.w = 120; it.h = it.icon === 'sign-entry' ? 44 : 40; }
+        else { it.w = it.h = ICON_BASE * ((it.size || 17) / 17); }
       }
-      if (!(it.hm > 0)) it.hm = it.wm;
+      if (!(it.h > 0)) it.h = it.w;
+      delete it.wm; delete it.hm;
     }
 
     // ----- 도구 상자 -----
@@ -240,8 +241,7 @@
       const showPt = !type || type === 'text';
       const curDash = cur.dash || 'solid';
       const curPt = it ? textPt(it) : style.pt || 12;
-      const m_ = it && it.type === 'marker' ? mppAt(map, it.pts[0][0]) : 0;
-      if (it && it.type === 'marker') sizeOf(it, m_);
+      if (it && it.type === 'marker') sizeOf(it);
       const num = (k, v, unit, step) => '<label class="fxd-num">' + k + ' <input type="number" data-num="' + k + '" value="' + v + '" step="' + (step || 1) + '"> ' + unit + '</label>';
       $('[data-pop="style"]').innerHTML =
         '<p class="fxd-ph">' + (it ? '고른 것 바꾸기' : '새로 그릴 색') + '</p>' +
@@ -250,10 +250,10 @@
         (!it ? '<p class="fxd-ph">거리·면적 결과 상자</p><div class="fxd-seg"><button type="button" data-boxes="1" class="' + (style.boxes !== false ? 'on' : '') + '">모두 보이기</button><button type="button" data-boxes="0" class="' + (style.boxes === false ? 'on' : '') + '">모두 숨기기</button></div>' : '') +
         (showD ? '<p class="fxd-ph">선 모양</p><div class="fxd-seg fxd-dash">' + SH.LINE_KINDS.filter(([k]) => type !== 'circle' || !['road', 'entry'].includes(k)).map(([k, t]) => '<button type="button" data-dash="' + k + '" class="' + (curDash === k ? 'on' : '') + '" title="' + t + '">' + lineSample(k, cur.color || '#FFD60A') + '<small>' + t + '</small></button>').join('') + '</div>' : '') +
         (showPt ? '<p class="fxd-ph">글자 크기 <small>pt = 인쇄했을 때 종이 위 크기</small></p><div class="fxd-seg fxd-pt"><button type="button" data-pt="-">−</button><b>' + curPt + ' pt</b><button type="button" data-pt="+">+</button></div><div class="fxd-seg fxd-pt">' + PT.map((v) => '<button type="button" data-pt="' + v + '" class="' + (curPt === v ? 'on' : '') + '">' + v + '</button>').join('') + '</div>' : '') +
-        (it && it.type === 'circle' ? '<p class="fxd-ph">원</p><div class="fxd-row">' + num('반지름', Math.round(it.r * 10) / 10, 'm', 0.5) + '</div><div class="fxd-seg"><button type="button" data-tog="fill" class="' + (it.fill !== false ? 'on' : '') + '">안 채우기 옅게</button><button type="button" data-tog="showR" class="' + (it.showR !== false ? 'on' : '') + '">반지름 글자</button></div>' : '') +
-        (!it && type === 'circle' ? '<div class="fxd-seg"><button type="button" data-tog="fill" class="' + (style.fill !== false ? 'on' : '') + '">안 채우기 옅게</button><button type="button" data-tog="showR" class="' + (style.showR !== false ? 'on' : '') + '">반지름 글자</button></div>' : '') +
+        (it && it.type === 'circle' ? '<p class="fxd-ph">원</p><div class="fxd-row">' + num('반지름', Math.round(it.r * 10) / 10, 'm', 0.5) + '</div><p class="fxd-ph">원 안쪽</p>' + fillSeg(it.fill !== false) + '<div class="fxd-seg"><button type="button" data-tog="showR" class="' + (it.showR !== false ? 'on' : '') + '">반지름 글자</button></div>' : '') +
+        (!it && type === 'circle' ? '<p class="fxd-ph">원 안쪽</p>' + fillSeg(style.fill !== false) + '<div class="fxd-seg"><button type="button" data-tog="showR" class="' + (style.showR !== false ? 'on' : '') + '">반지름 글자</button></div>' : '') +
         (it && it.type === 'marker' ? '<p class="fxd-ph">크기·각도 <small>모서리 끌기·위 동그라미 끌기로도</small></p><div class="fxd-row">' + num('각도', Math.round(it.rot || 0), '°') +
-          num('폭', Math.round(it.wm * 10) / 10, 'm', 0.5) + (isStamp(it.icon) ? num('높이', Math.round(it.hm * 10) / 10, 'm', 0.5) : '') + '</div>' : '') +
+          num('폭', Math.round(it.w), 'px') + (isStamp(it.icon) ? num('높이', Math.round(it.h), 'px') : '') + '</div>' : '') +
         (showS ? '<p class="fxd-ph">마커 크기 <small>놓은 뒤 모서리를 끌어 바꿀 수 있음</small></p><div class="fxd-seg">' + SIZES.map(([s, t]) => '<button type="button" data-size="' + s + '" class="' + ((cur.size || 17) === s ? 'on' : '') + '">' + t + '</button>').join('') + '</div>' : '') +
         (it ? '<div class="fxd-row">' + (it.type === 'text' || it.type === 'marker' ? '<button type="button" class="btn sm line" data-act="edit">' + (it.type === 'text' ? '글자 고치기' : it.icon === 'sign-entry' ? '표지 글자 고치기' : '이름 고치기') + '</button>' : '') +
           (it.type === 'marker' ? '<button type="button" class="btn sm line" data-act="icon">기호 바꾸기</button>' : '') +
@@ -278,7 +278,7 @@
       let body = '';
       if (tab === 'stamp') {
         body = '<div class="fxd-mgrid st">' + SH.STAMPS.map(([k, t]) => '<button type="button" class="fxd-mi' + (curIcon === k ? ' on' : '') + '" data-icon="' + k + '" title="' + t + '"><span class="fxd-stw">' + SH.stampSvg(k, 54, k === 'sign-entry' ? 22 : 18, c, '진입로') + '</span><small>' + t + '</small></button>').join('') + '</div>' +
-          '<p class="fxd-note">놓은 뒤 모서리를 끌어 크기, 위 동그라미를 끌어 각도 (엑셀 그림처럼)</p>';
+          '<p class="fxd-note">화살표: 시작점 → 목적지 두 번 누르면 그 방향·길이로. 놓은 뒤에도 모서리를 끌어 크기, 위 동그라미를 끌어 각도</p>';
       } else if (tab === 'line') {
         body = '<div class="fxd-mgrid st">' + SH.LINE_KINDS.map(([k, t]) => '<button type="button" class="fxd-mi' + (tool === 'line' && style.dash === k ? ' on' : '') + '" data-lkind="' + k + '" title="' + t + '"><span class="fxd-stw">' + lineSample(k, c) + '</span><small>' + t + '</small></button>').join('') + '</div>' +
           '<p class="fxd-note">지도를 따라 점을 찍어 그립니다 (굽은 길도 그대로) · 끝: 두 번 누르기·Enter</p>';
@@ -300,11 +300,13 @@
       snapshot();
       const k = inp.dataset.num;
       if (k === '각도') it.rot = ((v % 360) + 360) % 360;
-      else if (k === '폭' && v > 0) { if (!isStamp(it.icon)) it.hm = v; it.wm = v; }
-      else if (k === '높이' && v > 0) it.hm = v;
+      else if (k === '폭' && v > 0) { if (!isStamp(it.icon)) it.h = v; it.w = v; }
+      else if (k === '높이' && v > 0) it.h = v;
       else if (k === '반지름' && v > 0) it.r = v;
       redraw(it); save();
     });
+    // 원 안쪽: 투명(색 없음) / 옅게 채우기
+    const fillSeg = (on) => '<div class="fxd-seg"><button type="button" data-fill="0" class="' + (on ? '' : 'on') + '">투명 (색 없음)</button><button type="button" data-fill="1" class="' + (on ? 'on' : '') + '">옅게 채우기</button></div>';
     // 선 기호 견본 (기호 상자·선 모양 단추)
     function lineSample(k, c) {
       const y = 9, d = SH.dashArray(k, 2.5);
@@ -324,6 +326,7 @@
       if (b.dataset.dash) { const it0 = sel && items.find((x) => x.id === sel); if (it0) { snapshot(); it0.dash = b.dataset.dash; redraw(it0); } else style.dash = b.dataset.dash; save(); renderStylePop(); return; }
       if (b.dataset.pt) { const it0 = sel && items.find((x) => x.id === sel); const v = b.dataset.pt === '+' || b.dataset.pt === '-' ? Math.min(72, Math.max(6, ((it0 ? textPt(it0) : style.pt) || 12) + (b.dataset.pt === '+' ? 1 : -1))) : +b.dataset.pt;
         if (it0) { snapshot(); it0.pt = v; delete it0.size; redraw(it0); } else style.pt = v; save(); renderStylePop(); return; }
+      if (b.dataset.fill) { const it0 = sel && items.find((x) => x.id === sel); const v = b.dataset.fill === '1'; if (it0) { snapshot(); it0.fill = v; redraw(it0); } else style.fill = v; save(); renderStylePop(); return; }
       if (b.dataset.tog) { const it0 = sel && items.find((x) => x.id === sel); const k = b.dataset.tog; if (it0) { snapshot(); it0[k] = !(it0[k] !== false); redraw(it0); } else style[k] = !(style[k] !== false); save(); renderStylePop(); return; }
       if (act === 'toggle') { setOpen(!open); return; }
       if (b.dataset.tool) { setTool(tool === b.dataset.tool ? null : b.dataset.tool); return; }
@@ -386,7 +389,8 @@
         dist: '재고 싶은 길을 따라 누르세요 · 끝: 두 번 누르기·Enter · 취소: Esc',
         area: '둘레를 따라 누르세요 · 끝: 첫 점·두 번 누르기·Enter · 취소: Esc',
         text: '글자를 넣을 곳을 누르세요',
-        marker: '‘' + (MNAME[style.icon] || '마커') + '’ 놓을 곳을 누르세요 · 계속 놓을 수 있음 · 끝: Esc',
+        marker: isArrow(style.icon) ? '‘' + MNAME[style.icon] + '’ 시작점을 누르고, 가리킬 곳(목적지)을 누르세요 · 끝: Esc'
+          : '‘' + (MNAME[style.icon] || '마커') + '’ 놓을 곳을 누르세요 · 계속 놓을 수 있음 · 끝: Esc',
         circle: '원의 중심을 누르고, 반지름이 될 곳을 한 번 더 누르세요 · 취소: Esc',
       };
       h.hidden = !tool; h.innerHTML = tool ? esc(T[tool]) + (tool === 'marker' ? ' <button type="button" class="fxd-hb" data-act="icon">기호 고르기</button>' : '') : '';
@@ -409,7 +413,14 @@
       if (!tool) { if (sel) select(null); return; }
       const p = e.latlng;
       if (tool === 'text') { placeText(p); return; }
-      if (tool === 'marker') { placeMarker(p); return; }
+      if (tool === 'marker') {
+        // 화살표: 처음 점(꼬리) → 목적지(머리) 두 번 누르면 그 방향·길이로 (진입로 표지는 한 번 누르기)
+        if (isArrow(style.icon)) {
+          if (!draft) { draft = { type: 'arrow', a: [p.lat, p.lng] }; drawDraft(null); return; }
+          const a = LL(draft.a); draft = null; drawDraft(null); placeArrow(a, p); return;
+        }
+        placeMarker(p); return;
+      }
       if (tool === 'circle') {
         if (!draft) { draft = { type: 'circle', pts: [[p.lat, p.lng]], r: 0, color: style.color, width: style.width, dash: style.dash === 'road' || style.dash === 'entry' ? 'solid' : style.dash, fill: style.fill !== false, showR: style.showR !== false }; drawDraft(null); return; }
         draft.r = vincenty(LL(draft.pts[0]), p); finishDraft(true); return;
@@ -434,6 +445,17 @@
     function drawDraft(cur) {
       dLayers.forEach((l) => map.removeLayer(l)); dLayers = [];
       if (!draft) { liveRes(''); return; }
+      if (draft.type === 'arrow') {
+        const a = LL(draft.a);
+        dLayers.push(L.circleMarker(a, { renderer: rend, radius: 4, color: '#fff', weight: 2, fillColor: style.color, fillOpacity: 1, interactive: false }).addTo(map));
+        if (cur) {
+          const g = arrowGeom(a, cur);
+          dLayers.push(L.marker(g.mid, { pane: 'fxDrawLbl', interactive: false, keyboard: false, opacity: 0.75,
+            icon: L.divIcon({ className: 'fxd-mk', html: stampHtml(style.icon, g.w, g.h, g.rot, style.color, ''), iconSize: [0, 0] }) }).addTo(map));
+          liveRes('<b>' + Math.round(g.rot) + '°</b><small>목적지를 누르면 화살표 · 취소: Esc</small>');
+        } else liveRes('<small>화살표가 가리킬 곳(목적지)을 누르세요</small>');
+        return;
+      }
       if (draft.type === 'circle') {
         const c = LL(draft.pts[0]);
         dLayers.push(L.circleMarker(c, { renderer: rend, radius: 4, color: '#fff', weight: 2, fillColor: draft.color, fillOpacity: 1, interactive: false }).addTo(map));
@@ -458,6 +480,7 @@
     function finishDraft(keep) {
       if (!draft) return;
       const d = draft; draft = null; drawDraft(null);
+      if (d.type === 'arrow') return;
       if (d.type === 'circle') {
         if (keep && d.r > 0.5) { snapshot(); const it = { id: uid(), ...d }; items.push(it); redraw(it); save(); select(it.id); }
         return;
@@ -486,11 +509,29 @@
     function placeText(p) {
       inlineInput(p, '', '넣을 글자', (t) => { if (!t) return; snapshot(); const it = { id: uid(), type: 'text', pts: [[p.lat, p.lng]], text: t, color: style.color, pt: style.pt || 12 }; items.push(it); redraw(it); save(); });
     }
+    const isArrow = (k) => isStamp(k) && k !== 'sign-entry';
+    function stampHtml(icon, w, h, rot, color, text) {
+      return '<span class="fxd-st" style="width:' + w.toFixed(1) + 'px;height:' + h.toFixed(1) + 'px;transform:translate(-50%,-50%) rotate(' + rot + 'deg)">' + SH.stampSvg(icon, w, h, color, text) + '</span>';
+    }
+    // 꼬리 a → 머리 b: 가운데 자리, 길이(px), 굵기(px), 각도(오른쪽 0°, 시계 방향)
+    function arrowGeom(a, b) {
+      const A = map.latLngToContainerPoint(a), B = map.latLngToContainerPoint(b);
+      const dx = B.x - A.x, dy = B.y - A.y, w = Math.max(12, Math.hypot(dx, dy));
+      return { mid: map.containerPointToLatLng([(A.x + B.x) / 2, (A.y + B.y) / 2]), w, h: Math.max(14, Math.min(40, w * 0.35)),
+        rot: ((Math.atan2(dy, dx) * 180 / Math.PI) + 360) % 360 };
+    }
+    function placeArrow(a, b) {
+      const g = arrowGeom(a, b);
+      if (g.w < 16) { placeMarker(a); return; }  // 같은 곳을 두 번 누르면 기본 크기로
+      snapshot();
+      const it = { id: uid(), type: 'marker', pts: [[g.mid.lat, g.mid.lng]], icon: style.icon, frame: style.frame || 'pin', color: style.color, text: '', rot: Math.round(g.rot * 10) / 10, w: Math.round(g.w), h: Math.round(g.h) };
+      items.push(it); redraw(it); save(); select(it.id);
+    }
     function placeMarker(p) {
       snapshot();
       const icon = style.icon || 'pin';
       const it = { id: uid(), type: 'marker', pts: [[p.lat, p.lng]], icon, frame: style.frame || 'pin', color: style.color, size: style.size, text: icon === 'sign-entry' ? '진입로' : '', rot: 0 };
-      sizeOf(it, mppAt(map, p.lat));
+      sizeOf(it);
       items.push(it); redraw(it); save();
       if (isStamp(icon) && icon !== 'sign-entry') { select(it.id); return; }  // 화살표는 이름 없이 바로 고른 상태 (끌어 크기·각도)
       inlineInput(p, it.text, icon === 'sign-entry' ? '표지 글자' : '이름 (없으면 Enter)', (t) => { if (t != null && (t || icon !== 'sign-entry')) { it.text = t; redraw(it); save(); } select(it.id); });
@@ -630,11 +671,11 @@
         m.on('dblclick', (e) => { L.DomEvent.stop(e); editText(it); });
         add(on(m));
       } else if (it.type === 'marker') {
-        const m_ = mppAt(map, pts[0].lat); sizeOf(it, m_);
+        sizeOf(it);
         const stamp = isStamp(it.icon), rot = it.rot || 0;
-        const w = Math.max(6, it.wm / m_), h = stamp ? Math.max(4, it.hm / m_) : w;
+        const w = Math.max(6, it.w), h = stamp ? Math.max(4, it.h) : w;
         const html = stamp
-          ? '<span class="fxd-st" style="width:' + w.toFixed(1) + 'px;height:' + h.toFixed(1) + 'px;transform:translate(-50%,-50%) rotate(' + rot + 'deg)">' + SH.stampSvg(it.icon, w, h, it.color, it.text) + '</span>'
+          ? stampHtml(it.icon, w, h, rot, it.color, it.text)
           : '<span class="fxd-mkw" style="--s:' + (w / ICON_BASE).toFixed(4) + ';--r:' + rot + 'deg"></span>';
         const m = L.marker(pts[0], { pane: 'fxDrawLbl', draggable: isSel, keyboard: false,
           icon: L.divIcon({ className: 'fxd-mk', html, iconSize: [0, 0] }) });
@@ -642,16 +683,20 @@
         m.on('dblclick', (e) => { L.DomEvent.stop(e); editText(it); });
         add(on(m));
         if (!stamp) markerHtml(it).then((hh) => { const el = m.getElement(); const ww = el && el.querySelector('.fxd-mkw'); if (ww) ww.innerHTML = hh; });
-        if (isSel) add(handles(it, w, h, stamp, m_));
+        if (isSel) add(handles(it, w, h, stamp));
       }
     }
     // ----- 엑셀식 손잡이: 모서리·변 끌어 크기, 위 동그라미 끌어 각도 -----
     // 기존 기호는 바탕 모양마다 그림 자리(기준점 0,0 에서 배율 1 일 때)가 다름
     function iconBox(it) {
       const ic = it.icon || 'pin', fr = it.frame || 'pin';
+      // 실제로 그려지는 바탕 테두리에 딱 맞게 (32 칸 그림 안의 바탕 크기)
       if (ic.startsWith('s:')) return [-12, -12, 24, 24];
-      if (fr === 'none') return [-14, -14, 28, 28];
-      if (FRAME_SVG[fr]) return [-16, -16, 32, 32];
+      if (fr === 'none') return [-13, -13, 26, 26];
+      if (fr === 'square') return [-14, -14, 28, 28];
+      if (fr === 'circle') return [-14.5, -14.5, 29, 29];
+      if (fr === 'diamond') return [-14.2, -14.2, 28.4, 28.4];
+      if (fr === 'triangle') return [-15, -13.8, 30, 27.5];
       return [-18, -46, 36, 46];
     }
     let grabbedAt = 0;
@@ -659,7 +704,7 @@
       const s = w / ICON_BASE;
       const [bx, by, bw, bh] = stamp ? [-w / 2, -h / 2, w, h] : iconBox(it).map((q) => q * s);
       const H = stamp ? ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] : ['nw', 'ne', 'se', 'sw'];
-      const html = '<div class="fxd-hb" style="transform:rotate(' + (it.rot || 0) + 'deg)"><div class="fxd-hf" style="left:' + bx.toFixed(1) + 'px;top:' + by.toFixed(1) + 'px;width:' + bw.toFixed(1) + 'px;height:' + bh.toFixed(1) + 'px">' +
+      const html = '<div class="fxd-hbx" style="transform:rotate(' + (it.rot || 0) + 'deg)"><div class="fxd-hf" style="left:' + bx.toFixed(1) + 'px;top:' + by.toFixed(1) + 'px;width:' + bw.toFixed(1) + 'px;height:' + bh.toFixed(1) + 'px">' +
         H.map((k) => '<i class="fxd-h h-' + k + '" data-h="' + k + '" title="끌어 크기 (' + (stamp ? '모서리: 비율 그대로, Shift: 자유' : '비율 그대로') + ')"></i>').join('') +
         '<i class="fxd-hrl"></i><i class="fxd-hr" data-h="rot" title="끌어 돌리기 (Shift: 15°씩)"></i></div></div>';
       const mk = L.marker(LL(it.pts[0]), { pane: 'fxDrawLbl', interactive: false, keyboard: false, icon: L.divIcon({ className: 'fxd-hm', html, iconSize: [0, 0] }) });
@@ -675,24 +720,23 @@
     function grab(e, it, hk, stamp, base) {
       e.preventDefault(); e.stopPropagation();
       snapshot(); map.dragging.disable();
-      const m_ = mppAt(map, it.pts[0][0]);
       const c0 = map.latLngToContainerPoint(LL(it.pts[0]));
       const R = cont.getBoundingClientRect();
-      const s0 = (it.wm / m_) / ICON_BASE;
-      const st = stamp ? { w: it.wm / m_, h: it.hm / m_, rot: it.rot || 0 } : { w: base[0] * s0, h: base[1] * s0, rot: it.rot || 0 };
-      const wm0 = it.wm, x0 = e.clientX, y0 = e.clientY;
+      const s0 = it.w / ICON_BASE;
+      const st = stamp ? { w: it.w, h: it.h, rot: it.rot || 0 } : { w: base[0] * s0, h: base[1] * s0, rot: it.rot || 0 };
+      const w0 = it.w, x0 = e.clientX, y0 = e.clientY;
       let raf = 0;
       const mv = (ev) => {
         if (hk === 'rot') it.rot = SH.angleFrom(c0.x, c0.y, ev.clientX - R.left, ev.clientY - R.top, ev.shiftKey);
         else {
           const q = SH.resizeBox(st, hk, ev.clientX - x0, ev.clientY - y0, stamp ? hk.length === 2 && !ev.shiftKey : true);
           if (stamp) {
-            it.wm = q.w * m_; it.hm = q.h * m_;
+            it.w = q.w; it.h = q.h;
             const ll = map.containerPointToLatLng([c0.x + q.dx, c0.y + q.dy]); it.pts = [[ll.lat, ll.lng]];
-          } else { it.wm = it.hm = wm0 * (q.w / st.w); }
+          } else { it.w = it.h = Math.max(8, w0 * (q.w / st.w)); }
         }
         cancelAnimationFrame(raf); raf = requestAnimationFrame(() => redraw(it));
-        const tip = hk === 'rot' ? Math.round(it.rot) + '°' : fmtLen(it.wm) + (stamp ? ' × ' + fmtLen(it.hm) : '');
+        const tip = hk === 'rot' ? Math.round(it.rot) + '°' : Math.round(it.w) + (stamp ? ' × ' + Math.round(it.h) : '') + ' px';
         liveRes('<b>' + tip + '</b>');
       };
       const up = () => {
@@ -703,7 +747,7 @@
       document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
     }
     // 확대·축소하면 땅 크기(m)로 정한 것(마커·원·이중선·진입로 화살촉)을 다시 그림
-    map.on('zoomend', () => { if (items.some((x) => x.type === 'marker' || x.type === 'circle' || x.dash === 'double' || x.dash === 'entry')) redrawAll(); });
+    map.on('zoomend', () => { if (items.some((x) => x.type === 'circle' || x.dash === 'double' || x.dash === 'entry')) redrawAll(); });
     function redrawAll() { group.clearLayers(); views.clear(); items.forEach(redraw); }
     function select(id, showPop) {
       const prev = sel; sel = id;
@@ -766,7 +810,7 @@
           }
           if (pr.dash && LKIND[pr.dash]) it.dash = pr.dash;
           if (t === 'text' && +pr.pt > 0) it.pt = Math.min(72, Math.max(6, +pr.pt));
-          if (t === 'marker') { if (isFinite(+pr.rot)) it.rot = +pr.rot; if (+pr.wm > 0) it.wm = +pr.wm; if (+pr.hm > 0) it.hm = +pr.hm; }
+          if (t === 'marker') { if (isFinite(+pr.rot)) it.rot = +pr.rot; if (+pr.w > 0) it.w = Math.min(2000, +pr.w); if (+pr.h > 0) it.h = Math.min(2000, +pr.h); }
           if (t === 'circle') { it.r = +pr.r; it.fill = pr.fill !== false; it.showR = pr.showR !== false; }
           if (pr.hideBox) it.hideBox = true;
           if (Array.isArray(pr.boxAt) && pr.boxAt.length === 2) it.boxAt = [+pr.boxAt[0], +pr.boxAt[1]];
