@@ -84,6 +84,7 @@
     let name = parts[0];
     if (!VIEWS[name]) name = 'today';
     stop();
+    $('#sheet').hidden = true;  // 다른 화면으로 가면 아래 창은 닫음
     S.tab = name;
     const h = [name].concat(parts.slice(1)).join('/');
     if (location.hash.slice(1) !== h) history.replaceState(null, '', '#' + h);

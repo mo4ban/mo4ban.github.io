@@ -68,3 +68,11 @@ def test_parse_boundary_gpx_other_namespaces():
     g = b'<gpx xmlns="http://www.topografix.com/GPX/1/0"><rte><name>A</name><rtept lat="1" lon="2"/><rtept lat="3" lon="4"/></rte>' \
         b'<trk><trkseg><trkpt lat="x" lon="1"/></trkseg></trk></gpx>'
     assert fs.parse_boundary_gpx(g) == [{"name": "A", "coords": [[1.0, 2.0], [3.0, 4.0]]}]
+
+
+def test_sketch_upload_goes_to_phone_web(monkeypatch):
+    sent = []
+    monkeypatch.setattr(fs, "_call", lambda method, path, **kw: sent.append((method, path, kw.get("body"))) or {"id": "ab" * 8})
+    gj = {"type": "FeatureCollection", "features": []}
+    assert fs.sketch_put("신철원리 그림", gj) == {"id": "ab" * 8}
+    assert sent == [("PUT", "/api/m/sketches", {"name": "신철원리 그림", "geojson": gj})]

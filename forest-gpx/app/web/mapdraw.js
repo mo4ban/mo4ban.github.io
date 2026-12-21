@@ -213,6 +213,7 @@
       '<button type="button" class="fxd-t" data-act="undo" title="되돌리기 (Ctrl+Z)" aria-label="되돌리기">' + ICON('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>') + '<b>되돌리기</b></button>' +
       '<button type="button" class="fxd-t" data-act="fsave" title="그린 것 파일로 저장 (Ctrl+S)" aria-label="저장">' + ICON('<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3"/><rect x="8" y="13" width="8" height="5" rx="1"/>') + '<b>저장</b></button>' +
       '<button type="button" class="fxd-t" data-act="fopen" title="저장한 파일 불러오기 (Ctrl+O)" aria-label="불러오기">' + ICON('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3z"/><path d="M3 10h18l-2 9H5z"/>') + '<b>불러오기</b></button>' +
+      (opts.onPhone ? '<button type="button" class="fxd-t" data-act="phone" title="폰 웹(필지)에서 보이게 회사 서버에 올리기" aria-label="폰으로 올리기">' + ICON('<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M12 14V7M9 10l3-3 3 3"/><path d="M11 18.5h2"/>') + '<b>폰으로</b></button>' : '') +
       '<button type="button" class="fxd-t danger" data-act="clear" title="그린 것 모두 지우기" aria-label="모두 지우기">' + ICON('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>') + '<b>모두 지우기</b></button>' +
       (opts.onPrint ? '<i class="fxd-sep"></i><button type="button" class="fxd-t fxd-print" data-act="print" title="인쇄·PDF (Ctrl+P)" aria-label="인쇄·PDF">' + ICON('<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>') + '<b>인쇄·PDF</b></button>' : '') +
       '<button type="button" class="fxd-t fxd-close" data-act="toggle" title="접기" aria-label="접기">' + ICON('<path d="M6 15l6-6 6 6"/>', ' style="transform:rotate(180deg)"') + '</button>' +
@@ -338,6 +339,7 @@
         snapshot(); items = []; select(null); redrawAll(); save(); return;
       }
       if (act === 'fsave') { fileSave(); return; }
+      if (act === 'phone') { if (!items.length) { toast('올릴 그린 것이 없습니다.'); return; } setTool(null); opts.onPhone(toGeoJSON()); return; }
       if (act === 'fopen') { fileOpen(); return; }
       if (act === 'print') { setTool(null); select(null); closePops(); opts.onPrint(); return; }
       if (act === 'del') { if (sel) { snapshot(); items = items.filter((x) => x.id !== sel); select(null); redrawAll(); save(); closePops(); } return; }

@@ -42,8 +42,9 @@ async def _security_headers(request, call_next):
     res.headers["X-Content-Type-Options"] = "nosniff"
     res.headers["X-Frame-Options"] = "DENY"
     res.headers["Referrer-Policy"] = "no-referrer"
-    # 관리자 휴대폰 화면(/m)은 지도 바탕 그림(구글·오픈스트리트맵 타일)만 밖에서 받음
-    img = "'self' data:" + (" https://mt0.google.com https://mt1.google.com https://mt2.google.com https://mt3.google.com"
+    # 관리자 휴대폰 화면(/m)은 지도 바탕 그림(구글·오픈스트리트맵 타일)만 밖에서 받음.
+    # blob: = 로그인 토큰을 붙여 받은 사업분석 사진 (폰 안에서 만든 주소)
+    img = "'self' data:" + (" blob: https://mt0.google.com https://mt1.google.com https://mt2.google.com https://mt3.google.com"
                             " https://tile.openstreetmap.org" if request.url.path.startswith("/m") else "")
     res.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self' 'unsafe-inline'; "

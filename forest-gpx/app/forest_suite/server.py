@@ -1096,6 +1096,20 @@ def biz_projects(year: int | None = None, status: str | None = None, q: str = ""
     return _fs(fs.projects, year, status, q)
 
 
+class SketchReq(BaseModel):
+    name: str
+    geojson: dict
+
+
+@app.post("/api/biz/sketch")
+def biz_sketch(req: SketchReq):
+    """필지정보통합조회 '폰으로': 그린 것을 회사 서버에 올려 폰 웹에서 보이게"""
+    from . import forest_server as fs
+    if not req.name.strip():
+        raise HTTPException(400, "이름을 넣어 주세요.")
+    return _fs(fs.sketch_put, req.name.strip()[:80], req.geojson)
+
+
 @app.get("/api/biz/match")
 def biz_match(name: str, year: int | None = None):
     from . import forest_server as fs

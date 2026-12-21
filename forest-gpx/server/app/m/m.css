@@ -135,3 +135,39 @@ table.rows thead th { background: var(--off-bg); font-size: 12px; color: var(--i
 .dday { display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: 12px; font-weight: 700; background: var(--bad-bg); color: var(--bad); white-space: nowrap; }
 ul.nl { margin: 6px 0 0; padding-left: 18px; font-size: 14px; } ul.nl li { margin: 3px 0; }
 details.card summary { cursor: pointer; }
+/* ---- 필지 ---- */
+.psearch { position: absolute; left: 8px; right: 8px; top: 8px; z-index: 600; display: flex; gap: 6px; }
+.psearch input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 12px; background: var(--sheet); font-size: 16px; box-shadow: 0 2px 8px #0005; }
+.psearch .btn { min-height: 44px; border-radius: 12px; box-shadow: 0 2px 8px #0005; }
+.pfabs { position: absolute; right: 8px; top: 62px; z-index: 600; display: grid; gap: 8px; }
+.pfabs button { width: 44px; height: 44px; border-radius: 12px; border: 0; background: var(--sheet); display: grid; place-items: center; box-shadow: 0 2px 8px #0005; }
+.pfabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+#ploc svg { stroke: #1E7BFF; }
+.pmap .mapnote { top: 62px; }
+.psheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 650; background: var(--sheet); border-radius: 16px 16px 0 0; box-shadow: 0 -4px 16px #0004; padding: 4px 14px 12px; max-height: 26%; overflow: hidden; }
+.psheet.open { max-height: 82%; overflow-y: auto; }
+.psheet .grab { display: block; width: 100%; height: 20px; border: 0; background: none; position: relative; }
+.psheet .grab::after { content: ''; position: absolute; left: 50%; top: 8px; width: 40px; height: 5px; margin-left: -20px; border-radius: 3px; background: var(--rule); }
+.ps-t { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; } .ps-t b { font-size: 16.5px; } .ps-t small { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.sum3 { display: grid; grid-template-columns: 1.3fr 1fr .6fr; gap: 6px; margin-top: 8px; }
+.sum3 div { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 6px 8px; } .sum3 span { display: block; font-size: 11.5px; color: var(--ink-2); } .sum3 b { font-variant-numeric: tabular-nums; font-size: 15px; }
+.plist { margin-top: 8px; }
+.plist button { display: flex; width: 100%; align-items: center; gap: 8px; padding: 9px 4px; border: 0; border-top: 1px solid var(--rule); background: none; font-size: 14.5px; text-align: left; }
+.plist button[aria-current="true"] { background: var(--ok-bg); border-radius: 8px; }
+.plist i { width: 10px; height: 10px; border-radius: 2px; background: #F2C230; flex: none; } .plist span { flex: 1; font-weight: 700; }
+.bases { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.bases button { border: 2px solid transparent; border-radius: 10px; background: var(--paper); padding: 0 0 6px; overflow: hidden; font-size: 13px; }
+.bases button[aria-pressed="true"] { border-color: var(--pine); font-weight: 700; }
+.bases i { display: block; height: 46px; margin-bottom: 4px; }
+.b-sat { background: linear-gradient(135deg, #3E5631, #6C6A4D); } .b-map { background: linear-gradient(135deg, #E8ECE4, #CBD8C2); } .b-ter { background: linear-gradient(135deg, #DCE6D2, #A9C08E); }
+.lh { font-size: 13px; font-weight: 700; color: var(--ink-2); margin: 14px 0 6px; }
+.tg { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 2px; border-top: 1px solid var(--rule); font-size: 15px; }
+.tg small { display: block; font-size: 12px; color: var(--ink-2); }
+.swi { appearance: none; -webkit-appearance: none; flex: none; width: 46px; height: 28px; border-radius: 14px; background: var(--rule); position: relative; margin: 0; transition: background .15s; }
+.swi::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 2px #0003; }
+.swi:checked { background: var(--pine); } .swi:checked::after { left: 21px; }
+.sktxt { background: none; border: 0; }
+.sktxt span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font-weight: 700; font-size: 13px; color: #fff; -webkit-text-stroke: 3px #000; paint-order: stroke fill; }
+button.card.bc { display: block; width: 100%; text-align: left; color: var(--ink); }
+.bc b { font-size: 15px; }
+select.sel:disabled { opacity: .5; }

@@ -112,3 +112,178 @@ def test_analysis_photo_name_cannot_escape(env):
     _wait_done(c, h, pid)
     r = c.get(f"/api/m/analysis/{pid}/photo/..%2F..%2Fapp.db", headers=h)
     assert r.status_code == 404
+
+
+# =========================== 필지 ===========================
+@pytest.fixture()
+def fake_vworld(monkeypatch):
+    """브이월드·산림청 대신 (바깥에 나가지 않음)"""
+    from app import suite
+    suite.ensure()
+    import forest_suite.parcelinfo as pi
+    import forest_suite.tiles as tl
+    calls = []
+    geom = {"type": "Polygon", "coordinates": [[[127.3, 38.2], [127.31, 38.2], [127.31, 38.21], [127.3, 38.2]]]}
+    monkeypatch.setattr(pi, "basic_search", lambda q: {"pnu": "4278025021100240003", "jibun": "산24-3", "addr": "신철원리 산24-3",
+                                                      "geometry": geom, "point": [127.305, 38.205], "loaded": False} if "24-3" in q else None)
+    monkeypatch.setattr(pi, "basic_point", lambda lon, lat: None)
+    monkeypatch.setattr(pi, "detail", lambda pnu, lon, lat, g=None: {"pnu": pnu, "loaded": True, "area": {"m2": 43306, "ha": 4.3306},
+                                                                     "forest_need": {"fn": True}, "failed": []})
+    monkeypatch.setattr(pi, "forest", lambda pnu, g=None, jimok="": {"forest_fn": [{"main": "목재생산림", "pct": 100}], "forest_pending": False})
+
+    def tile(z, x, y, labels=False):
+        calls.append((z, x, y, labels))
+        return b"\x89PNG-fake", "image/png"
+    monkeypatch.setattr(tl, "cadastral_tile", tile)
+    return calls
+
+
+def test_parcel_search_needs_login(env):
+    c, _ = env
+    assert c.get("/api/m/parcel/search", params={"q": "산24-3"}).status_code == 401
+
+
+def test_parcel_search_and_detail(env, fake_vworld):
+    c, _ = env
+    h = login(c)
+    r = c.get("/api/m/parcel/search", params={"q": "신철원리 산24-3"}, headers=h)
+    assert r.status_code == 200 and r.json()["jibun"] == "산24-3"
+    assert c.get("/api/m/parcel/search", params={"q": "없는곳 1"}, headers=h).status_code == 404
+    assert c.get("/api/m/parcel/at", params={"lon": 127.3, "lat": 38.2}, headers=h).status_code == 404
+    d = c.post("/api/m/parcel/detail", json={"pnu": "4278025021100240003", "lon": 127.305, "lat": 38.205}, headers=h).json()
+    assert d["area"]["ha"] == 4.3306 and "forest_need" not in d
+    f = c.post("/api/m/parcel/forest", json={"pnu": "4278025021100240003"}, headers=h).json()
+    assert f["forest_fn"][0]["main"] == "목재생산림"
+
+
+def test_tiles_need_tile_key(env, fake_vworld):
+    c, _ = env
+    assert c.get("/api/m/tiles/cadastral/16/55000/25000").status_code == 401
+    assert c.get("/api/m/tiles/cadastral/16/55000/25000", params={"k": "틀린열쇠"}).status_code == 401
+    h = login(c)
+    k = c.get("/api/m/tilekey", headers=h).json()["k"]
+    assert len(k) >= 32
+    r = c.get("/api/m/tiles/cadastral/16/55000/25000", params={"k": k, "labels": 1})
+    assert r.status_code == 200 and r.content == b"\x89PNG-fake" and r.headers["content-type"] == "image/png"
+    assert fake_vworld == [(16, 55000, 25000, True)]
+    assert c.get("/api/m/tiles/fgis/nope/16/1/1", params={"k": k}).status_code == 404
+
+
+def test_tile_key_expires(env, monkeypatch):
+    c, _ = env
+    h = login(c)
+    from app import mweb
+    k = c.get("/api/m/tilekey", headers=h).json()["k"]
+    monkeypatch.setattr(mweb.time, "time", lambda: 10 ** 12)
+    assert c.get("/api/m/tiles/cadastral/16/1/1", params={"k": k}).status_code == 401
+
+
+def test_vworld_key_shared_with_worker_map(env):
+    c, tmp = env
+    from app import config, suite
+    (config.STATE_DIR / "vworld.key").write_text("ABCD-1234\nexample.com\n", "utf-8")
+    h = login(c)
+    c.get("/api/m/tilekey", headers=h)
+    import os
+    from pathlib import Path
+    assert (Path(os.environ["FOREST_CONF"]) / "vworld.key").read_text("utf-8") == "ABCD-1234\nexample.com\n"
+
+
+# =========================== PC 에서 그린 것 (보기만) ===========================
+def _fc(n=1):
+    return {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"fx_type": "line", "color": "#ff0000"},
+                                                      "geometry": {"type": "LineString", "coordinates": [[127.3, 38.2], [127.31, 38.21]]}}] * n}
+
+
+def test_sketch_put_list_get(env):
+    c, _ = env
+    h = login(c)
+    assert c.get("/api/m/sketches", headers=h).json() == {"sketches": []}
+    r = c.put("/api/m/sketches", headers=h, json={"name": "신철원리 작업로", "geojson": _fc()})
+    assert r.status_code == 200, r.text
+    sid = r.json()["id"]
+    # 같은 이름으로 다시 올리면 바꿔 씀
+    sid2 = c.put("/api/m/sketches", headers=h, json={"name": "신철원리 작업로", "geojson": _fc(2)}).json()["id"]
+    assert sid2 == sid
+    ls = c.get("/api/m/sketches", headers=h).json()["sketches"]
+    assert [x["name"] for x in ls] == ["신철원리 작업로"] and ls[0]["features"] == 2 and ls[0]["by"]
+    got = c.get(f"/api/m/sketches/{sid}", headers=h).json()
+    assert len(got["features"]) == 2
+    assert c.delete(f"/api/m/sketches/{sid}", headers=h).status_code == 200
+    assert c.get(f"/api/m/sketches/{sid}", headers=h).status_code == 404
+
+
+def test_sketch_rejects_bad_input(env):
+    c, _ = env
+    h = login(c)
+    assert c.put("/api/m/sketches", headers=h, json={"name": "", "geojson": _fc()}).status_code == 422
+    assert c.put("/api/m/sketches", headers=h, json={"name": "x", "geojson": {"type": "Point"}}).status_code == 400
+    assert c.get("/api/m/sketches/..%2Fapp", headers=h).status_code == 404
+    assert c.get("/api/m/sketches").status_code == 401
+
+
+def test_admin_drawing_tile_with_tile_key(env):
+    from test_drawings import PNG, new_drawing, put_tiles
+    c, _ = env
+    h = login(c)
+    pid = _project(c, h)
+    did = new_drawing(c, h, pid)
+    assert put_tiles(c, h, did).status_code == 200
+    assert c.get(f"/api/m/drawings/{did}/t/19/1/2.png", params={"v": 1}).status_code == 401
+    k = c.get("/api/m/tilekey", headers=h).json()["k"]
+    r = c.get(f"/api/m/drawings/{did}/t/19/1/2.png", params={"v": 1, "k": k})
+    assert r.status_code == 200 and r.content == PNG
+    assert c.get(f"/api/m/drawings/{did}/t/19/1/3.png", params={"v": 1, "k": k}).status_code == 404
+
+
+# =========================== 입찰 ===========================
+def test_bids_search_uses_g2b_site(env, monkeypatch):
+    from app import suite
+    suite.ensure()
+    import forest_suite.g2b_site as gs
+    got = {}
+
+    def fake(q, days, region, industry, kinds, org):
+        got.update(q=q, days=days, region=region, kinds=kinds)
+        return {"bids": [{"bid_no": "R26BK1", "bid_ord": "000", "name": "철원 숲가꾸기", "close": "2026/12/30 11:00", "award": None}],
+                "steps": [], "region": None}
+    monkeypatch.setattr(gs, "search", fake)
+    c, _ = env
+    assert c.get("/api/m/bids", params={"q": "숲가꾸기"}).status_code == 401
+    h = login(c)
+    r = c.get("/api/m/bids", params={"q": "숲가꾸기", "days": 30, "region": "강원특별자치도 철원군"}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["bids"][0]["name"] == "철원 숲가꾸기"
+    assert got == {"q": "숲가꾸기", "days": 30, "region": "강원특별자치도 철원군", "kinds": ("cnstwk", "servc")}
+    assert c.get("/api/m/bids", params={"kind": "물품"}, headers=h).status_code == 400
+    assert c.get("/api/m/bids", params={"days": 999}, headers=h).status_code == 422
+
+
+def test_bids_site_error_without_key(env, monkeypatch):
+    from app import suite
+    suite.ensure()
+    import forest_suite.g2b_site as gs
+    import forest_suite.koneps as kn
+
+    def boom(*a, **k):
+        raise gs.SiteError("나라장터 응답 없음")
+    monkeypatch.setattr(gs, "search", boom)
+    monkeypatch.setattr(kn, "load_key", lambda: None)
+    c, _ = env
+    h = login(c)
+    r = c.get("/api/m/bids", params={"q": "숲"}, headers=h)
+    assert r.status_code == 502 and "나라장터" in r.json()["detail"]
+
+
+def test_regions(env):
+    c, _ = env
+    h = login(c)
+    rs = c.get("/api/m/regions", headers=h).json()
+    assert any(x["name"] == "강원특별자치도 철원군" for x in rs)
+
+
+def test_phone_page_allows_blob_images(env):
+    """사업분석 사진·파일은 로그인 토큰으로 받아 blob 으로 보여 줌 → /m 에서만 blob: 그림 허용"""
+    c, _ = env
+    assert "blob:" in c.get("/m/").headers["Content-Security-Policy"]
+    assert "blob:" not in c.get("/api/health").headers["Content-Security-Policy"]

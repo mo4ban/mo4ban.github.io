@@ -89,9 +89,10 @@
       L.polyline(t.coords, { color: '#000', weight: 5, opacity: 0.4, interactive: false }).addTo(g);
       L.polyline(t.coords, { color: t.color || '#FFE14D', weight: 2.5, interactive: false }).addTo(g);
     });
-    drawings.filter((x) => x.version > 0 && x.bounds && x.bounds.length === 2).forEach((x) => {
-      if (window.FMP && window.FMP.drawingLayer) window.FMP.drawingLayer(x).then((ly) => ly && ly.addTo(m)).catch(() => {});
-      if (!bnd.tracks.length) g.addLayer(L.rectangle(x.bounds, { color: '#38E1FF', weight: 1, fill: false, interactive: false }));
+    drawings.filter((x) => x.version > 0 && x.bounds && x.bounds.length === 4).forEach((x) => {
+      const bb = [[x.bounds[1], x.bounds[0]], [x.bounds[3], x.bounds[2]]];
+      if (window.FMP) window.FMP.drawingLayer(x).then((ly) => { if (ly && m._loaded !== false) ly.addTo(m); }).catch(() => {});
+      if (!bnd.tracks.length) g.addLayer(L.rectangle(bb, { color: '#38E1FF', weight: 1, fill: false, interactive: false }));
     });
     const b = g.getBounds();
     if (b.isValid()) m.fitBounds(b, { padding: [14, 14] }); else m.setView([37.9, 127.6], 9);

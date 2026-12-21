@@ -130,7 +130,14 @@
     drawContours(); riO.set(ST.ri);
     // 그리기·측정·글자·마커 + 인쇄·PDF
     ST.draw = window.FXDraw.attach(m, $('#view-parcels'), { onPrint: () => openPrint(el, savedOv, LEG),
-      fileName: () => { const f = [...ST.sel.values()][0]; return f ? shortName(f.info).replace(/\s+/g, '_') : ''; } });
+      fileName: () => { const f = [...ST.sel.values()][0]; return f ? shortName(f.info).replace(/\s+/g, '_') : ''; },
+      onPhone: async (gj) => {  // 폰 웹 「필지」에서 보이게 회사 서버(NAS)에 올림. 같은 이름이면 바꿔 씀
+        const f = [...ST.sel.values()][0];
+        const name = prompt('폰에서 보일 이름 (같은 이름이 있으면 바꿔 씀)', f ? shortName(f.info) + ' 그림' : '지도 그림');
+        if (!name || !name.trim()) return;
+        try { await fx().api('/api/biz/sketch', { method: 'POST', body: JSON.stringify({ name: name.trim(), geojson: gj }), headers: { 'Content-Type': 'application/json' } }); fx().toast('올렸습니다. 폰 웹 「필지」 → 지도 고르기 → PC 에서 그린 것'); }
+        catch (e) { fx().toast(e.message, 8000); }
+      } });
     // Esc: 클릭으로 고른 필지 모두 취소 (그리기 도구가 먼저 Esc 를 썼으면 건너뜀)
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || e.defaultPrevented || !ST.sel.size) return;

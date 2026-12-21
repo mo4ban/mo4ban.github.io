@@ -256,6 +256,11 @@ def drawing_delete(did: int) -> dict:
     return _call("DELETE", f"/api/drawings/{int(did)}")
 
 
+def sketch_put(name: str, geojson: dict) -> dict:
+    """필지정보통합조회에서 그린 것을 폰 웹 「필지」에서 보이게 올림 (같은 이름이면 바꿔 씀)"""
+    return _call("PUT", "/api/m/sketches", body={"name": name, "geojson": geojson})
+
+
 def push_map_key() -> dict:
     """이 PC 의 브이월드 키를 NAS 서버에 저장 (근로자 앱 지번·리 경계용). 키는 화면에 오가지 않음"""
     from .vworld import load_key
