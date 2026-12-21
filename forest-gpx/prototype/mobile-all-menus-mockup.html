@@ -1,0 +1,146 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>폰 웹 전체 메뉴 (기획 목업)</title><style>
+  :root { --paper:#EEF1EC; --sheet:#F7F9F5; --ink:#1F2A24; --rule:#C9D0C8; --pine:#2E5A45; --on-pine:#F4F7F2; --mut:#5C6B62; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 24px 40px; background: #D9DED6; font-family: "Pretendard", "Malgun Gothic", system-ui, sans-serif; color: var(--ink); }
+  h1 { margin: 0 0 4px; font-size: 21px; }
+  .lead { margin: 0 0 22px; color: var(--mut); font-size: 13.5px; }
+  .row { display: flex; gap: 26px; align-items: flex-start; }
+  .cap { width: 300px; margin-top: 10px; font-size: 12.5px; line-height: 1.5; color: #33413A; }
+  .cap b { display: block; font-size: 13.5px; margin-bottom: 3px; color: var(--ink); }
+  .phone { position: relative; width: 300px; height: 620px; border-radius: 34px; background: #111; padding: 9px; box-shadow: 0 14px 30px rgba(0,0,0,.25); }
+  .scr { position: relative; width: 100%; height: 100%; border-radius: 26px; overflow: hidden; background: var(--paper); }
+  .stat { height: 26px; display: flex; justify-content: space-between; align-items: center; padding: 0 18px; font-size: 11px; font-weight: 700; background: rgba(255,255,255,.0); position: absolute; top: 0; left: 0; right: 0; z-index: 5; color: #fff; }
+  /* 위성 지도 흉내 */
+  .map { position: absolute; inset: 0; background:
+      radial-gradient(ellipse 70% 40% at 70% 55%, #3E5631 0 60%, transparent 61%),
+      radial-gradient(ellipse 45% 30% at 20% 30%, #6C6A4D 0 55%, transparent 56%),
+      radial-gradient(ellipse 50% 35% at 30% 80%, #2F4429 0 60%, transparent 61%),
+      linear-gradient(160deg, #4A5C3A, #2D3E28 60%, #3B4A30); }
+  .map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .jb { font: 700 10px/1 sans-serif; fill: #fff; stroke: #000; stroke-width: 2.4px; paint-order: stroke; }
+  /* 위 검색칸 */
+  .search { position: absolute; top: 32px; left: 10px; right: 10px; z-index: 4; display: flex; gap: 6px; }
+  .search .in { flex: 1; height: 40px; border-radius: 12px; background: #fff; display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 13px; color: #8A968F; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+  .search .in.on { color: var(--ink); }
+  .search .in svg { width: 16px; height: 16px; flex: none; stroke: #5C6B62; fill: none; stroke-width: 2; }
+  .chip { position: absolute; z-index: 4; left: 10px; top: 80px; display: flex; gap: 6px; }
+  .chip span { height: 26px; padding: 0 10px; border-radius: 13px; background: rgba(255,255,255,.92); font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+  .chip span.on { background: var(--pine); color: #fff; }
+  /* 오른쪽 버튼 */
+  .fabs { position: absolute; right: 10px; z-index: 4; display: flex; flex-direction: column; gap: 8px; }
+  .fab { width: 40px; height: 40px; border-radius: 12px; background: #fff; display: grid; place-items: center; box-shadow: 0 2px 8px rgba(0,0,0,.28); }
+  .fab svg { width: 20px; height: 20px; stroke: var(--ink); fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .fab.loc svg { stroke: #1E7BFF; }
+  /* 아래 카드 */
+  .sheet { position: absolute; left: 0; right: 0; bottom: 62px; z-index: 6; background: var(--sheet); border-radius: 18px 18px 0 0; box-shadow: 0 -4px 16px rgba(0,0,0,.22); padding: 8px 14px 12px; }
+  .grab { width: 38px; height: 4px; border-radius: 2px; background: #B9C2BB; margin: 0 auto 8px; }
+  .sh-t { display: flex; justify-content: space-between; align-items: baseline; }
+  .sh-t b { font-size: 16px; }
+  .sh-t small { color: var(--mut); font-size: 11.5px; }
+  .sum { display: flex; gap: 8px; margin-top: 8px; }
+  .sum div { flex: 1; background: #fff; border: 1px solid var(--rule); border-radius: 10px; padding: 7px 9px; }
+  .sum em { display: block; font-style: normal; font-size: 10.5px; color: var(--mut); }
+  .sum strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+  .list { margin-top: 8px; }
+  .it { display: flex; align-items: center; gap: 8px; padding: 8px 2px; border-top: 1px solid var(--rule); font-size: 12.5px; }
+  .it i { width: 9px; height: 9px; border-radius: 2px; background: #F2C230; flex: none; }
+  .it .n { flex: 1; font-weight: 700; }
+  .it .a { font-variant-numeric: tabular-nums; color: #33413A; }
+  .tag { display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 10.5px; font-weight: 700; background: #DDE8DF; color: var(--pine); }
+  .tag.y { background: #F3EAD3; color: #8A5E0E; }
+  .kv { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12.5px; }
+  .kv th { width: 74px; text-align: left; color: var(--mut); font-weight: 600; padding: 6px 0; vertical-align: top; border-top: 1px solid var(--rule); }
+  .kv td { padding: 6px 0; border-top: 1px solid var(--rule); }
+  .bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin-top: 5px; }
+  .btns { display: flex; gap: 6px; margin-top: 10px; }
+  .btns span { flex: 1; height: 36px; border-radius: 10px; display: grid; place-items: center; font-size: 12.5px; font-weight: 700; background: #fff; border: 1px solid var(--rule); }
+  .btns span.p { background: var(--pine); color: var(--on-pine); border-color: var(--pine); }
+  /* 아래 탭 (지금 폰 웹과 같음 + 필지 탭) */
+  .tabs { position: absolute; left: 0; right: 0; bottom: 0; height: 62px; z-index: 7; background: var(--sheet); border-top: 1px solid var(--rule); display: flex; }
+  .tabs div { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 10.5px; color: var(--mut); }
+  .tabs div svg { width: 21px; height: 21px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .tabs div.on { color: var(--pine); font-weight: 700; }
+  .new { position: relative; }
+  .new::after { content: '새'; position: absolute; top: 5px; right: 12px; font-size: 9px; font-weight: 800; color: #fff; background: #D9534F; border-radius: 6px; padding: 1px 4px; }
+  /* 지도 고르기 판 */
+  .layers { position: absolute; left: 0; right: 0; bottom: 62px; z-index: 6; background: var(--sheet); border-radius: 18px 18px 0 0; box-shadow: 0 -4px 16px rgba(0,0,0,.22); padding: 8px 14px 14px; }
+  .lh { font-size: 12px; font-weight: 700; color: var(--mut); margin: 10px 0 6px; }
+  .bases { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .bases div { border-radius: 10px; border: 2px solid transparent; overflow: hidden; background: #fff; font-size: 11px; text-align: center; padding-bottom: 4px; }
+  .bases div.on { border-color: var(--pine); font-weight: 700; }
+  .bases i { display: block; height: 42px; margin-bottom: 3px; }
+  .tg { display: flex; justify-content: space-between; align-items: center; padding: 8px 2px; border-top: 1px solid var(--rule); font-size: 13px; }
+  .tg small { display: block; color: var(--mut); font-size: 10.5px; }
+  .sw { width: 38px; height: 22px; border-radius: 11px; background: #C5CEC7; position: relative; flex: none; }
+  .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+  .sw.on { background: var(--pine); }
+  .sw.on::after { left: 19px; }
+  .dim { position: absolute; inset: 0; background: rgba(0,0,0,.25); z-index: 5; }
+
+.top{position:absolute;top:0;left:0;right:0;z-index:5;background:var(--pine);color:var(--on-pine);padding:30px 14px 10px}
+.top .stat{color:#fff}.top b{font-size:16px}.top small{display:block;font-size:11px;opacity:.8;margin-top:2px}
+.top .back{font-size:12px;opacity:.85;margin-bottom:3px;display:block}
+.body{position:absolute;top:84px;bottom:62px;left:0;right:0;overflow:hidden;padding:10px 12px}
+.srch{height:36px;border-radius:10px;background:#fff;border:1px solid var(--rule);display:flex;align-items:center;padding:0 10px;font-size:12.5px;color:#8A968F;gap:6px}
+.chips{display:flex;gap:6px;margin:8px 0;flex-wrap:nowrap;overflow:hidden}
+.chips span{height:26px;padding:0 10px;border-radius:13px;background:#fff;border:1px solid var(--rule);font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;white-space:nowrap}
+.chips span.on{background:var(--pine);color:#fff;border-color:var(--pine)}
+.card{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:9px 11px;margin-bottom:7px;font-size:12px}
+.card b{display:block;font-size:13px;margin-bottom:3px}
+.card .m{color:var(--mut);font-size:11px;display:flex;justify-content:space-between;gap:6px}
+.card .amt{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.sec{font-size:11.5px;font-weight:700;color:var(--mut);margin:10px 2px 5px}
+.files .f{display:flex;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--rule);font-size:12px}
+.files .f i{width:24px;height:28px;border-radius:4px;background:#E4ECE5;font:700 8px/28px sans-serif;text-align:center;color:var(--pine);font-style:normal;flex:none}
+.files .f span{flex:1}.files .f em{font-style:normal;color:var(--mut);font-size:10.5px}
+.mini{height:110px;border-radius:10px;overflow:hidden;position:relative}
+.big{display:flex;gap:6px}.big div{flex:1;background:#fff;border:1px solid var(--rule);border-radius:10px;padding:7px 9px}
+.big em{display:block;font-style:normal;font-size:10.5px;color:var(--mut)}.big strong{font-size:14.5px;font-variant-numeric:tabular-nums}
+.big .g strong{color:#2E7D4F}
+.rows{width:100%;border-collapse:collapse;font-size:11.5px;background:#fff;border-radius:10px;overflow:hidden}
+.rows td{padding:6px 8px;border-top:1px solid var(--rule)}.rows td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.inp{display:flex;gap:6px;align-items:center;font-size:11.5px;margin-bottom:6px}
+.inp span.v{flex:1;height:32px;border-radius:9px;background:#fff;border:1px solid var(--rule);display:flex;align-items:center;padding:0 9px;font-weight:700}
+.menu .mi{display:flex;align-items:center;gap:10px;padding:11px 4px;border-top:1px solid var(--rule);font-size:13px}
+.menu .mi i{width:30px;height:30px;border-radius:9px;background:#E4ECE5;display:grid;place-items:center;flex:none}
+.menu .mi i svg{width:17px;height:17px;stroke:var(--pine);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.menu .mi span{flex:1}.menu .mi small{display:block;color:var(--mut);font-size:10.5px}
+.menu .mi em{font-style:normal;font-size:10.5px;color:var(--mut)}
+.d{display:inline-block;padding:1px 6px;border-radius:5px;font-size:10px;font-weight:700;background:#FBE3E1;color:#B3362F}
+
+.row{flex-wrap:wrap}</style></head><body>
+<h1>폰 웹 전체 메뉴 — 기획 목업 (조회만)</h1>
+<p class="lead">주소: https://ytjun03.myds.me/m/ (지금 폰 웹과 같은 로그인). 아래 탭 <b>오늘 · 사업 · 필지 · 입찰 · 더보기</b>. 필지 화면은 앞서 보낸 필지 목업 그대로.</p>
+<div class="row">
+<div><div class="phone"><div class="scr"><div class="top"><div class="stat"><span>9:41</span><span>5G ▮▮▮</span></div><b>사업</b><small>2026년 · 12건</small></div><div class="body"><div class="srch">⌕ 사업명·소재지 찾기</div>
+<div class="chips"><span class="on">전체</span><span>진행 중</span><span>준공</span><span>2026</span><span>2025</span></div>
+<div class="card"><b>신철원리 숲가꾸기 사업</b><div class="m"><span>철원군 · 갈말읍 신철원리</span><span class="tag">진행 중</span></div><div class="m"><span>2026.03.02 ~ 11.30</span><span class="amt">1억 2,400만</span></div></div>
+<div class="card"><b>동송읍 산불예방 숲가꾸기</b><div class="m"><span>철원군 · 동송읍 이평리</span><span class="tag">진행 중</span></div><div class="m"><span>2026.04.10 ~ 10.31</span><span class="amt">8,650만</span></div></div>
+<div class="card"><b>김화읍 임도 보수</b><div class="m"><span>철원군 · 김화읍 학사리</span><span class="tag y">준공</span></div><div class="m"><span>2026.02.15 ~ 06.30</span><span class="amt">5,320만</span></div></div>
+<div class="card"><b>근남면 조림 사업</b><div class="m"><span>철원군 · 근남면 육단리</span><span class="tag y">준공</span></div><div class="m"><span>2026.03.20 ~ 05.31</span><span class="amt">3,980만</span></div></div></div><div class="tabs"><div class=""><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>오늘</div><div class="on"><svg viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>사업</div><div class=""><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M4 12h16M12 4v16"/></svg>필지</div><div class=""><svg viewBox="0 0 24 24"><path d="M6 3.5h7l4 4v13H6z"/><path d="M13 3.5v4h4M9 12h5M9 15.5h5"/></svg>입찰</div><div class=""><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>더보기</div></div></div></div><div class="cap"><b>① 사업 목록</b>PC 「사업」과 같은 자료(NAS). 찾기·연도·진행 중/준공으로 거르기.</div></div>
+<div><div class="phone"><div class="scr"><div class="top"><div class="stat"><span>9:41</span><span>5G ▮▮▮</span></div><span class="back">‹ 사업</span><b>신철원리 숲가꾸기 사업</b><small>철원군 · 진행 중</small></div><div class="body"><div class="mini map" style="position:relative"><svg viewBox="0 0 260 110"><path d="M40 20 L170 12 L220 60 L180 100 L60 92 Z" fill="rgba(242,194,48,.25)" stroke="#F2C230" stroke-width="2.4"/><path d="M60 92 C 100 60, 150 50, 200 40" stroke="#FFD60A" stroke-width="2" stroke-dasharray="5 4" fill="none"/></svg></div>
+<div class="btns" style="margin-top:7px"><span>경계 지도 크게</span><span class="p">사업분석 보기</span></div>
+<table class="kv"><tr><th>발주처</th><td>철원군청 산림과</td></tr><tr><th>기간</th><td>2026.03.02 ~ 11.30</td></tr><tr><th>낙찰금액</th><td><b>1억 2,400만</b> (87.745%)</td></tr><tr><th>필지</th><td>산24-3 외 4필지 · 12.4 ha</td></tr></table>
+<div class="sec">파일 (누르면 폰에서 열기·받기)</div>
+<div class="files"><div class="f"><i>PDF</i><span>착수계.pdf</span><em>1.2MB</em></div><div class="f"><i>XLS</i><span>설계서.xlsx</span><em>380KB</em></div><div class="f"><i>DWG</i><span>도면 → 그림으로 보기</span><em>2개</em></div><div class="f"><i>JPG</i><span>사진 34장</span><em>›</em></div></div></div><div class="tabs"><div class=""><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>오늘</div><div class="on"><svg viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>사업</div><div class=""><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M4 12h16M12 4v16"/></svg>필지</div><div class=""><svg viewBox="0 0 24 24"><path d="M6 3.5h7l4 4v13H6z"/><path d="M13 3.5v4h4M9 12h5M9 15.5h5"/></svg>입찰</div><div class=""><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>더보기</div></div></div></div><div class="cap"><b>② 사업 상세</b>경계 지도 미리보기, 발주처·기간·낙찰·필지, 파일(PDF·엑셀은 폰에서 열기, 도면은 그림으로). 「사업분석 보기」로 이 사업의 설계서 분석.</div></div>
+<div><div class="phone"><div class="scr"><div class="top"><div class="stat"><span>9:41</span><span>5G ▮▮▮</span></div><span class="back">‹ 신철원리 숲가꾸기 사업</span><b>사업분석</b><small>신철원리 숲가꾸기 사업 · 설계서.xlsx</small></div><div class="body"><div class="chips"><span class="on">원가·수익률</span><span>작업공정</span><span>투입 장비</span><span>필지·소유자</span><span>사진</span></div>
+<div class="inp">낙찰<span class="v">124,000,000 원</span></div>
+<div class="chips" style="margin-top:0"><span>설계 그대로</span><span>보수적</span><span class="on">보통</span><span>적극적</span></div>
+<div class="big"><div><em>적용 도급액</em><strong>1억 2,400만</strong></div><div class="g"><em>예상 이익</em><strong>1,860만</strong></div><div><em>이익률</em><strong>16.4%</strong></div></div>
+<div class="sec">종류별 (적용 → 예상 지출)</div>
+<table class="rows"><tr><td>재료비</td><td>1,820만 → 1,729만</td></tr><tr><td>노무비</td><td>6,140만 → 5,219만</td></tr><tr><td>경비</td><td>1,370만 → 1,165만</td></tr><tr><td>일반관리비</td><td>620만 → 186만</td></tr><tr><td>이윤</td><td>760만 → 0</td></tr></table>
+<p style="font-size:10.5px;color:var(--mut);margin:6px 2px">숫자를 바꿔 보는 것만 되고 저장·엑셀 만들기는 PC 에서.</p></div><div class="tabs"><div class=""><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>오늘</div><div class="on"><svg viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>사업</div><div class=""><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M4 12h16M12 4v16"/></svg>필지</div><div class=""><svg viewBox="0 0 24 24"><path d="M6 3.5h7l4 4v13H6z"/><path d="M13 3.5v4h4M9 12h5M9 15.5h5"/></svg>입찰</div><div class=""><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>더보기</div></div></div></div><div class="cap"><b>③ 사업분석</b>그 사업 폴더의 설계서를 서버가 읽어 원가·수익률, 작업공정, 투입 장비, 필지·소유자, 대상지 사진을 보여 줌. 낙찰금액·투입률(보통 등)은 바꿔 보기만, 저장·엑셀은 PC.</div></div>
+</div><div class="row" style="margin-top:24px">
+<div><div class="phone"><div class="scr"><div class="top"><div class="stat"><span>9:41</span><span>5G ▮▮▮</span></div><b>입찰정보</b><small>나라장터 · 마지막 확인 9:30</small></div><div class="body"><div class="chips"><span class="on">공고</span><span>낙찰</span><span>철원군</span><span>숲가꾸기</span><span>사방</span></div>
+<div class="card"><b>2027년 철원군 큰나무가꾸기 사업</b><div class="m"><span>철원군청 · 공고 2026-1234</span><span class="d">마감 D-3</span></div><div class="m"><span>추정가격</span><span class="amt">2억 1,300만</span></div></div>
+<div class="card"><b>화천군 산불예방 숲가꾸기(2차)</b><div class="m"><span>화천군청 · 공고 2026-1188</span><span class="d">마감 D-5</span></div><div class="m"><span>추정가격</span><span class="amt">9,870만</span></div></div>
+<div class="card"><b>포천시 사방댐 준설 공사</b><div class="m"><span>포천시청 · 공고 2026-1102</span><span class="tag">입찰 중</span></div><div class="m"><span>추정가격</span><span class="amt">1억 4,500만</span></div></div>
+<div class="card"><b>철원군 임도 시설 보수</b><div class="m"><span>북부지방산림청 · 공고 2026-1076</span><span class="tag">입찰 중</span></div><div class="m"><span>추정가격</span><span class="amt">3억 2,000만</span></div></div></div><div class="tabs"><div class=""><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>오늘</div><div class=""><svg viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>사업</div><div class=""><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M4 12h16M12 4v16"/></svg>필지</div><div class="on"><svg viewBox="0 0 24 24"><path d="M6 3.5h7l4 4v13H6z"/><path d="M13 3.5v4h4M9 12h5M9 15.5h5"/></svg>입찰</div><div class=""><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>더보기</div></div></div></div><div class="cap"><b>④ 입찰정보</b>나라장터 공고·낙찰을 서버가 대신 찾아 옴. 지역·종류로 거르기, 누르면 공고 자세히(나라장터 원문 링크).</div></div>
+<div><div class="phone"><div class="scr"><div class="top"><div class="stat"><span>9:41</span><span>5G ▮▮▮</span></div><b>더보기</b><small>관리자 · 김○○</small></div><div class="body"><div class="menu">
+<div class="mi"><i><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg></i><span>현장 지도<small>근로자 위치·구역 (지금 있는 화면)</small></span><em>›</em></div>
+<div class="mi"><i><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg></i><span>근로자<small>배정·출근 (지금 있는 화면)</small></span><em>›</em></div>
+<div class="mi"><i><svg viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2l1.5-2h6L16.5 7h2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.2"/></svg></i><span>준공사진<small>사진 서버로 바로 가기</small></span><em>↗</em></div>
+<div class="mi" style="opacity:.55"><i><svg viewBox="0 0 24 24"><path d="M5 17 7.5 6 17 4.5l3 8-6.5 7H7z"/></svg></i><span>경계추출<small>PC 전용 — 만든 경계는 「사업」에서 보임</small></span><em>PC</em></div>
+<div class="mi"><i><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="5"/></svg></i><span>설정 · 로그아웃</span><em>›</em></div>
+</div></div><div class="tabs"><div class=""><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>오늘</div><div class=""><svg viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>사업</div><div class=""><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M4 12h16M12 4v16"/></svg>필지</div><div class=""><svg viewBox="0 0 24 24"><path d="M6 3.5h7l4 4v13H6z"/><path d="M13 3.5v4h4M9 12h5M9 15.5h5"/></svg>입찰</div><div class="on"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>더보기</div></div></div></div><div class="cap"><b>⑤ 더보기</b>지금 있는 현장 지도·근로자는 여기로. 준공사진은 사진 서버 링크만(그 서버는 건드리지 않음). 경계추출은 PC 전용이라 안내만.</div></div>
+</div></body></html>

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>폰 필지 조회 (기획 목업)</title>
+<style>
+  :root { --paper:#EEF1EC; --sheet:#F7F9F5; --ink:#1F2A24; --rule:#C9D0C8; --pine:#2E5A45; --on-pine:#F4F7F2; --mut:#5C6B62; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 24px 40px; background: #D9DED6; font-family: "Pretendard", "Malgun Gothic", system-ui, sans-serif; color: var(--ink); }
+  h1 { margin: 0 0 4px; font-size: 21px; }
+  .lead { margin: 0 0 22px; color: var(--mut); font-size: 13.5px; }
+  .row { display: flex; gap: 26px; align-items: flex-start; }
+  .cap { width: 300px; margin-top: 10px; font-size: 12.5px; line-height: 1.5; color: #33413A; }
+  .cap b { display: block; font-size: 13.5px; margin-bottom: 3px; color: var(--ink); }
+  .phone { position: relative; width: 300px; height: 620px; border-radius: 34px; background: #111; padding: 9px; box-shadow: 0 14px 30px rgba(0,0,0,.25); }
+  .scr { position: relative; width: 100%; height: 100%; border-radius: 26px; overflow: hidden; background: var(--paper); }
+  .stat { height: 26px; display: flex; justify-content: space-between; align-items: center; padding: 0 18px; font-size: 11px; font-weight: 700; background: rgba(255,255,255,.0); position: absolute; top: 0; left: 0; right: 0; z-index: 5; color: #fff; }
+  /* 위성 지도 흉내 */
+  .map { position: absolute; inset: 0; background:
+      radial-gradient(ellipse 70% 40% at 70% 55%, #3E5631 0 60%, transparent 61%),
+      radial-gradient(ellipse 45% 30% at 20% 30%, #6C6A4D 0 55%, transparent 56%),
+      radial-gradient(ellipse 50% 35% at 30% 80%, #2F4429 0 60%, transparent 61%),
+      linear-gradient(160deg, #4A5C3A, #2D3E28 60%, #3B4A30); }
+  .map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .jb { font: 700 10px/1 sans-serif; fill: #fff; stroke: #000; stroke-width: 2.4px; paint-order: stroke; }
+  /* 위 검색칸 */
+  .search { position: absolute; top: 32px; left: 10px; right: 10px; z-index: 4; display: flex; gap: 6px; }
+  .search .in { flex: 1; height: 40px; border-radius: 12px; background: #fff; display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 13px; color: #8A968F; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+  .search .in.on { color: var(--ink); }
+  .search .in svg { width: 16px; height: 16px; flex: none; stroke: #5C6B62; fill: none; stroke-width: 2; }
+  .chip { position: absolute; z-index: 4; left: 10px; top: 80px; display: flex; gap: 6px; }
+  .chip span { height: 26px; padding: 0 10px; border-radius: 13px; background: rgba(255,255,255,.92); font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+  .chip span.on { background: var(--pine); color: #fff; }
+  /* 오른쪽 버튼 */
+  .fabs { position: absolute; right: 10px; z-index: 4; display: flex; flex-direction: column; gap: 8px; }
+  .fab { width: 40px; height: 40px; border-radius: 12px; background: #fff; display: grid; place-items: center; box-shadow: 0 2px 8px rgba(0,0,0,.28); }
+  .fab svg { width: 20px; height: 20px; stroke: var(--ink); fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .fab.loc svg { stroke: #1E7BFF; }
+  /* 아래 카드 */
+  .sheet { position: absolute; left: 0; right: 0; bottom: 62px; z-index: 6; background: var(--sheet); border-radius: 18px 18px 0 0; box-shadow: 0 -4px 16px rgba(0,0,0,.22); padding: 8px 14px 12px; }
+  .grab { width: 38px; height: 4px; border-radius: 2px; background: #B9C2BB; margin: 0 auto 8px; }
+  .sh-t { display: flex; justify-content: space-between; align-items: baseline; }
+  .sh-t b { font-size: 16px; }
+  .sh-t small { color: var(--mut); font-size: 11.5px; }
+  .sum { display: flex; gap: 8px; margin-top: 8px; }
+  .sum div { flex: 1; background: #fff; border: 1px solid var(--rule); border-radius: 10px; padding: 7px 9px; }
+  .sum em { display: block; font-style: normal; font-size: 10.5px; color: var(--mut); }
+  .sum strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+  .list { margin-top: 8px; }
+  .it { display: flex; align-items: center; gap: 8px; padding: 8px 2px; border-top: 1px solid var(--rule); font-size: 12.5px; }
+  .it i { width: 9px; height: 9px; border-radius: 2px; background: #F2C230; flex: none; }
+  .it .n { flex: 1; font-weight: 700; }
+  .it .a { font-variant-numeric: tabular-nums; color: #33413A; }
+  .tag { display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 10.5px; font-weight: 700; background: #DDE8DF; color: var(--pine); }
+  .tag.y { background: #F3EAD3; color: #8A5E0E; }
+  .kv { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12.5px; }
+  .kv th { width: 74px; text-align: left; color: var(--mut); font-weight: 600; padding: 6px 0; vertical-align: top; border-top: 1px solid var(--rule); }
+  .kv td { padding: 6px 0; border-top: 1px solid var(--rule); }
+  .bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin-top: 5px; }
+  .btns { display: flex; gap: 6px; margin-top: 10px; }
+  .btns span { flex: 1; height: 36px; border-radius: 10px; display: grid; place-items: center; font-size: 12.5px; font-weight: 700; background: #fff; border: 1px solid var(--rule); }
+  .btns span.p { background: var(--pine); color: var(--on-pine); border-color: var(--pine); }
+  /* 아래 탭 (지금 폰 웹과 같음 + 필지 탭) */
+  .tabs { position: absolute; left: 0; right: 0; bottom: 0; height: 62px; z-index: 7; background: var(--sheet); border-top: 1px solid var(--rule); display: flex; }
+  .tabs div { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 10.5px; color: var(--mut); }
+  .tabs div svg { width: 21px; height: 21px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .tabs div.on { color: var(--pine); font-weight: 700; }
+  .new { position: relative; }
+  .new::after { content: '새'; position: absolute; top: 5px; right: 12px; font-size: 9px; font-weight: 800; color: #fff; background: #D9534F; border-radius: 6px; padding: 1px 4px; }
+  /* 지도 고르기 판 */
+  .layers { position: absolute; left: 0; right: 0; bottom: 62px; z-index: 6; background: var(--sheet); border-radius: 18px 18px 0 0; box-shadow: 0 -4px 16px rgba(0,0,0,.22); padding: 8px 14px 14px; }
+  .lh { font-size: 12px; font-weight: 700; color: var(--mut); margin: 10px 0 6px; }
+  .bases { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .bases div { border-radius: 10px; border: 2px solid transparent; overflow: hidden; background: #fff; font-size: 11px; text-align: center; padding-bottom: 4px; }
+  .bases div.on { border-color: var(--pine); font-weight: 700; }
+  .bases i { display: block; height: 42px; margin-bottom: 3px; }
+  .tg { display: flex; justify-content: space-between; align-items: center; padding: 8px 2px; border-top: 1px solid var(--rule); font-size: 13px; }
+  .tg small { display: block; color: var(--mut); font-size: 10.5px; }
+  .sw { width: 38px; height: 22px; border-radius: 11px; background: #C5CEC7; position: relative; flex: none; }
+  .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+  .sw.on { background: var(--pine); }
+  .sw.on::after { left: 19px; }
+  .dim { position: absolute; inset: 0; background: rgba(0,0,0,.25); z-index: 5; }
+</style>
+</head>
+<body>
+<h1>폰에서 보는 필지 조회 — 기획 목업</h1>
+<p class="lead">주소: https://ytjun03.myds.me/m/ → 아래 탭에 <b>필지</b> 추가 (지금 폰 웹과 같은 로그인). 조회만: 찾기 · 필지 정보 · 지도 켜고 끄기 · 내 위치 · PC 에서 그린 것 보기</p>
+
+<div class="row">
+  <!-- ① 찾기 + 지도 -->
+  <div>
+    <div class="phone"><div class="scr">
+      <div class="map"><svg viewBox="0 0 282 602">
+        <g fill="none" stroke="#F0A020" stroke-width="1.1" opacity=".9">
+          <path d="M0 150 L90 130 L120 210 L40 240 L0 230"/><path d="M90 130 L190 110 L210 190 L120 210"/><path d="M190 110 L282 95"/>
+          <path d="M40 240 L120 210 L150 330 L60 360 L0 350"/><path d="M210 190 L282 180"/><path d="M60 360 L150 330 L170 450 L70 470"/>
+        </g>
+        <path d="M120 210 L210 190 L250 300 L230 400 L150 330 Z" fill="rgba(242,194,48,.28)" stroke="#F2C230" stroke-width="2.6"/>
+        <path d="M150 330 L230 400 L200 470 L170 450 Z" fill="rgba(242,194,48,.28)" stroke="#F2C230" stroke-width="2.6"/>
+        <path d="M30 520 C 90 470, 140 430, 200 470" stroke="#FFD60A" stroke-width="3" fill="none" stroke-dasharray="7 5"/>
+        <text class="jb" x="185" y="290">산24-3임</text><text class="jb" x="180" y="425">산24-6도</text>
+        <text class="jb" x="50" y="190">430-1전</text><text class="jb" x="70" y="300">산24-7임</text><text class="jb" x="210" y="150">산24-8임</text>
+        <circle cx="96" cy="400" r="7" fill="#1E7BFF" stroke="#fff" stroke-width="3"/><circle cx="96" cy="400" r="20" fill="rgba(30,123,255,.15)"/>
+      </svg></div>
+      <div class="stat"><span>9:41</span><span>5G ▮▮▮</span></div>
+      <div class="search"><div class="in on"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>신철원리 산24-3, 산24-6</div></div>
+      <div class="chip"><span class="on">위성</span><span>지적</span><span class="on">산림기능</span></div>
+      <div class="fabs" style="top:118px"><div class="fab"><svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 13 9 5 9-5"/></svg></div><div class="fab loc"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></div></div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div class="sh-t"><b>신철원리 산24-3 외 1필지</b><small>위로 밀면 자세히</small></div>
+        <div class="sum"><div><em>면적 합계</em><strong>4.5686 ha</strong></div><div><em>평</em><strong>13,820</strong></div><div><em>필지</em><strong>2</strong></div></div>
+      </div>
+      <div class="tabs"><div><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>오늘</div><div><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg>지도</div><div class="on new"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M4 12h16M12 4v16"/></svg>필지</div><div><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>근로자</div><div><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>더보기</div></div>
+    </div></div>
+    <div class="cap"><b>① 찾기 · 지도</b>지번을 쉼표로 여러 개 넣거나 지도를 눌러 고름(길게 누르면 더하기). 노란 칸 = 고른 필지. 파란 점 = 내 위치(현장에서 내가 어느 필지에 있는지). 점선은 PC 에서 그려 저장한 것 — 보기만.</div>
+  </div>
+
+  <!-- ② 필지 정보 -->
+  <div>
+    <div class="phone"><div class="scr">
+      <div class="map"></div><div class="dim"></div>
+      <div class="stat"><span>9:41</span><span>5G ▮▮▮</span></div>
+      <div class="sheet" style="top:70px">
+        <div class="grab"></div>
+        <div class="sh-t"><b>신철원리 산24-3 외 1필지</b><small>4.5686 ha</small></div>
+        <div class="list">
+          <div class="it"><i></i><span class="n">산24-3</span><span class="tag">임야</span><span class="a">43,306 ㎡</span></div>
+          <div class="it" style="background:#EEF3EC;margin:0 -6px;padding:8px 8px"><i></i><span class="n">산24-6</span><span class="tag y">도로</span><span class="a">2,380 ㎡</span></div>
+        </div>
+        <table class="kv">
+          <tr><th>주소</th><td>강원특별자치도 철원군 갈말읍 신철원리 산24-6</td></tr>
+          <tr><th>면적</th><td><b>0.2380 ha</b> · 2,380 ㎡ · 720 평</td></tr>
+          <tr><th>소유</th><td><span class="tag">공유지</span> 관리기관 확인 안 됨</td></tr>
+          <tr><th>산림기능</th><td>목재생산림 100%<div class="bar"><i style="flex:1;background:#7BAA48"></i></div></td></tr>
+          <tr><th>산지구분</th><td>보전산지(임업용)</td></tr>
+          <tr><th>용도지역</th><td>자연녹지지역, 보전관리지역</td></tr>
+          <tr><th>임상</th><td>소나무 60% · 참나무류 40%</td></tr>
+        </table>
+        <div class="btns"><span>지번 복사</span><span class="p">길 찾기 (폰 지도 앱)</span></div>
+      </div>
+      <div class="tabs"><div><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>오늘</div><div><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg>지도</div><div class="on"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M4 12h16M12 4v16"/></svg>필지</div><div><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>근로자</div><div><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>더보기</div></div>
+    </div></div>
+    <div class="cap"><b>② 필지 정보 (카드를 위로 밀면)</b>고른 필지 목록과 합계, 누른 필지의 면적·소유·산림기능·산지구분·용도지역·임상. 「길 찾기」는 그 필지 가운데로 폰 지도 앱(카카오맵·네이버지도) 길 안내.</div>
+  </div>
+
+  <!-- ③ 지도 고르기 -->
+  <div>
+    <div class="phone"><div class="scr">
+      <div class="map"></div><div class="dim"></div>
+      <div class="stat"><span>9:41</span><span>5G ▮▮▮</span></div>
+      <div class="layers">
+        <div class="grab"></div>
+        <div class="lh">바탕 지도</div>
+        <div class="bases">
+          <div class="on"><i style="background:linear-gradient(135deg,#3E5631,#6C6A4D)"></i>구글 위성</div>
+          <div><i style="background:linear-gradient(135deg,#E8ECE4,#CBD8C2)"></i>일반 지도</div>
+          <div><i style="background:linear-gradient(135deg,#DCE6D2,#A9C08E)"></i>지형</div>
+        </div>
+        <div class="lh">겹쳐 보기</div>
+        <div class="tg"><span>지적도 · 지번</span><span class="sw on"></span></div>
+        <div class="tg"><span>산림기능<small>목재생산림·산지재해방지림 등</small></span><span class="sw on"></span></div>
+        <div class="tg"><span>임상도 (나무지도)</span><span class="sw"></span></div>
+        <div class="tg"><span>등고선<small>5m 간격</small></span><span class="sw"></span></div>
+        <div class="tg"><span>PC 에서 그린 것<small>저장된 그림 보기만</small></span><span class="sw on"></span></div>
+      </div>
+      <div class="tabs"><div><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>오늘</div><div><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg>지도</div><div class="on"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M4 12h16M12 4v16"/></svg>필지</div><div><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>근로자</div><div><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>더보기</div></div>
+    </div></div>
+    <div class="cap"><b>③ 지도 고르기 (오른쪽 위 겹친 종이 버튼)</b>바탕은 구글 위성 기본. 지적도·산림기능·임상도·등고선·PC 에서 그린 것을 켜고 끔. 지도 자료는 회사 NAS 서버가 대신 받아 옴(브이월드 키는 서버에만).</div>
+  </div>
+</div>
+</body>
+</html>
