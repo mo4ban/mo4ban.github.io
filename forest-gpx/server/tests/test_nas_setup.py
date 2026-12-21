@@ -219,3 +219,56 @@ def test_acl_task_retries_without_unsupported_field_and_moves_off_rcd():
     assert "REJECT monthly_week" in nas.cmds
     assert any(t["name"] == ns.TASK_NAME for t in nas.tasks)
     assert any("rm -f /usr/local/etc/rc.d/forest-acl.sh" in c for c in nas.cmds)
+
+
+def test_tar_carries_pc_calc_code():
+    """폰 웹 필지·사업분석·입찰이 쓰는 PC 계산 코드(forest_suite)도 app/forest_suite 로 같이 올라감"""
+    upd = tarfile.open(fileobj=io.BytesIO(ns.build_tar("/volume1/docker", "/volume1/산림사업", False))).getnames()
+    for n in ("app/forest_suite", "app/forest_suite/__init__.py", "app/forest_suite/parcelinfo.py",
+              "app/forest_suite/designbook.py", "app/forest_suite/g2b_site.py", "app/forest_suite/regions.json", "app/mweb.py"):
+        assert n in upd, n
+    assert not any(n.endswith((".mjs", ".pyc")) or "__pycache__" in n for n in upd)
+    assert upd.index("app/forest_suite") < upd.index("app/forest_suite/__init__.py")
+
+
+def test_update_rebuilds_image_when_requirements_change():
+    nas = FakeNas()
+    nas.container = True
+    nas.remote = {"requirements.txt": "fastapi==0.115.12\n", "Dockerfile": (ns.PKG / "Dockerfile").read_text("utf-8")}
+    orig = nas.run
+
+    def run(cmd, **kw):
+        m = re.match(r"cat (\S+)/forest/(requirements\.txt|Dockerfile) 2>/dev/null", cmd)
+        if m:
+            nas.cmds.append(cmd)
+            return nas.remote.get(m.group(2), "")
+        if "test -f" in cmd and "docker-compose.yml" in cmd:
+            nas.cmds.append(cmd)
+            return "y"
+        return orig(cmd, **kw)
+    nas.run = run
+    rebuild = ns.step_files(nas, "/volume1/docker", "/volume1/산림사업", False, False)
+    assert rebuild is True
+    tar = tarfile.open(fileobj=io.BytesIO(next(v for k, v in nas.files.items() if k.endswith(".tar"))))
+    assert "requirements.txt" in tar.getnames() and "Dockerfile" in tar.getnames() and "docker-compose.yml" not in tar.getnames()
+    ns.step_container(nas, "/volume1/docker", False, restart=True, rebuild=True)
+    assert any(" up -d --build" in c for c in nas.cmds) and not any(c == "docker restart forest-server" for c in nas.cmds)
+
+
+def test_update_only_restarts_when_requirements_same():
+    nas = FakeNas()
+    nas.container = True
+    same = {"requirements.txt": (ns.PKG / "requirements.txt").read_text("utf-8"), "Dockerfile": (ns.PKG / "Dockerfile").read_text("utf-8")}
+    orig = nas.run
+
+    def run(cmd, **kw):
+        m = re.match(r"cat (\S+)/forest/(requirements\.txt|Dockerfile) 2>/dev/null", cmd)
+        if m:
+            return same[m.group(2)]
+        if "test -f" in cmd and "docker-compose.yml" in cmd:
+            return "y"
+        return orig(cmd, **kw)
+    nas.run = run
+    assert ns.step_files(nas, "/volume1/docker", "/volume1/산림사업", False, False) is False
+    ns.step_container(nas, "/volume1/docker", False, restart=True, rebuild=False)
+    assert "docker restart forest-server" in nas.cmds and not any(" up -d --build" in c for c in nas.cmds)

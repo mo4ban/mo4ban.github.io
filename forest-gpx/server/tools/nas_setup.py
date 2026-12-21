@@ -288,28 +288,56 @@ def compose_for(docker: str, share: str) -> bytes:
     return y.encode("utf-8")
 
 
-def build_tar(docker: str, share: str, full: bool) -> bytes:
-    """full: 처음 설치(전부), 아니면 app·README·tools 만 (docker-compose.yml·state 는 그대로)"""
+def suite_dir() -> Path | None:
+    """PC 계산 코드(forest_suite): 서버 zip 안이면 app/forest_suite, 저장소면 ../app/forest_suite"""
+    for d in (PKG / "app" / "forest_suite", PKG.parent / "app" / "forest_suite"):
+        if (d / "__init__.py").is_file():
+            return d
+    return None
+
+
+def suite_files() -> list[Path]:
+    d = suite_dir()
+    if not d:
+        return []
+    return [f for f in sorted(d.rglob("*")) if f.is_file() and "__pycache__" not in f.parts and f.suffix in (".py", ".json")]
+
+
+def build_tar(docker: str, share: str, full: bool, image: bool = False) -> bytes:
+    """full: 처음 설치(전부), 아니면 app·README·tools 만 (docker-compose.yml·state 는 그대로).
+    image: 라이브러리 목록이 바뀐 업데이트 → Dockerfile·requirements.txt 도 (이미지 다시 만들기)"""
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as t:
         def add_bytes(name, data):
             ti = tarfile.TarInfo(name)
             ti.size, ti.mtime, ti.mode = len(data), int(time.time()), 0o644
             t.addfile(ti, io.BytesIO(data))
-        app_files = [f for f in sorted((PKG / "app").rglob("*")) if f.is_file() and "__pycache__" not in f.parts
-                     and (f.suffix == ".py" or "m" in f.relative_to(PKG / "app").parts[:1])]  # 프로그램 + 관리자 휴대폰 화면(app/m)
-        for d in sorted({f.parent for f in app_files} - {PKG / "app"}):  # 하위 폴더(app/m 등)도 만들어지게
-            ti = tarfile.TarInfo("app/" + d.relative_to(PKG / "app").as_posix())
+
+        def add_dir(name):
+            ti = tarfile.TarInfo(name)
             ti.type, ti.mode, ti.mtime = tarfile.DIRTYPE, 0o755, int(time.time())
             t.addfile(ti)
+        app_files = [f for f in sorted((PKG / "app").rglob("*")) if f.is_file() and "__pycache__" not in f.parts
+                     and "forest_suite" not in f.relative_to(PKG / "app").parts[:1]
+                     and (f.suffix == ".py" or "m" in f.relative_to(PKG / "app").parts[:1])]  # 프로그램 + 관리자 휴대폰 화면(app/m)
+        for d in sorted({f.parent for f in app_files} - {PKG / "app"}):  # 하위 폴더(app/m 등)도 만들어지게
+            add_dir("app/" + d.relative_to(PKG / "app").as_posix())
         for f in app_files:
             add_bytes("app/" + f.relative_to(PKG / "app").as_posix(), f.read_bytes())
+        sf = suite_files()  # 폰 웹 필지·사업분석·입찰 계산 (PC 프로그램과 같은 코드)
+        if sf:
+            base = suite_dir()
+            for d in sorted({f.parent for f in sf}):
+                add_dir("app/forest_suite" + ("/" + d.relative_to(base).as_posix() if d != base else ""))
+            for f in sf:
+                add_bytes("app/forest_suite/" + f.relative_to(base).as_posix(), f.read_bytes())
         for f in sorted(HERE.glob("*.py")):
             add_bytes("tools/" + f.name, f.read_bytes())
         add_bytes("README.md", (PKG / "README.md").read_bytes())
-        if full:
+        if full or image:
             add_bytes("Dockerfile", (PKG / "Dockerfile").read_bytes())
             add_bytes("requirements.txt", (PKG / "requirements.txt").read_bytes())
+        if full:
             add_bytes("docker-compose.yml", compose_for(docker, share))
     return buf.getvalue()
 
@@ -319,18 +347,33 @@ def local_version() -> str:
     return m.group(1) if m else "?"
 
 
-def step_files(nas: Nas, docker: str, share: str, full: bool, dry: bool):
+def image_changed(nas: Nas, base: str) -> bool:
+    """NAS 의 Dockerfile·requirements.txt 가 이 버전과 다르면 이미지를 다시 만들어야 함 (새 라이브러리)"""
+    for name in ("requirements.txt", "Dockerfile"):
+        there = nas.run(f"cat {base}/{name} 2>/dev/null || true", check=False)
+        if there.replace("\r\n", "\n").strip() != (PKG / name).read_text("utf-8").replace("\r\n", "\n").strip():
+            return True
+    return False
+
+
+def step_files(nas: Nas, docker: str, share: str, full: bool, dry: bool) -> bool:
+    """서버 파일 올리기. 돌려주는 값: 이미지를 다시 만들어야 하는지"""
     base = f"{docker}/forest"
     exists = nas.run(f"test -f {base}/docker-compose.yml && echo y || true").strip() == "y"
     full = full and not exists
+    image = exists and image_changed(nas, base)
     if dry:
-        return warn(f"{base} 에 {'전체 파일' if full else 'app 폴더'}를 올릴 예정 (서버 {local_version()})")
+        warn(f"{base} 에 {'전체 파일' if full else 'app 폴더'}를 올릴 예정 (서버 {local_version()})"
+             + (" · 새 라이브러리가 있어 이미지를 다시 만듦 (몇 분)" if image else ""))
+        return image
     tmp = f"/tmp/forest_{uuid.uuid4().hex[:8]}.tar"
-    nas.put(build_tar(docker, share, full), tmp)
+    nas.put(build_tar(docker, share, full, image=image), tmp)
     nas.run(f"mkdir -p {base}/state {base}/app && "
             f"(test -d {base}/app.old && rm -rf {base}/app.old; cp -a {base}/app {base}/app.old) && "
             f"rm -rf {base}/app/* && tar -xf {tmp} -C {base} && rm -f {tmp}")
-    ok(f"파일 올림 → {base} ({'처음 설치' if full else 'app 교체, 예전 것은 app.old'})")
+    ok(f"파일 올림 → {base} ({'처음 설치' if full else 'app 교체, 예전 것은 app.old'}"
+       + (", Dockerfile·requirements.txt 새로" if image else "") + ")")
+    return image
 
 
 def docker_cmd(nas: Nas) -> str:
@@ -341,11 +384,16 @@ def docker_cmd(nas: Nas) -> str:
     raise Stop("docker 명령을 찾지 못했습니다 (Container Manager 설치 확인)")
 
 
-def step_container(nas: Nas, docker: str, dry: bool, restart: bool):
+def step_container(nas: Nas, docker: str, dry: bool, restart: bool, rebuild: bool = False):
     running = nas.run("docker ps --filter name=^forest-server$ --format '{{.Status}}' 2>/dev/null || true").strip()
     if dry:
-        return (ok if running else warn)(f"컨테이너 forest-server: {running or '없음 → 만들 예정'}")
-    if running and restart:
+        return (ok if running else warn)(f"컨테이너 forest-server: {running or '없음 → 만들 예정'}"
+                                         + (" · 이미지 다시 만들 예정" if running and rebuild else ""))
+    if running and rebuild:
+        say("  … 새 라이브러리로 이미지 다시 만드는 중 (몇 분, 그동안 폰 웹·근로자 앱이 잠깐 끊김)")
+        nas.run(f"cd {docker}/forest && {docker_cmd(nas)} -p forest up -d --build", timeout=1800)
+        ok("이미지 다시 만들고 컨테이너 새로 시작")
+    elif running and restart:
         nas.run("docker restart forest-server")
         ok("컨테이너 재시작")
     elif not running:
@@ -777,9 +825,9 @@ def main(argv=None):
         say("\n[1] 공유 폴더")
         step_share(nas, share, dry)
         say("[2] 서버 파일")
-        step_files(nas, docker, share, full=a.action == "install", dry=dry)
+        rebuild = step_files(nas, docker, share, full=a.action == "install", dry=dry)
         say("[3] 컨테이너")
-        step_container(nas, docker, dry, restart=True)
+        step_container(nas, docker, dry, restart=True, rebuild=rebuild)
         if a.action != "update":
             say("[4] HTTPS 주소 (역방향 프록시 5444)")
             entry = step_proxy(nas, domain, dry)

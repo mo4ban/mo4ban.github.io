@@ -28,7 +28,8 @@
 
 - **서버 라이브러리 추가**: shapely, pyproj, openpyxl, xlrd, pillow, pyshp, contourpy, numpy → 이미지 다시 만들어야 함. `nas_setup.py update` 가 NAS 의 `requirements.txt` 와 다르면 Dockerfile·requirements 를 올리고 `up -d --build`.
 - **서버 쪽 forest_suite 폴더**: 서버가 `forest_suite` 를 부르기 전에 `FOREST_HOME=/data/state/suite`, `FOREST_CONF=/data/state/suite/conf`, `FOREST_NO_MIGRATE=1` 을 정한다(docker-compose 는 안 바꿈). 타일 캐시도 여기.
-- **키·자료 옮기기**: `nas_setup.py data` (새 동작) 가 이 PC 의 `~/.산림사업 통합/` 에서 `vworld.key`, `koneps.key`, `koneps_award.key`(있으면), `presets.json`, `forestfn.sqlite`, `topo.sqlite` 를 NAS `state/suite/conf/` 로 그대로 올린다. 화면·로그에 키 내용을 찍지 않는다. 사용자는 로그인 창에 DSM 계정만 넣는다.
+- **키**: 브이월드 키는 근로자 앱용으로 PC 가 이미 NAS 에 올려 둔 `state/vworld.key` 를 forest_suite 설정 폴더로 이어 씀(`suite.sync_keys`). 키를 새로 옮길 일 없음.
+- **큰 자료(forestfn.sqlite·topo.sqlite) 안 올림**: 시험해 보니 산림기능·등고선은 산림청·브이월드에서 받아 와서 그것 없이도 나옴 (계획했던 `nas_setup.py data` 는 뺌).
 - **로그인**: 새 API 는 전부 `current_user`. 지도 타일은 `<img>` 라 머리글을 못 붙이므로 `/api/m/tilekey` 가 12시간짜리 무작위 타일 열쇠를 주고 타일 주소에 `k=` 로 붙인다(메모리 보관, 로그인 토큰은 주소에 안 씀).
 - **구글 위성**: 폰이 구글 XYZ 를 바로 불러옴(서버 안 거침). 지적도·산림기능·임상도·등고선은 서버가 받아 와 캐시.
 - **API 이름**: 새 것은 `/api/m/...` 아래 (`server/app/mweb.py` 라우터 하나 + `server/app/suite.py` 가 forest_suite 연결).
