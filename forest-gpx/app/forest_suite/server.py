@@ -1110,6 +1110,22 @@ def biz_sketch(req: SketchReq):
     return _fs(fs.sketch_put, req.name.strip()[:80], req.geojson)
 
 
+@app.get("/api/biz/sketches")
+def biz_sketches():
+    """'폰으로' 옆 목록: 회사 서버에 올린 그림"""
+    from . import forest_server as fs
+    return _fs(fs.sketch_list)
+
+
+@app.delete("/api/biz/sketch/{sid}")
+def biz_sketch_delete(sid: str):
+    from . import forest_server as fs
+    try:
+        return _fs(fs.sketch_delete, sid)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.get("/api/biz/match")
 def biz_match(name: str, year: int | None = None):
     from . import forest_server as fs

@@ -1,3 +1,5 @@
+import pytest
+
 from forest_suite import forest_server as fs
 
 
@@ -76,3 +78,15 @@ def test_sketch_upload_goes_to_phone_web(monkeypatch):
     gj = {"type": "FeatureCollection", "features": []}
     assert fs.sketch_put("신철원리 그림", gj) == {"id": "ab" * 8}
     assert sent == [("PUT", "/api/m/sketches", {"name": "신철원리 그림", "geojson": gj})]
+
+
+def test_sketch_list_and_delete_on_phone_web(monkeypatch):
+    """'폰으로' 옆 목록: 회사 서버에 올린 그림 목록 받기·지우기 (이상한 번호는 서버에 보내지 않음)"""
+    sent = []
+    monkeypatch.setattr(fs, "_call", lambda method, path, **kw: sent.append((method, path)) or {"sketches": [], "ok": True})
+    assert fs.sketch_list() == {"sketches": [], "ok": True}
+    assert fs.sketch_delete("0123456789abcdef") == {"sketches": [], "ok": True}
+    assert sent == [("GET", "/api/m/sketches"), ("DELETE", "/api/m/sketches/0123456789abcdef")]
+    with pytest.raises(ValueError):
+        fs.sketch_delete("../../x")
+    assert len(sent) == 2

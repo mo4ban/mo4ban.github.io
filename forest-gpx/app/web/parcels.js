@@ -131,13 +131,7 @@
     // 그리기·측정·글자·마커 + 인쇄·PDF
     ST.draw = window.FXDraw.attach(m, $('#view-parcels'), { onPrint: () => openPrint(el, savedOv, LEG),
       fileName: () => { const f = [...ST.sel.values()][0]; return f ? shortName(f.info).replace(/\s+/g, '_') : ''; },
-      onPhone: async (gj) => {  // 폰 웹 「필지」에서 보이게 회사 서버(NAS)에 올림. 같은 이름이면 바꿔 씀
-        const f = [...ST.sel.values()][0];
-        const name = prompt('폰에서 보일 이름 (같은 이름이 있으면 바꿔 씀)', f ? shortName(f.info) + ' 그림' : '지도 그림');
-        if (!name || !name.trim()) return;
-        try { await fx().api('/api/biz/sketch', { method: 'POST', body: JSON.stringify({ name: name.trim(), geojson: gj }), headers: { 'Content-Type': 'application/json' } }); fx().toast('올렸습니다. 폰 웹 「필지」 → 지도 고르기 → PC 에서 그린 것'); }
-        catch (e) { fx().toast(e.message, 8000); }
-      } });
+      onPhone: (gj) => phoneDialog(gj) });
     // Esc: 클릭으로 고른 필지 모두 취소 (그리기 도구가 먼저 Esc 를 썼으면 건너뜀)
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || e.defaultPrevented || !ST.sel.size) return;
@@ -419,6 +413,46 @@
       '</dl><div class="pp-ft"><span class="mono">PNU ' + esc(p.pnu) + '</span><button type="button" class="linkbtn" data-raw>원자료 보기</button></div>' +
       '<pre class="pp-raw" hidden></pre></div>';
   }
+  // 「폰으로」: 이름 붙여 회사 서버(NAS)에 올림(같은 이름이면 바꿔 씀) + 올린 것 목록·지우기 (폰 웹 「필지」 → 지도 고르기 → PC 에서 그린 것)
+  function phoneDialog(gj) {
+    let d = document.getElementById('pcPhone');
+    if (!d) { d = document.createElement('dialog'); d.id = 'pcPhone'; d.className = 'pc-phone'; d.setAttribute('aria-label', '폰으로 올리기'); document.body.appendChild(d); }
+    const f = [...ST.sel.values()][0];
+    const def = f ? shortName(f.info) + ' 그림' : '지도 그림';
+    const when = (t) => { const x = new Date(t * 1000), z = (n) => String(n).padStart(2, '0'); return (x.getMonth() + 1) + '/' + x.getDate() + ' ' + z(x.getHours()) + ':' + z(x.getMinutes()); };
+    d.innerHTML = '<form method="dialog" id="pcPhForm"><h2>폰으로 올리기</h2>' +
+      '<p class="also">폰 웹 「필지」 → 지도 고르기 → \'PC 에서 그린 것\' 에서 보입니다. 같은 이름이 있으면 바꿔 씁니다.</p>' +
+      '<label class="field">이름<input id="pcPhName" maxlength="80" required value="' + esc(def) + '"></label>' +
+      '<div class="dialog-actions"><button class="btn line" type="button" id="pcPhClose">닫기</button><button class="btn pri" type="submit">올리기 (' + gj.features.length + '개)</button></div>' +
+      '<h3>올린 것</h3><ul class="pc-phl" id="pcPhList"><li class="also">불러오는 중</li></ul></form>';
+    d.showModal();
+    const inp = d.querySelector('#pcPhName'); inp.select();
+    d.querySelector('#pcPhClose').onclick = () => d.close();
+    const list = async () => {
+      const ul = d.querySelector('#pcPhList'); if (!ul) return;
+      let ls;
+      try { ls = (await fx().api('/api/biz/sketches')).sketches || []; } catch (e) { ul.innerHTML = '<li class="also">' + esc(e.message) + '</li>'; return; }
+      ul.innerHTML = ls.length ? ls.map((x) => '<li><button type="button" class="pc-phn" data-name="' + esc(x.name) + '" title="이 이름으로 바꿔 올리기">' + esc(x.name) + '</button>' +
+        '<small>' + x.features + '개 · ' + when(x.at) + (x.by ? ' · ' + esc(x.by) : '') + '</small>' +
+        '<button type="button" class="btn sm line" data-del="' + esc(x.id) + '" data-n="' + esc(x.name) + '">지우기</button></li>').join('')
+        : '<li class="also">올린 것이 없습니다</li>';
+      ul.querySelectorAll('[data-name]').forEach((b) => { b.onclick = () => { inp.value = b.dataset.name; inp.focus(); }; });
+      ul.querySelectorAll('[data-del]').forEach((b) => { b.onclick = async () => {
+        if (!confirm('\'' + b.dataset.n + '\' 을 폰에서 지울까요? (되살릴 수 없음, PC 에 그린 것은 그대로)')) return;
+        b.disabled = true;
+        try { await fx().api('/api/biz/sketch/' + encodeURIComponent(b.dataset.del), { method: 'DELETE' }); fx().toast('지웠습니다: ' + b.dataset.n); } catch (e) { fx().toast(e.message, 8000); }
+        list();
+      }; });
+    };
+    list();
+    d.querySelector('#pcPhForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const name = inp.value.trim(); if (!name) return;
+      try { await fx().api('/api/biz/sketch', { method: 'POST', body: JSON.stringify({ name, geojson: gj }), headers: { 'Content-Type': 'application/json' } }); fx().toast('올렸습니다: ' + name); list(); }
+      catch (err) { fx().toast(err.message, 8000); }
+    };
+  }
+
   function shortName(p) {
     const m = (p.addr || '').match(/(\S+[동리가])\s+(산\s*)?([\d-]+)\s*$/);
     return m ? m[1] + ' ' + (m[2] ? '산' : '') + m[3] : (p.jibun || p.pnu);

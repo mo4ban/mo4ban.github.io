@@ -295,10 +295,30 @@
     sheet('<h2>지도 고르기</h2><p class="lh">바탕 지도</p><div class="bases">' +
       Object.entries(BASES).map(([k, [t]]) => '<button type="button" data-b="' + k + '" aria-pressed="' + (BASE === k) + '"><i class="b-' + k + '"></i>' + t + '</button>').join('') + '</div>' +
       '<p class="lh">겹쳐 보기</p>' + sw('cad', '지적도 · 지번', '15단계 이상 확대') + sw('fn', '산림기능', '목재생산림·산지재해방지림 등') + sw('stand', '임상도 (나무지도)') +
-      sw('contour', '등고선', '14단계 이상 확대') + sw('sketch', 'PC 에서 그린 것', '필지정보통합조회에서 올린 것 보기만') +
+      sw('contour', '등고선', '14단계 이상 확대') + sw('sketch', 'PC 에서 그린 것', '필지정보통합조회에서 「폰으로」 올린 것') +
+      '<ul class="skl" id="skl"><li class="muted">올린 것 불러오는 중</li></ul>' +
       '<div class="stack"><button class="btn wide" type="button" data-close>닫기</button></div>');
     document.querySelectorAll('[data-b]').forEach((b) => b.addEventListener('click', () => { setBase(b.dataset.b); document.querySelectorAll('[data-b]').forEach((x) => x.setAttribute('aria-pressed', x === b)); }));
     document.querySelectorAll('[data-ov]').forEach((c) => c.addEventListener('change', () => { OV[c.dataset.ov] = c.checked; keepOv(); applyOv(); }));
+    skList();
+  }
+  // 지도 고르기 안: PC 에서 올린 그림 목록과 지우기 (지우면 모든 폰에서 사라짐, PC 에 그린 것은 그대로)
+  async function skList() {
+    const ul = $('#skl'); if (!ul) return;
+    let ls;
+    try { ls = (await api('/api/m/sketches')).sketches || []; } catch (e) { ul.innerHTML = '<li class="muted">' + esc(e.message) + '</li>'; return; }
+    if (!$('#skl')) return;
+    const when = (t) => { const x = new Date(t * 1000); return (x.getMonth() + 1) + '/' + x.getDate() + ' ' + String(x.getHours()).padStart(2, '0') + ':' + String(x.getMinutes()).padStart(2, '0'); };
+    ul.innerHTML = ls.length ? ls.map((x) => '<li><span><b>' + esc(x.name) + '</b><small>' + x.features + '개 · ' + when(x.at) + (x.by ? ' · ' + esc(x.by) : '') + '</small></span>' +
+      '<button class="btn" type="button" data-skdel="' + esc(x.id) + '" data-n="' + esc(x.name) + '">지우기</button></li>').join('') : '<li class="muted">올린 것이 없습니다</li>';
+    ul.querySelectorAll('[data-skdel]').forEach((b) => b.addEventListener('click', async () => {
+      if (!confirm('\'' + b.dataset.n + '\' 을 지울까요?\n모든 폰에서 사라지고 되살릴 수 없습니다 (PC 에 그린 것은 그대로).')) return;
+      b.disabled = true;
+      try { await api('/api/m/sketches/' + encodeURIComponent(b.dataset.skdel), { method: 'DELETE' }); toast('지웠습니다: ' + b.dataset.n); }
+      catch (e) { toast(e.message); }
+      if (P.lay.sketch) { P.lay.sketch.clearLayers(); sketches(); }
+      skList();
+    }));
   }
 
   // ---------------- 내 위치 ----------------

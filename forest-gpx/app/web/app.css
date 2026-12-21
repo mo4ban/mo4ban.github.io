@@ -1297,3 +1297,15 @@ body.pl-open { overflow: hidden; }
 .pl-sumn { font-weight: 400; color: #6E8277; }
 /* 인쇄할 때는 기호 그림자(filter)를 끔 — filter 가 있으면 PDF 에서 그 부분이 그림(래스터)으로 바뀜 */
 .pl-printing .fxd-mk *, .pl-printing .fxd-st { filter: none !important; }
+
+/* 통합조회 「폰으로」 창: 올리기 + 올린 것 목록·지우기 */
+.pc-phone { width: min(480px, calc(100vw - 32px)); }
+.pc-phone h3 { margin: 18px 0 6px; font-size: 14px; font-weight: 600; }
+.pc-phone .field input { width: 100%; }
+.pc-phl { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow: auto; border-top: 1px solid var(--rule); }
+.pc-phl li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 2px; border-bottom: 1px solid var(--rule); }
+.pc-phl li.also { display: block; }
+.pc-phn { grid-column: 1; text-align: left; background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; }
+.pc-phn:hover { text-decoration: underline; }
+.pc-phl small { grid-column: 1; color: var(--ink-2, #666); }
+.pc-phl [data-del] { grid-column: 2; grid-row: 1 / span 2; }

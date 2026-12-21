@@ -261,6 +261,17 @@ def sketch_put(name: str, geojson: dict) -> dict:
     return _call("PUT", "/api/m/sketches", body={"name": name, "geojson": geojson})
 
 
+def sketch_list() -> dict:
+    """폰 웹에 올린 그림 목록 (이름·개수·올린 때·올린 사람)"""
+    return _call("GET", "/api/m/sketches")
+
+
+def sketch_delete(sid: str) -> dict:
+    if not (len(sid) == 16 and all(c in "0123456789abcdef" for c in sid)):
+        raise ValueError("그림 번호가 이상합니다")
+    return _call("DELETE", f"/api/m/sketches/{sid}")
+
+
 def push_map_key() -> dict:
     """이 PC 의 브이월드 키를 NAS 서버에 저장 (근로자 앱 지번·리 경계용). 키는 화면에 오가지 않음"""
     from .vworld import load_key
