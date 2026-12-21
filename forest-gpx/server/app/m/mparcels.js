@@ -112,15 +112,45 @@
       }
     } catch (e) { /* 그린 것이 없거나 못 받음 */ }
   }
+  // PC 통합조회와 같은 모양 (drawshapes.js 를 PC 와 같이 씀). 마커·기호·글자는 확대·축소해도 화면 크기 그대로
+  const SH = window.FXShapes;
+  const STAMP = new Set(SH.STAMPS.map(([k]) => k));
+  const isLight = (c) => { const m = /^#([0-9a-f]{6})$/i.exec(c || ''); if (!m) return false; const n = parseInt(m[1], 16); return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) > 186; };
+  const okC = (c, d) => /^#[0-9a-fA-F]{6}$/.test(c || '') ? c : d;
+  const fixed = (ll, html) => L.marker(ll, { interactive: false, keyboard: false, pane: 'skLbl', icon: L.divIcon({ className: 'skmk', iconSize: [0, 0], html }) });
+  function skMarker(p, ll) {
+    const c = okC(p.color, '#E5484D'), rot = +p.rot || 0;
+    if (STAMP.has(p.icon)) {  // 화살표·진입로 표지: PC 에서 정한 폭·높이(px)·각도 그대로
+      const w = Math.max(6, +p.w || 120), h = Math.max(4, +p.h || (p.icon === 'sign-entry' ? 44 : 40));
+      return fixed(ll, '<span class="skst" style="width:' + w + 'px;height:' + h + 'px;transform:translate(-50%,-50%) rotate(' + rot + 'deg)">' + SH.stampSvg(p.icon, w, h, c, p.text) + '</span>');
+    }
+    const w = Math.max(12, Math.min(160, +p.w || 32 * ((+p.size || 17) / 17)));  // 핀 등 기호 (기준 폭 32px)
+    const ring = isLight(c) ? 'rgba(0,0,0,.55)' : '#fff';
+    const lab = p.text ? '<b class="sklab" style="top:' + (w * 0.15) + 'px">' + esc(p.text) + '</b>' : '';
+    const sym = String(p.icon || '').startsWith('s:') || (p.frame && p.frame !== 'pin')
+      ? '<svg class="sksym" style="width:' + w + 'px;height:' + w + 'px;transform:translate(-50%,-50%) rotate(' + rot + 'deg)" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="' + c + '" stroke="' + ring + '" stroke-width="2"/></svg>'
+      : '<svg class="sksym" style="width:' + (w * 36 / 32) + 'px;height:' + (w * 46 / 32) + 'px;transform:translate(-50%,-100%)" viewBox="0 0 36 46"><path d="M18 44.5c-1-1.6-15.5-16-15.5-26A15.5 15.5 0 0 1 33.5 18.5c0 10-14.5 24.4-15.5 26z" fill="' + c + '" stroke="' + ring + '" stroke-width="1.6"/><circle cx="18" cy="18" r="5.5" fill="' + ring + '"/></svg>';
+    return fixed(ll, sym + lab);
+  }
   function drawSketch(fc, g) {
+    const m = g._map || P.map;
+    if (m && !m.getPane('skLbl')) m.createPane('skLbl').style.zIndex = 645;
     L.geoJSON(fc, {
       interactive: false,
-      style: (f) => { const p = f.properties || {}; const c = p.color || '#FFD60A'; return { color: c, weight: Math.max(1.5, +p.width || 3), dashArray: p.dash && p.dash !== 'solid' ? '6 5' : null, fill: /Polygon/.test(f.geometry.type) && p.fill !== false, fillOpacity: 0.12 }; },
+      style: (f) => { const p = f.properties || {}, w = Math.max(1.5, +p.width || 3.5); return { color: okC(p.color, '#FFD60A'), weight: w, dashArray: SH.dashArray(p.dash || 'solid', w), lineCap: p.dash === 'dot' ? 'round' : 'butt', fill: /Polygon/.test(f.geometry.type), fillOpacity: p.fx_type === 'area' ? 0.16 : 0.12 }; },
       pointToLayer: (f, ll) => {
-        const p = f.properties || {};
-        if (p.fx_type === 'circle' && +p.r > 0) return L.circle(ll, { radius: +p.r, color: p.color || '#FFD60A', weight: 2.5, fill: p.fill === true, fillOpacity: 0.12 });
-        if (p.fx_type === 'text' || p.text) return L.marker(ll, { interactive: false, icon: L.divIcon({ className: 'sktxt', iconSize: [0, 0], html: '<span style="color:' + esc(p.color || '#fff') + '">' + esc(p.text || p.label || '') + '</span>' }) });
-        return L.circleMarker(ll, { radius: 6, color: '#fff', weight: 2, fillColor: p.color || '#FF3B30', fillOpacity: 1 });
+        const p = f.properties || {}, c = okC(p.color, '#FFD60A');
+        if (p.fx_type === 'circle' && +p.r > 0) {
+          const w = +p.width || 3.5;
+          return L.featureGroup([
+            L.circle(ll, { radius: +p.r, color: c, weight: w, dashArray: SH.dashArray(p.dash || 'solid', w), fill: p.fill !== false, fillColor: c, fillOpacity: 0.12, interactive: false }),
+            L.circleMarker(ll, { radius: 3, color: '#fff', weight: 1.5, fillColor: c, fillOpacity: 1, interactive: false })]);
+        }
+        if (p.fx_type === 'text') {
+          const pt = +p.pt || (+p.size ? Math.round(SH.pxToPt(+p.size)) : 12);
+          return fixed(ll, '<span class="sktx' + (isLight(c) ? ' dk' : '') + '" style="color:' + c + ';font-size:' + Math.min(72, Math.max(6, pt)) + 'pt">' + esc(p.text || '') + '</span>');
+        }
+        return skMarker(p, ll);
       },
     }).addTo(g);
   }

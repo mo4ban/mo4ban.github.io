@@ -1,6 +1,7 @@
 """폰 웹 전체 메뉴 (조회만) — /api/m/..."""
 import io
 import time
+from pathlib import Path
 
 import pytest
 
@@ -287,3 +288,14 @@ def test_phone_page_allows_blob_images(env):
     c, _ = env
     assert "blob:" in c.get("/m/").headers["Content-Security-Policy"]
     assert "blob:" not in c.get("/api/health").headers["Content-Security-Policy"]
+
+
+def test_phone_draws_sketch_shapes_with_pc_code(env):
+    """PC 통합조회 화살표·진입로 표지를 폰에서도 같은 모양으로: PC 그림 코드(drawshapes.js)를 그대로 씀"""
+    c, _ = env
+    repo = Path(__file__).resolve().parents[2]
+    pc = (repo / "app" / "web" / "drawshapes.js").read_bytes()
+    assert (repo / "server" / "app" / "m" / "drawshapes.js").read_bytes() == pc, "app/web/drawshapes.js 를 server/app/m 으로 다시 복사"
+    assert c.get("/m/drawshapes.js").status_code == 200
+    html = c.get("/m/").text
+    assert html.index("/m/drawshapes.js") < html.index("/m/mparcels.js")
