@@ -102,29 +102,37 @@
   // PC 에서 그려 올린 것 (보기만)
   async function sketches() {
     const g = P.lay.sketch; if (!g) return;
+    P.skFc = [];
+    if (!P.skZoom) {  // 확대·축소하면 다시 그림 (마커·글자 크기를 지도에 맞춤)
+      P.skZoom = true;
+      P.map.on('zoomend', () => { const gg = P.lay.sketch; if (!gg || !P.skFc) return; gg.clearLayers(); P.skFc.forEach((fc) => drawSketch(fc, gg)); });
+    }
     try {
       const ls = (await api('/api/m/sketches')).sketches;
       P.sk = ls;
       for (const s of ls) {
         const fc = await api('/api/m/sketches/' + s.id);
         if (P.lay.sketch !== g) return;
-        drawSketch(fc, g);
+        P.skFc.push(fc); drawSketch(fc, g);
       }
     } catch (e) { /* 그린 것이 없거나 못 받음 */ }
   }
-  // PC 통합조회와 같은 모양 (drawshapes.js 를 PC 와 같이 씀). 마커·기호·글자는 확대·축소해도 화면 크기 그대로
+  // PC 통합조회와 같은 모양 (drawshapes.js 를 PC 와 같이 씀). 마커·기호·글자는 지도에 붙은 크기:
+  // PC 에서 크기를 정한 확대 단계(z)에서 몇 단계 확대·축소했는지만큼 같이 커지고 작아짐 (z 없는 예전 그림은 그대로)
   const SH = window.FXShapes;
   const STAMP = new Set(SH.STAMPS.map(([k]) => k));
   const isLight = (c) => { const m = /^#([0-9a-f]{6})$/i.exec(c || ''); if (!m) return false; const n = parseInt(m[1], 16); return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) > 186; };
   const okC = (c, d) => /^#[0-9a-fA-F]{6}$/.test(c || '') ? c : d;
   const fixed = (ll, html) => L.marker(ll, { interactive: false, keyboard: false, pane: 'skLbl', icon: L.divIcon({ className: 'skmk', iconSize: [0, 0], html }) });
+  const skK = (p) => SH.zoomK(p.z, P.map ? P.map.getZoom() : NaN);
+  const cap = (v) => Math.min(4000, Math.max(2, v));
   function skMarker(p, ll) {
-    const c = okC(p.color, '#E5484D'), rot = +p.rot || 0;
+    const c = okC(p.color, '#E5484D'), rot = +p.rot || 0, k = skK(p);
     if (STAMP.has(p.icon)) {  // 화살표·진입로 표지: PC 에서 정한 폭·높이(px)·각도 그대로
-      const w = Math.max(6, +p.w || 120), h = Math.max(4, +p.h || (p.icon === 'sign-entry' ? 44 : 40));
+      const w = cap((+p.w || 120) * k), h = cap((+p.h || (p.icon === 'sign-entry' ? 44 : 40)) * k);
       return fixed(ll, '<span class="skst" style="width:' + w + 'px;height:' + h + 'px;transform:translate(-50%,-50%) rotate(' + rot + 'deg)">' + SH.stampSvg(p.icon, w, h, c, p.text) + '</span>');
     }
-    const w = Math.max(12, Math.min(160, +p.w || 32 * ((+p.size || 17) / 17)));  // 핀 등 기호 (기준 폭 32px)
+    const w = cap((+p.w || 32 * ((+p.size || 17) / 17)) * k);  // 핀 등 기호 (기준 폭 32px)
     const ring = isLight(c) ? 'rgba(0,0,0,.55)' : '#fff';
     const lab = p.text ? '<b class="sklab" style="top:' + (w * 0.15) + 'px">' + esc(p.text) + '</b>' : '';
     const sym = String(p.icon || '').startsWith('s:') || (p.frame && p.frame !== 'pin')
@@ -148,7 +156,7 @@
         }
         if (p.fx_type === 'text') {
           const pt = +p.pt || (+p.size ? Math.round(SH.pxToPt(+p.size)) : 12);
-          return fixed(ll, '<span class="sktx' + (isLight(c) ? ' dk' : '') + '" style="color:' + c + ';font-size:' + Math.min(72, Math.max(6, pt)) + 'pt">' + esc(p.text || '') + '</span>');
+          return fixed(ll, '<span class="sktx' + (isLight(c) ? ' dk' : '') + '" style="color:' + c + ';font-size:' + (Math.min(72, Math.max(6, pt)) * skK(p)).toFixed(2) + 'pt">' + esc(p.text || '') + '</span>');
         }
         return skMarker(p, ll);
       },

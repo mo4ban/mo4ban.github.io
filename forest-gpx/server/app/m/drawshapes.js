@@ -108,6 +108,8 @@
     });
   }
 
+  // 지도에 붙은 크기: 크기를 정한 확대 단계 z 에서 지금 단계 cur 로 가면 몇 배인지 (z 모르면 1)
+  const zoomK = (z, cur) => (typeof z === 'number' && isFinite(z) && isFinite(cur) ? Math.pow(2, cur - z) : 1);
   const ptToPx = (pt) => pt * 96 / 72;
   const pxToPt = (px) => px * 72 / 96;
 
@@ -154,7 +156,7 @@
   }
   const SUM_COLS = [['지번', '지번'], ['지목', '지목'], ['면적', '면적'], ['소유', '소유'], ['관리기관', '관리기관'], ['산림기능', '산림기능'], ['산지구분', '산지구분'], ['용도지역', '용도지역'], ['나무지도', '나무지도(임상)']];
 
-  const api = { resizeBox, angleFrom, arrowHead, stampSvg, STAMPS, dashArray, LINE_KINDS, entryHeads, offsetLine, ptToPx, pxToPt, summarize, SUM_COLS, fmtArea, esc, HANDLE };
+  const api = { zoomK, resizeBox, angleFrom, arrowHead, stampSvg, STAMPS, dashArray, LINE_KINDS, entryHeads, offsetLine, ptToPx, pxToPt, summarize, SUM_COLS, fmtArea, esc, HANDLE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FXShapes = api;
 })(typeof window !== 'undefined' ? window : globalThis);

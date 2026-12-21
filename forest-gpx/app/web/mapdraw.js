@@ -188,7 +188,7 @@
     const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const LL = (p) => L.latLng(p[0], p[1]);
     const textPt = (it) => it.pt || (it.size ? Math.round(SH.pxToPt(it.size)) : 12);
-    // 마커 크기는 화면 px (w·h) — 확대·축소해도 같은 크기 (사용자 요청: 스크롤할 때 크기 바뀌지 않게)
+    // 마커 크기 w·h 는 px (확대 단계 it.z 에서). 보일 때는 지도와 같이 커지고 작아짐 (아래 zk)
     function sizeOf(it) {
       if (!(it.w > 0)) {
         if (isStamp(it.icon)) { it.w = 120; it.h = it.icon === 'sign-entry' ? 44 : 40; }
@@ -197,6 +197,18 @@
       if (!(it.h > 0)) it.h = it.w;
       delete it.wm; delete it.hm;
     }
+    // 마커·기호·글자는 지도에 붙은 크기 (사용자 요청: 축소하면 같이 작아지고 확대하면 같이 커지게).
+    // it.w·it.h·글자 pt 는 확대 단계 it.z 에서의 크기. 처음 그릴 때(또는 예전 그림) 지금 단계로 정함
+    const zk = (it) => { if (!(typeof it.z === 'number' && isFinite(it.z))) it.z = map.getZoom(); return SH.zoomK(it.z, map.getZoom()); };
+    function rebase(it) {  // 크기를 고치기 전에: 지금 보이는 크기를 지금 단계 기준으로 다시 적음
+      const k = zk(it);
+      if (Math.abs(k - 1) > 1e-9) {
+        if (it.type === 'marker') { sizeOf(it); it.w *= k; it.h *= k; }
+        else if (it.type === 'text') { it.pt = Math.round(textPt(it) * k * 2) / 2; delete it.size; }
+      }
+      it.z = map.getZoom();
+    }
+    const shownPt = (it) => Math.round(textPt(it) * zk(it) * 2) / 2;
 
     // ----- 도구 상자 -----
     const box = document.createElement('div');
@@ -241,7 +253,7 @@
       const showD = !type || ['line', 'poly', 'dist', 'area', 'circle'].includes(type);
       const showPt = !type || type === 'text';
       const curDash = cur.dash || 'solid';
-      const curPt = it ? textPt(it) : style.pt || 12;
+      const curPt = it ? shownPt(it) : style.pt || 12;
       if (it && it.type === 'marker') sizeOf(it);
       const num = (k, v, unit, step) => '<label class="fxd-num">' + k + ' <input type="number" data-num="' + k + '" value="' + v + '" step="' + (step || 1) + '"> ' + unit + '</label>';
       $('[data-pop="style"]').innerHTML =
@@ -254,7 +266,7 @@
         (it && it.type === 'circle' ? '<p class="fxd-ph">원</p><div class="fxd-row">' + num('반지름', Math.round(it.r * 10) / 10, 'm', 0.5) + '</div><p class="fxd-ph">원 안쪽</p>' + fillSeg(it.fill !== false) + '<div class="fxd-seg"><button type="button" data-tog="showR" class="' + (it.showR !== false ? 'on' : '') + '">반지름 글자</button></div>' : '') +
         (!it && type === 'circle' ? '<p class="fxd-ph">원 안쪽</p>' + fillSeg(style.fill !== false) + '<div class="fxd-seg"><button type="button" data-tog="showR" class="' + (style.showR !== false ? 'on' : '') + '">반지름 글자</button></div>' : '') +
         (it && it.type === 'marker' ? '<p class="fxd-ph">크기·각도 <small>모서리 끌기·위 동그라미 끌기로도</small></p><div class="fxd-row">' + num('각도', Math.round(it.rot || 0), '°') +
-          num('폭', Math.round(it.w), 'px') + (isStamp(it.icon) ? num('높이', Math.round(it.h), 'px') : '') + '</div>' : '') +
+          num('폭', Math.round(it.w * zk(it)), 'px') + (isStamp(it.icon) ? num('높이', Math.round(it.h * zk(it)), 'px') : '') + '</div>' : '') +
         (showS ? '<p class="fxd-ph">마커 크기 <small>놓은 뒤 모서리를 끌어 바꿀 수 있음</small></p><div class="fxd-seg">' + SIZES.map(([s, t]) => '<button type="button" data-size="' + s + '" class="' + ((cur.size || 17) === s ? 'on' : '') + '">' + t + '</button>').join('') + '</div>' : '') +
         (it ? '<div class="fxd-row">' + (it.type === 'text' || it.type === 'marker' ? '<button type="button" class="btn sm line" data-act="edit">' + (it.type === 'text' ? '글자 고치기' : it.icon === 'sign-entry' ? '표지 글자 고치기' : '이름 고치기') + '</button>' : '') +
           (it.type === 'marker' ? '<button type="button" class="btn sm line" data-act="icon">기호 바꾸기</button>' : '') +
@@ -300,6 +312,7 @@
       const v = parseFloat(inp.value); if (!isFinite(v)) return;
       snapshot();
       const k = inp.dataset.num;
+      if ((k === '폭' || k === '높이') && v > 0) rebase(it);
       if (k === '각도') it.rot = ((v % 360) + 360) % 360;
       else if (k === '폭' && v > 0) { if (!isStamp(it.icon)) it.h = v; it.w = v; }
       else if (k === '높이' && v > 0) it.h = v;
@@ -325,7 +338,7 @@
       if (b.dataset.mtab) { style.mtab = b.dataset.mtab; save(); renderMarkerPop(); return; }
       if (b.dataset.lkind) { style.dash = b.dataset.lkind; save(); closePops(); setTool('line'); return; }
       if (b.dataset.dash) { const it0 = sel && items.find((x) => x.id === sel); if (it0) { snapshot(); it0.dash = b.dataset.dash; redraw(it0); } else style.dash = b.dataset.dash; save(); renderStylePop(); return; }
-      if (b.dataset.pt) { const it0 = sel && items.find((x) => x.id === sel); const v = b.dataset.pt === '+' || b.dataset.pt === '-' ? Math.min(72, Math.max(6, ((it0 ? textPt(it0) : style.pt) || 12) + (b.dataset.pt === '+' ? 1 : -1))) : +b.dataset.pt;
+      if (b.dataset.pt) { const it0 = sel && items.find((x) => x.id === sel); if (it0) rebase(it0); const v = b.dataset.pt === '+' || b.dataset.pt === '-' ? Math.min(72, Math.max(6, ((it0 ? textPt(it0) : style.pt) || 12) + (b.dataset.pt === '+' ? 1 : -1))) : +b.dataset.pt;
         if (it0) { snapshot(); it0.pt = v; delete it0.size; redraw(it0); } else style.pt = v; save(); renderStylePop(); return; }
       if (b.dataset.fill) { const it0 = sel && items.find((x) => x.id === sel); const v = b.dataset.fill === '1'; if (it0) { snapshot(); it0.fill = v; redraw(it0); } else style.fill = v; save(); renderStylePop(); return; }
       if (b.dataset.tog) { const it0 = sel && items.find((x) => x.id === sel); const k = b.dataset.tog; if (it0) { snapshot(); it0[k] = !(it0[k] !== false); redraw(it0); } else style[k] = !(style[k] !== false); save(); renderStylePop(); return; }
@@ -668,14 +681,14 @@
       } else if (it.type === 'text') {
         const dark = light(it.color);
         const m = L.marker(pts[0], { pane: 'fxDrawLbl', draggable: isSel, keyboard: false,
-          icon: L.divIcon({ className: 'fxd-text' + (dark ? ' dk' : '') + (isSel ? ' sel' : ''), html: '<span style="color:' + it.color + ';font-size:' + textPt(it) + 'pt">' + esc(it.text) + '</span>', iconSize: null }) });
+          icon: L.divIcon({ className: 'fxd-text' + (dark ? ' dk' : '') + (isSel ? ' sel' : ''), html: '<span style="color:' + it.color + ';font-size:' + (textPt(it) * zk(it)).toFixed(2) + 'pt">' + esc(it.text) + '</span>', iconSize: null }) });
         m.on('dragstart', snapshot); m.on('dragend', () => { const q = m.getLatLng(); it.pts = [[q.lat, q.lng]]; save(); });
         m.on('dblclick', (e) => { L.DomEvent.stop(e); editText(it); });
         add(on(m));
       } else if (it.type === 'marker') {
         sizeOf(it);
         const stamp = isStamp(it.icon), rot = it.rot || 0;
-        const w = Math.max(6, it.w), h = stamp ? Math.max(4, it.h) : w;
+        const k = zk(it), w = Math.min(4000, Math.max(2, it.w * k)), h = stamp ? Math.min(4000, Math.max(2, it.h * k)) : w;
         const html = stamp
           ? stampHtml(it.icon, w, h, rot, it.color, it.text)
           : '<span class="fxd-mkw" style="--s:' + (w / ICON_BASE).toFixed(4) + ';--r:' + rot + 'deg"></span>';
@@ -721,7 +734,7 @@
     }
     function grab(e, it, hk, stamp, base) {
       e.preventDefault(); e.stopPropagation();
-      snapshot(); map.dragging.disable();
+      snapshot(); map.dragging.disable(); rebase(it);
       const c0 = map.latLngToContainerPoint(LL(it.pts[0]));
       const R = cont.getBoundingClientRect();
       const s0 = it.w / ICON_BASE;
@@ -749,7 +762,7 @@
       document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
     }
     // 확대·축소하면 땅 크기(m)로 정한 것(마커·원·이중선·진입로 화살촉)을 다시 그림
-    map.on('zoomend', () => { if (items.some((x) => x.type === 'circle' || x.dash === 'double' || x.dash === 'entry')) redrawAll(); });
+    map.on('zoomend', () => { if (items.some((x) => x.type === 'circle' || x.type === 'marker' || x.type === 'text' || x.dash === 'double' || x.dash === 'entry')) redrawAll(); });
     function redrawAll() { group.clearLayers(); views.clear(); items.forEach(redraw); }
     function select(id, showPop) {
       const prev = sel; sel = id;
@@ -811,6 +824,7 @@
             it.frame = FRAMES.some(([k]) => k === pr.frame) ? pr.frame : 'pin';
           }
           if (pr.dash && LKIND[pr.dash]) it.dash = pr.dash;
+          if ((t === 'text' || t === 'marker') && typeof pr.z === 'number' && isFinite(pr.z)) it.z = pr.z;
           if (t === 'text' && +pr.pt > 0) it.pt = Math.min(72, Math.max(6, +pr.pt));
           if (t === 'marker') { if (isFinite(+pr.rot)) it.rot = +pr.rot; if (+pr.w > 0) it.w = Math.min(2000, +pr.w); if (+pr.h > 0) it.h = Math.min(2000, +pr.h); }
           if (t === 'circle') { it.r = +pr.r; it.fill = pr.fill !== false; it.showR = pr.showR !== false; }

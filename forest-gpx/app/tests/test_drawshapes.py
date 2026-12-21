@@ -121,3 +121,12 @@ def test_summarize_jibun_without_number_uses_addr():
     # 상세 정보에 지번이 '산' 만 오는 때 → 주소 끝 번지로
     r = js("S.summarize([{jibun:'산', addr:'강원특별자치도 철원군 갈말읍 신철원리 산24-6', area:{m2:10}}])")
     assert r["rows"][0]["지번"] == "산 24-6" and r["title"] == "신철원리 산 24-6"
+
+
+def test_marker_size_follows_map_zoom():
+    """마커·기호·글자는 지도에 붙은 크기: 크기를 정한 확대 단계(z)보다 한 단계 확대하면 2배, 축소하면 반"""
+    assert js("S.zoomK(17, 17)") == pytest.approx(1)
+    assert js("S.zoomK(17, 18)") == pytest.approx(2)
+    assert js("S.zoomK(17, 15)") == pytest.approx(0.25)
+    assert js("S.zoomK(17, 17.5)") == pytest.approx(2 ** 0.5)  # 인쇄 때 소수 단계
+    assert js("S.zoomK(null, 15)") == pytest.approx(1)  # 예전 그림(단계 모름)은 그대로
