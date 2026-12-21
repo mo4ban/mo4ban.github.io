@@ -1,4 +1,5 @@
 __pycache__/
 *.pyc
 .pytest_cache/
-app/forest_suite/   # 서버 zip 만들 때 ../app/forest_suite 를 복사해 넣음
+# 서버 zip 만들 때 ../app/forest_suite 를 복사해 넣음 (저장소에는 안 둠)
+app/forest_suite/
