@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>필지정보통합조회 — 그리기·마커·원·필지 요약표 (기획 목업)</title>
+<style>
+  :root { --ink:#1b1f1d; --mut:#66706b; --line:#dfe3e0; --brand:#1f6f43; --brand2:#e8f2ec; --bg:#f4f5f3; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:"Malgun Gothic","맑은 고딕",sans-serif; color:var(--ink); background:var(--bg); font-size:13px; }
+  h1 { font-size:18px; margin:18px 24px 4px; }
+  .lead { margin:0 24px 14px; color:var(--mut); }
+  .grid { display:grid; grid-template-columns: 1fr 1fr; gap:16px; padding:0 24px 24px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .card h2 { font-size:14px; margin:0; padding:10px 14px; border-bottom:1px solid var(--line); background:#fafbfa; }
+  .card h2 small { color:var(--mut); font-weight:400; margin-left:6px; }
+  .body { padding:12px 14px; }
+  .map { position:relative; height:300px; background:linear-gradient(135deg,#55664a,#3f4d37 40%,#6b7556 70%,#4d5a40); overflow:hidden; }
+  .map .cad { position:absolute; inset:0; }
+  /* 도구 상자 */
+  .tb { display:flex; gap:2px; background:#fff; border:1px solid var(--line); border-radius:8px; padding:4px; width:max-content; box-shadow:0 2px 8px #0002; }
+  .tb b { display:flex; flex-direction:column; align-items:center; gap:2px; font-weight:400; font-size:11px; padding:5px 8px; border-radius:6px; color:#333; }
+  .tb b.on { background:var(--brand); color:#fff; }
+  .tb svg { width:18px; height:18px; }
+  .pick { margin-top:8px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px; width:430px; box-shadow:0 6px 18px #0003; }
+  .pick .tabs { display:flex; gap:4px; margin-bottom:8px; }
+  .pick .tabs span { padding:4px 10px; border-radius:20px; background:#eef0ee; font-size:12px; }
+  .pick .tabs span.on { background:var(--brand); color:#fff; }
+  .sym { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; }
+  .sym div { border:1px solid var(--line); border-radius:8px; height:58px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; font-size:11px; color:#444; }
+  .sym div.on { border-color:var(--brand); box-shadow:0 0 0 2px var(--brand2); }
+  .sym svg { width:44px; height:28px; }
+  .note { font-size:12px; color:var(--mut); margin-top:8px; line-height:1.5; }
+  .note b { color:var(--ink); }
+  /* 속성 막대 */
+  .props { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; padding:10px 14px; border-top:1px solid var(--line); background:#fafbfa; }
+  .props label { display:flex; align-items:center; gap:6px; color:#444; }
+  .props input[type=text] { width:56px; padding:4px 6px; border:1px solid #cfd5d1; border-radius:6px; font:inherit; text-align:right; }
+  .sw { display:inline-flex; gap:3px; } .sw i { width:16px; height:16px; border-radius:4px; display:inline-block; border:1px solid #0002; }
+  .sw i.on { outline:2px solid var(--brand); outline-offset:1px; }
+  .seg { display:inline-flex; border:1px solid #cfd5d1; border-radius:6px; overflow:hidden; }
+  .seg span { padding:3px 8px; font-size:12px; border-right:1px solid #cfd5d1; display:flex; align-items:center; }
+  .seg span:last-child { border-right:0; } .seg span.on { background:var(--brand); color:#fff; }
+  .seg svg { width:34px; height:10px; }
+  /* A4 인쇄 미리보기 */
+  .paper { width:100%; aspect-ratio: 297/210; background:#fff; border:1px solid #bbb; position:relative; box-shadow:0 4px 14px #0002; }
+  .paper .pm { position:absolute; left:3.4%; top:12%; right:3.4%; bottom:9%; background:linear-gradient(135deg,#55664a,#3f4d37 40%,#6b7556 70%,#4d5a40); }
+  .paper .tt { position:absolute; left:3.4%; top:3%; font-size:15px; font-weight:700; }
+  .paper .st { position:absolute; left:3.4%; top:7.4%; font-size:10px; color:#555; }
+  .sumt { position:absolute; right:5%; top:16%; background:#fff; color:#000; border:1px solid #000; font-size:8.5pt; border-collapse:collapse; }
+  .sumt caption { caption-side:top; text-align:left; background:#fff; border:1px solid #000; border-bottom:0; padding:3px 6px; font-weight:700; font-size:9pt; }
+  .sumt th, .sumt td { border:1px solid #000; padding:2px 6px; white-space:nowrap; }
+  .sumt th { background:#fff; font-weight:700; }
+  .sumt td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .sumt tfoot td { font-weight:700; }
+  .h { position:absolute; width:9px; height:9px; background:#fff; border:1.5px solid #0a64d8; border-radius:2px; }
+  .rot { position:absolute; width:12px; height:12px; border-radius:50%; background:#fff; border:1.5px solid #0a64d8; }
+  .sel { position:absolute; border:1.5px dashed #0a64d8; }
+  .tag { position:absolute; background:#0a64d8; color:#fff; font-size:11px; padding:2px 6px; border-radius:4px; white-space:nowrap; }
+  .wide { grid-column: 1 / -1; }
+  .two { display:grid; grid-template-columns: 1.35fr 1fr; gap:14px; }
+  .opt { border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:#fff; }
+  .opt h3 { margin:0 0 6px; font-size:13px; }
+  .chk { display:flex; flex-wrap:wrap; gap:6px 12px; }
+  .chk label { display:flex; gap:5px; align-items:center; }
+  .txt { position:absolute; font-weight:700; color:#fff; paint-order:stroke; -webkit-text-stroke:3px #000; }
+</style>
+</head>
+<body>
+<h1>필지정보통합조회 — 그리기·마커·원·필지 요약표·글자 크기 (기획 목업)</h1>
+<p class="lead">실제 화면이 아닌 기획용 그림입니다. 모양·배치를 보고 고칠 곳을 알려 주세요.</p>
+
+<div class="grid">
+
+  <!-- 1·2 마커 고르기 -->
+  <section class="card">
+    <h2>① 마커 단추를 누르면 바로 기호 고르기 <small>요청 2</small></h2>
+    <div class="body">
+      <div class="tb">
+        <b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 18 10 9l4 5 6-9"/></svg>선</b>
+        <b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 7l8-3 7 7-4 9H7z"/></svg>다각형</b>
+        <b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8" stroke-dasharray="3 2.5"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/></svg>원</b>
+        <b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 16 16 3l5 5L8 21z"/></svg>거리</b>
+        <b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 5h16v14H4z" stroke-dasharray="3 2.4"/></svg>면적</b>
+        <b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>글자</b>
+        <b class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 21s-6-6.2-6-11a6 6 0 0 1 12 0c0 4.8-6 11-6 11z"/></svg>마커</b>
+        <b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="14"/><path d="M3 10h18M9 5v14"/></svg>요약표</b>
+      </div>
+      <div class="pick">
+        <div class="tabs"><span class="on">화살표·표지</span><span>선 기호</span><span>단순 모양</span><span>산림</span><span>지형</span><span>시설</span></div>
+        <div class="sym">
+          <div class="on"><svg viewBox="0 0 44 28"><path d="M3 14h30" stroke="#E5484D" stroke-width="3"/><path d="M30 7l10 7-10 7z" fill="#E5484D"/></svg>실선 화살표</div>
+          <div><svg viewBox="0 0 44 28"><path d="M3 14h29" stroke="#E5484D" stroke-width="3" stroke-dasharray="5 3"/><path d="M30 7l10 7-10 7z" fill="#E5484D"/></svg>점선 화살표</div>
+          <div><svg viewBox="0 0 44 28"><path d="M3 10h22V4l15 10-15 10v-6H3z" fill="#E5484D"/></svg>굵은 화살표</div>
+          <div><svg viewBox="0 0 44 28" fill="none" stroke="#E5484D" stroke-width="3"><path d="M5 22c8-16 22-16 30-6"/><path d="M30 10l6 6-8 2" fill="#E5484D"/></svg>굽은 화살표</div>
+          <div><svg viewBox="0 0 44 28"><path d="M3 14h30" stroke="#E5484D" stroke-width="3"/><path d="M30 7l10 7-10 7z M14 7 4 14l10 7z" fill="#E5484D"/></svg>양쪽 화살표</div>
+          <div><svg viewBox="0 0 44 28"><rect x="2" y="7" width="40" height="14" rx="3" fill="#F76B15"/><text x="22" y="18" font-size="9" fill="#fff" text-anchor="middle" font-weight="700">진입로</text></svg>진입로 표지</div>
+        </div>
+        <div class="note">
+          <b>마커 단추</b>를 누르면 이 상자가 바로 열립니다. 고른 뒤 지도를 누르면 놓이고, 같은 기호를 계속 놓을 수 있습니다 (Esc 로 끝).<br>
+          <b>선 기호</b> 탭: 점선·파선·도로(두 줄)·진입로(화살표가 이어진 선)·임도·경계선. 이건 <b>지도를 따라 점을 찍어 그리는 선</b>이라 굽은 길도 그대로 그립니다.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 1 엑셀식 크기·각도 -->
+  <section class="card">
+    <h2>② 놓은 마커: 엑셀 그림처럼 모서리 끌어 크기, 동그라미 끌어 각도 <small>요청 1</small></h2>
+    <div class="map">
+      <svg class="cad" viewBox="0 0 600 300" preserveAspectRatio="none"><g fill="none" stroke="#FFD60A" stroke-width="1" opacity=".8"><path d="M0 80 L180 60 L260 140 L120 220 L0 200"/><path d="M260 140 L420 90 L600 120"/><path d="M260 140 L330 300"/><path d="M420 90 L470 300"/></g></svg>
+      <!-- 회전된 화살표 + 손잡이 -->
+      <div style="position:absolute; left:170px; top:105px; width:190px; height:70px; transform:rotate(-24deg); transform-origin:center;">
+        <svg viewBox="0 0 190 70" width="190" height="70"><path d="M8 35h140" stroke="#E5484D" stroke-width="9"/><path d="M140 12l44 23-44 23z" fill="#E5484D"/></svg>
+        <div class="sel" style="inset:-2px"></div>
+        <div class="h" style="left:-6px;top:-6px"></div><div class="h" style="left:90px;top:-6px"></div><div class="h" style="right:-6px;top:-6px"></div>
+        <div class="h" style="left:-6px;top:30px"></div><div class="h" style="right:-6px;top:30px"></div>
+        <div class="h" style="left:-6px;bottom:-6px"></div><div class="h" style="left:90px;bottom:-6px"></div><div class="h" style="right:-6px;bottom:-6px"></div>
+        <div style="position:absolute;left:95px;top:-30px;width:1.5px;height:24px;background:#0a64d8"></div>
+        <div class="rot" style="left:89px;top:-42px"></div>
+      </div>
+      <div class="tag" style="left:300px; top:44px">24°</div>
+      <div class="txt" style="left:40px; top:236px; font-size:20px">진입로 →</div>
+    </div>
+    <div class="props">
+      <label>각도 <input type="text" value="24"> °</label>
+      <label>폭 <input type="text" value="38"> m</label>
+      <label>높이 <input type="text" value="14"> m</label>
+      <label>색 <span class="sw"><i class="on" style="background:#E5484D"></i><i style="background:#F76B15"></i><i style="background:#FFD60A"></i><i style="background:#30A46C"></i><i style="background:#0090FF"></i><i style="background:#fff"></i><i style="background:#111"></i></span></label>
+    </div>
+    <div class="body note" style="margin:0">
+      · <b>네 모서리 네모</b>: 끌면 가로·세로 비율 그대로 커지고 작아짐 (Shift 누르면 자유롭게). <b>변 가운데 네모</b>: 한쪽만 늘림.<br>
+      · <b>위쪽 동그라미</b>: 끌어 돌림 (Shift 누르면 15° 씩). 숫자로 넣어도 됨.<br>
+      · 크기는 <b>지도 위 실제 길이(m)</b>로 기억 → 확대·축소·인쇄 축척을 바꿔도 지도와 같은 비율로 커지고 작아짐. 기존 기호(나무·건물 등)도 똑같이 돌리고 늘릴 수 있음.
+    </div>
+  </section>
+
+  <!-- 3 원 -->
+  <section class="card">
+    <h2>③ 중심점 원 그리기 <small>요청 3</small></h2>
+    <div class="map" style="height:250px">
+      <svg class="cad" viewBox="0 0 600 250" preserveAspectRatio="xMidYMid meet">
+        <circle cx="300" cy="125" r="95" fill="#0090FF" fill-opacity=".12" stroke="#0090FF" stroke-width="3" stroke-dasharray="10 6"/>
+        <circle cx="300" cy="125" r="4" fill="#fff" stroke="#0090FF" stroke-width="2"/>
+        <path d="M300 125 L395 125" stroke="#fff" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <rect x="333" y="104" width="52" height="18" rx="4" fill="#000a"/><text x="359" y="117" fill="#fff" font-size="11" text-anchor="middle">반지름 150 m</text>
+        <rect x="389" y="119" width="12" height="12" fill="#fff" stroke="#0a64d8" stroke-width="1.5"/>
+      </svg>
+    </div>
+    <div class="props">
+      <label>반지름 <input type="text" value="150"> m</label>
+      <label>선 모양 <span class="seg">
+        <span><svg viewBox="0 0 34 10"><path d="M1 5h32" stroke="#333" stroke-width="2"/></svg></span>
+        <span class="on"><svg viewBox="0 0 34 10"><path d="M1 5h32" stroke="#fff" stroke-width="2" stroke-dasharray="6 4"/></svg></span>
+        <span><svg viewBox="0 0 34 10"><path d="M1 5h32" stroke="#333" stroke-width="2" stroke-dasharray="1.5 3" stroke-linecap="round"/></svg></span>
+        <span><svg viewBox="0 0 34 10"><path d="M1 5h32" stroke="#333" stroke-width="2" stroke-dasharray="9 3 2 3"/></svg></span>
+        <span><svg viewBox="0 0 34 10"><path d="M1 3h32M1 7h32" stroke="#333" stroke-width="1.3"/></svg></span>
+      </span></label>
+      <label>굵기 <input type="text" value="1.0"> mm</label>
+      <label>색 <span class="sw"><i style="background:#E5484D"></i><i style="background:#FFD60A"></i><i class="on" style="background:#0090FF"></i><i style="background:#fff"></i><i style="background:#111"></i></span></label>
+      <label><input type="checkbox" checked> 안 채우기 옅게</label>
+    </div>
+    <div class="body note" style="margin:0">지도를 한 번 눌러 <b>중심</b>, 끌어서(또는 두 번째 누름) <b>반지름</b>. 반지름 숫자로 바로 넣기 가능. 선 모양: 실선·파선·점선·일점쇄선·이중선. 놓은 뒤 가장자리 네모를 끌어 반지름, 가운데를 끌어 옮김. 반경 표시 글자(150 m)는 켜고 끌 수 있음.</div>
+  </section>
+
+  <!-- 글자 pt -->
+  <section class="card">
+    <h2>④ 글자 크기 pt 단위, 인쇄해도 안 깨지게 <small>추가 요청</small></h2>
+    <div class="map" style="height:190px">
+      <div class="txt" style="left:30px; top:28px; font-size:16pt">신철원 산불예방숲가꾸기</div>
+      <div class="txt" style="left:30px; top:86px; font-size:11pt; -webkit-text-stroke:2.5px #000">작업로 진입 (폭 3m)</div>
+      <div class="txt" style="left:30px; top:128px; font-size:9pt; -webkit-text-stroke:2px #000">하차 지점</div>
+    </div>
+    <div class="props">
+      <label>크기 <span class="seg"><span>−</span><span style="min-width:44px;justify-content:center">11</span><span>+</span></span> pt</label>
+      <span class="seg"><span>8</span><span>9</span><span class="on">11</span><span>14</span><span>18</span><span>24</span><span>36</span></span>
+      <label><input type="checkbox" checked> 굵게</label>
+      <label>테두리 <span class="sw"><i class="on" style="background:#111"></i><i style="background:#fff"></i><i style="background:transparent;border-style:dashed"></i></span></label>
+    </div>
+    <div class="body note" style="margin:0">
+      · <b>pt = 종이에 찍히는 크기</b> (11pt = 한글 문서 본문 크기). 화면은 지금 보이는 확대 정도에 맞춰 같은 비율로 보여 줌.<br>
+      · 지금 PDF 의 글자 테두리(그림자)는 <b>그림으로 바뀌어</b> 확대하면 뭉개짐 → 테두리를 <b>글자 윤곽선(벡터)</b>으로 바꿔 PDF 를 아무리 키워도 매끈하게. 지번 글자·제목·범례·요약표도 같은 방식.<br>
+      · 인쇄용 글꼴은 맑은 고딕 고정 (PC 마다 달라지지 않게).
+    </div>
+  </section>
+
+  <!-- 4 요약표 -->
+  <section class="card wide">
+    <h2>⑤ 여러 필지 고른 뒤 인쇄: 필지 요약표 넣기 (흰 바탕·검은 글씨 표, 끌어서 자리·크기) <small>요청 4</small></h2>
+    <div class="body two">
+      <div>
+        <div class="paper">
+          <div class="tt">신철원리 산 24-6 외 3필지</div>
+          <div class="st">강원특별자치도 철원군 갈말읍 · 축척 1:2,500 · A4 가로</div>
+          <div class="pm">
+            <svg style="position:absolute;inset:0" viewBox="0 0 100 60" preserveAspectRatio="none"><g fill="#F2C230" fill-opacity=".35" stroke="#F2C230" stroke-width=".4"><path d="M10 15 30 10 38 30 18 42z"/><path d="M38 30 52 22 58 40 40 46z"/><path d="M18 42 40 46 36 56 14 54z"/><path d="M52 22 62 18 66 34 58 40z"/></g></svg>
+          </div>
+          <table class="sumt" style="transform-origin: top right;">
+            <caption>필지 요약 — 신철원리 산 24-6 외 3필지 · 합계 4.21 ha</caption>
+            <thead><tr><th>지번</th><th>지목</th><th>면적(㎡)</th><th>소유</th><th>산림기능</th><th>산지구분</th></tr></thead>
+            <tbody>
+              <tr><td>산 24-6</td><td>임야</td><td class="n">18,512</td><td>국유</td><td>목재생산림</td><td>임업용</td></tr>
+              <tr><td>산 24-3</td><td>임야</td><td class="n">12,040</td><td>국유</td><td>산지재해방지림</td><td>공익용</td></tr>
+              <tr><td>산 25</td><td>임야</td><td class="n">7,309</td><td>공유</td><td>목재생산림</td><td>임업용</td></tr>
+              <tr><td>605-5</td><td>임야</td><td class="n">4,286</td><td>사유</td><td>생활환경보전림</td><td>준보전</td></tr>
+            </tbody>
+            <tfoot><tr><td colspan="2">합계 4필지</td><td class="n">42,147</td><td colspan="3">국유 2 · 공유 1 · 사유 1</td></tr></tfoot>
+          </table>
+          <div class="sel" style="right:4.6%; top:15.2%; width:47.5%; height:42%"></div>
+          <div class="h" style="right:calc(4.6% - 5px); top:calc(15.2% - 5px)"></div>
+          <div class="h" style="right:calc(52.1% - 5px); top:calc(15.2% - 5px)"></div>
+          <div class="h" style="right:calc(4.6% - 5px); top:calc(57.2% - 5px)"></div>
+          <div class="h" style="right:calc(52.1% - 5px); top:calc(57.2% - 5px)"></div>
+        </div>
+        <p class="note">인쇄 화면에서 표를 <b>끌어 자리</b>를 옮기고 <b>모서리를 끌어 크기</b>를 바꿈 (표 안 글자 크기 pt 가 같이 바뀌고 옆에 숫자로 보임). 인쇄·PDF 에서는 표가 그림이 아니라 글자·선 그대로라 깨지지 않음.</p>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:10px">
+        <div class="opt"><h3>표에 넣을 것</h3>
+          <div class="chk">
+            <label><input type="checkbox" checked> 지번</label><label><input type="checkbox" checked> 지목</label><label><input type="checkbox" checked> 면적</label>
+            <label><input type="checkbox" checked> 소유 (국유·공유·사유)</label><label><input type="checkbox"> 관리기관</label>
+            <label><input type="checkbox" checked> 산림기능</label><label><input type="checkbox" checked> 산지구분</label><label><input type="checkbox"> 용도지역</label><label><input type="checkbox"> 나무지도(임상)</label>
+          </div></div>
+        <div class="opt"><h3>면적 단위</h3><span class="seg"><span class="on">㎡</span><span>ha</span><span>평</span></span></div>
+        <div class="opt"><h3>표 모양</h3>
+          <span class="seg"><span class="on">필지마다 한 줄 + 합계</span><span>요약만 (몇 필지·합계·구분별 합)</span></span>
+          <p class="note" style="margin:6px 0 0">요약만: <b>신철원리 산 24-6 외 3필지 · 4.21 ha</b> / 국유 3.06 ha · 공유 0.73 ha · 사유 0.43 ha / 목재생산림 2.58 ha · 산지재해방지림 1.20 ha · 생활환경보전림 0.43 ha</p></div>
+        <div class="opt"><h3>글자 크기</h3><span class="seg"><span>8</span><span class="on">9</span><span>10</span><span>11</span></span> pt <span class="note">(모서리를 끌어도 바뀜)</span></div>
+      </div>
+    </div>
+  </section>
+
+</div>
+</body>
+</html>

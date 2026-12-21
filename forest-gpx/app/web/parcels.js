@@ -147,9 +147,11 @@
     const sel = [...ST.sel.values()].map((s) => s.info);
     const title = sel.length ? shortName(sel[0]) + (sel.length > 1 ? ' 외 ' + (sel.length - 1) + '필지' : '') : '필지정보통합조회';
     const sub = sel.length ? (sel[0].addr || '').replace(/\s*\S+[동리가]\s+(산\s*)?[\d-]+\s*$/, '') : '';
+    ST.map.closePopup();  // 필지 정보 풍선이 인쇄 용지를 가리지 않게
     document.body.classList.add('pl-hide-draw');
     window.FXPrint.open({
       map: ST.map, mapEl: el, title, subtitle: sub, baseLayer: () => ST.base,
+      parcels: () => [...ST.sel.values()].map((s) => s.info).filter(Boolean),
       busy: () => /불러오는/.test(($('#pcCNote') || {}).textContent || ''),
       onClose: () => document.body.classList.remove('pl-hide-draw'),
       legend: async (b, z) => {

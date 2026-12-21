@@ -29,8 +29,10 @@
   function open(o) {
     // o: { map, mapEl, title, subtitle, legend: async (bounds, zoom) => [{title, items:[[name, color, kind]]}], onClose }
     if (ui) return;
-    let S = { paper: 'A4', land: true, hq: '2', scale: 0, title: o.title || '필지정보통합조회', sub: o.subtitle || '', legend: true, bar: true, north: true, info: true, arrow: 'NorthArrow_02' };
-    try { const v = JSON.parse(localStorage.getItem(KEY)); if (v) S = { ...S, ...v, title: o.title || v.title || S.title, sub: o.subtitle != null ? o.subtitle : '' }; } catch (e) { /* 무시 */ }
+    let S = { paper: 'A4', land: true, hq: '4', hqv: 2, scale: 0, title: o.title || '필지정보통합조회', sub: o.subtitle || '', legend: true, bar: true, north: true, info: true, arrow: 'NorthArrow_02',
+      sum: true, sumMode: 'rows', sumUnit: 'm2', sumPt: 9, sumCols: ['지번', '지목', '면적', '소유', '산림기능'], sumBox: null };
+    // hqv: 위성 화질 기본값을 '최고'로 올린 판(2). 예전에 저장된 화질은 한 번만 '최고'로 바꿔 줌
+    try { const v = JSON.parse(localStorage.getItem(KEY)); if (v && !v.hqv) { v.hq = '4'; v.hqv = 2; } if (v) S = { ...S, ...v, title: o.title || v.title || S.title, sub: o.subtitle != null ? o.subtitle : '' }; } catch (e) { /* 무시 */ }
     const map = o.map, el = o.mapEl;
     const home = { parent: el.parentNode, next: el.nextSibling, bounds: map.getBounds(), snap: map.options.zoomSnap, delta: map.options.zoomDelta };
 
@@ -49,9 +51,15 @@
       [['legend', '범례'], ['bar', '축척 막대'], ['north', '방위표'], ['info', '좌표계·출처']].map(([k, t]) => '<label class="pl-ck"><input type="checkbox" data-k="' + k + '"><span>' + t + '</span></label>').join('') +
       '<div class="pl-arrows">' + ARROWS.map((a) => '<button type="button" data-arrow="' + a + '" title="방위표"></button>').join('') + '</div>' +
       '<p class="pl-src">방위표는 QGIS 기호</p></section>' +
+      '<section class="pl-sumset"><h4>필지 요약표</h4><label class="pl-ck"><input type="checkbox" data-k="sum"><span>표 넣기 <small class="pl-sumn"></small></span></label>' +
+      '<div class="pl-sumopt"><div class="pl-seg" data-k="sumMode"><button data-v="rows">필지마다 + 합계</button><button data-v="brief">요약만</button></div>' +
+      '<div class="pl-seg" data-k="sumUnit"><button data-v="m2">㎡</button><button data-v="ha">ha</button><button data-v="py">평</button></div>' +
+      '<div class="pl-seg pl-sumpt"><button data-pt="-">−</button><b></b><button data-pt="+">+</button></div>' +
+      '<div class="pl-sumcols">' + window.FXShapes.SUM_COLS.map(([k, t]) => '<label><input type="checkbox" data-col="' + k + '">' + t + '</label>').join('') + '</div>' +
+      '<p class="pl-now">표는 끌어서 옮기고, 오른쪽 아래 모서리를 끌어 폭을 바꿉니다. 글자 크기는 pt (종이 위 크기)</p></div></section>' +
       '</aside>' +
       '<main class="pl-stage"><div class="pl-wrap"><div class="pl-page"><div class="pl-head"><div class="pl-ht"><h1></h1><p></p></div><div class="pl-hm"><span class="pl-date"></span><span>산림사업 통합</span></div></div>' +
-      '<div class="pl-frame"><div class="pl-mapslot"></div><div class="pl-north"></div><div class="pl-bar"></div><div class="pl-leg"></div></div>' +
+      '<div class="pl-frame"><div class="pl-mapslot"></div><div class="pl-north"></div><div class="pl-bar"></div><div class="pl-leg"></div><div class="pl-sum" hidden></div></div>' +
       '<div class="pl-foot"><span class="pl-attr"></span><span class="pl-sc"></span></div></div></div></main>' +
       '<div class="pl-veil" hidden><div><b>인쇄 준비 중</b><span>지도 그림을 다 받으면 바로 이어집니다</span></div></div>';
     document.body.appendChild(root);
@@ -115,6 +123,7 @@
       const at = Object.keys(map.attributionControl._attributions || {}).map((s) => s.replace(/<[^>]+>/g, '').replace(/&copy;/g, '©')).filter(Boolean);
       $('.pl-attr').textContent = S.info ? '출처: ' + (at.join(' · ') || '-') + ' · 좌표계 WGS84 (웹 메르카토르)' : '';
       $('.pl-foot').classList.toggle('noinfo', !S.info);
+      drawSum();
       // 범례: 지도에 보이는 것만 (산림청 지도는 화면 안 색만 골라서)
       const lg = $('.pl-leg'); lg.hidden = !S.legend;
       if (S.legend && o.legend) {
@@ -126,6 +135,62 @@
         lg.innerHTML = '<b class="pl-lgt">범례</b>' + groups.map((g) => '<div class="pl-lgg"><em>' + esc(g.title) + '</em>' + g.items.map(([t, c, k]) => '<span><i class="' + (k || 'box') + '" style="--c:' + esc(c) + '"></i>' + esc(t) + '</span>').join('') + '</div>').join('');
       }
     }
+    // ----- 필지 요약표 (흰 바탕·검은 글씨 표, 끌어 옮기고 모서리로 폭 조절) -----
+    const parcels = () => (o.parcels ? o.parcels() : []) || [];
+    function drawSum() {
+      const box = $('.pl-sum'), list = parcels();
+      const on = S.sum && list.length > 0;
+      box.hidden = !on;
+      $('.pl-sumn').textContent = list.length ? '(고른 필지 ' + list.length + '개)' : '(고른 필지 없음)';
+      $('.pl-sumopt').hidden = !S.sum;
+      $('.pl-sumpt b').textContent = S.sumPt + ' pt';
+      root.querySelectorAll('[data-col]').forEach((c) => { c.checked = S.sumCols.includes(c.dataset.col); c.disabled = S.sumMode !== 'rows'; });
+      if (!on) return;
+      const R = window.FXShapes.summarize(list, { unit: S.sumUnit });
+      const cols = window.FXShapes.SUM_COLS.filter(([k]) => S.sumCols.includes(k));
+      let html = '<div class="pl-sumt">' + esc(R.title) + '</div>';
+      if (S.sumMode === 'rows' && cols.length) {
+        const ai = cols.findIndex(([k]) => k === '면적');
+        html += '<table><thead><tr>' + cols.map(([, t]) => '<th>' + esc(t) + '</th>').join('') + '</tr></thead><tbody>' +
+          R.rows.map((r) => '<tr>' + cols.map(([k]) => '<td' + (k === '면적' ? ' class="n"' : '') + '>' + esc(r[k] || '-') + '</td>').join('') + '</tr>').join('') + '</tbody>' +
+          '<tfoot><tr>' + (ai < 0 ? '<td colspan="' + cols.length + '">합계 ' + R.count + '필지 · ' + esc(R.total) + '</td>'
+            : (ai > 0 ? '<td colspan="' + ai + '">합계 (' + R.count + '필지)</td>' : '') + '<td class="n">' + esc(R.total) + '</td>' + (cols.length - ai - 1 > 0 ? '<td colspan="' + (cols.length - ai - 1) + '"></td>' : '')) + '</tr></tfoot></table>';
+      } else {
+        const kv = (k, v) => '<tr><th>' + esc(k) + '</th><td>' + v + '</td></tr>';
+        html += '<table class="kv"><tbody>' + kv('필지 수', R.count + '필지') + kv('면적 합계', esc(R.total)) +
+          kv('소유 구분', R.byOwner.map(([k, v]) => esc(k) + ' ' + esc(v)).join('<br>')) +
+          kv('산림기능', R.byFn.map(([k, v]) => esc(k) + ' ' + esc(v)).join('<br>')) + '</tbody></table>';
+      }
+      box.innerHTML = html + '<i class="pl-sumrz" title="끌어 폭 바꾸기"></i>';
+      const b = S.sumBox || { x: 4, y: 4, w: S.sumMode === 'rows' ? Math.min(150, 26 * cols.length + 10) : 80 };
+      box.style.left = 'calc(var(--u) * ' + b.x + ')'; box.style.top = 'calc(var(--u) * ' + b.y + ')'; box.style.width = 'calc(var(--u) * ' + b.w + ')';
+      box.style.fontSize = S.sumPt + 'pt';
+    }
+    // 미리보기 화면 1mm = MM·k 화소. 끌기 끝나면 mm 로 저장
+    $('.pl-sum').addEventListener('pointerdown', (e) => {
+      const box = $('.pl-sum'), fr = $('.pl-frame');
+      e.preventDefault(); e.stopPropagation();
+      const rz = e.target.classList.contains('pl-sumrz');
+      const u = MM * k, [fw, fh] = [fr.clientWidth / MM, fr.clientHeight / MM];
+      const b0 = { x: box.offsetLeft / MM, y: box.offsetTop / MM, w: box.offsetWidth / MM };
+      const x0 = e.clientX, y0 = e.clientY;
+      const mv = (ev) => {
+        const dx = (ev.clientX - x0) / u, dy = (ev.clientY - y0) / u;
+        const b = rz ? { ...b0, w: Math.max(30, Math.min(fw - b0.x, b0.w + dx)) }
+          : { ...b0, x: Math.max(0, Math.min(fw - b0.w, b0.x + dx)), y: Math.max(0, Math.min(fh - box.offsetHeight / MM, b0.y + dy)) };
+        S.sumBox = { x: +b.x.toFixed(1), y: +b.y.toFixed(1), w: +b.w.toFixed(1) };
+        box.style.left = 'calc(var(--u) * ' + S.sumBox.x + ')'; box.style.top = 'calc(var(--u) * ' + S.sumBox.y + ')'; box.style.width = 'calc(var(--u) * ' + S.sumBox.w + ')';
+      };
+      const up = () => { document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); save(); };
+      document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
+    });
+    root.addEventListener('change', (e) => {
+      const c = e.target.closest('[data-col]'); if (!c) return;
+      S.sumCols = window.FXShapes.SUM_COLS.map(([k]) => k).filter((k) => (k === c.dataset.col ? c.checked : S.sumCols.includes(k)));
+      if (!S.sumCols.length) S.sumCols = ['지번'];
+      S.sumBox = S.sumBox && { ...S.sumBox };  // 자리는 그대로
+      save(); drawSum();
+    });
     // 고른 값 화면에 반영
     function syncForm() {
       root.querySelectorAll('.pl-seg').forEach((g) => g.querySelectorAll('button').forEach((b) => b.classList.toggle('on', String(g.dataset.k === 'land' ? (S.land ? '1' : '') : S[g.dataset.k]) === b.dataset.v)));
@@ -138,7 +203,8 @@
     root.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       const g = b.closest('.pl-seg');
-      if (g) { const k = g.dataset.k; S[k] = k === 'land' ? !!b.dataset.v : b.dataset.v; save(); syncForm(); if (k !== 'hq') fit(); return; }
+      if (b.dataset.pt) { S.sumPt = Math.max(6, Math.min(16, S.sumPt + (b.dataset.pt === '+' ? 0.5 : -0.5))); save(); drawSum(); return; }
+      if (g && g.dataset.k) { const k = g.dataset.k; S[k] = k === 'land' ? !!b.dataset.v : b.dataset.v; save(); syncForm(); if (k === 'sumMode' || k === 'sumUnit') { drawSum(); return; } if (k !== 'hq') fit(); return; }
       if (b.dataset.arrow) { S.arrow = b.dataset.arrow; save(); deco(); return; }
       if (b.dataset.a === 'close') close();
       if (b.dataset.a === 'print') go(false);
@@ -220,6 +286,26 @@
       });
       return () => made.forEach((f) => f());
     }
+    // 선·면(그린 것·등고선·선택 필지 등)은 화면에서는 빠르게 그리려고 캔버스(화면 해상도 96dpi 그림)에 그림 →
+    // PDF 에서 확대하면 계단처럼 깨짐. 인쇄하는 동안만 SVG(벡터)로 옮겨 그리고, 끝나면 원래대로 (같은 층(pane) 안 순서 유지)
+    function toVector() {
+      const moved = [], rend = {};
+      map.eachLayer((l) => { if (l instanceof L.Path && l._renderer instanceof L.Canvas) moved.push(l); });
+      moved.forEach((l) => {
+        const pane = l.options.pane || 'overlayPane';
+        const old = l.options.renderer;
+        rend[pane] = rend[pane] || L.svg({ pane, padding: 0.5 });
+        map.removeLayer(l); l.options.renderer = rend[pane]; map.addLayer(l);
+        l._printOld = old;
+      });
+      return () => {
+        moved.forEach((l) => {
+          if (!map.hasLayer(l)) { l.options.renderer = l._printOld; delete l._printOld; return; }
+          map.removeLayer(l); l.options.renderer = l._printOld; delete l._printOld; map.addLayer(l);
+        });
+        Object.values(rend).forEach((r) => { if (map.hasLayer(r)) map.removeLayer(r); });
+      };
+    }
     let pageStyle = null;
     async function go(pdf) {
       const veil = $('.pl-veil'); veil.hidden = false;
@@ -230,6 +316,7 @@
       root.classList.add('pl-printing');
       layout(MM); map.invalidateSize({ pan: false });
       const hi = hiRes(+S.hq || 1);
+      const unvec = toVector();
       await deco();
       await waitTiles(20000);
       await new Promise((r) => setTimeout(r, 250));
@@ -248,6 +335,7 @@
         }
       } catch (e) { note = (pdf ? 'PDF 저장 실패: ' : '인쇄 실패: ') + e.message; }
       unflat();
+      unvec();
       if (hi) hi.undo();
       root.classList.remove('pl-printing');
       pageStyle.remove(); pageStyle = null;
